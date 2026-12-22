@@ -74,6 +74,24 @@ Public Module Ui
                                     End Sub
     End Sub
 
+    ''' <summary>A dialog as big as its content, but never bigger than the screen: then it scrolls.</summary>
+    Public Sub Fit(f As Form, content As Control)
+        f.AutoSize = False : f.AutoScroll = True : content.Dock = DockStyle.None : content.Location = Point.Empty
+        Dim busy = False
+        Dim size = Sub()
+                       If busy OrElse f.IsDisposed Then Return
+                       busy = True
+                       Dim room = Screen.FromControl(f).WorkingArea, frame = f.Size - f.ClientSize, want = content.PreferredSize
+                       Dim tall = want.Height > room.Height - frame.Height
+                       f.ClientSize = New Size(Math.Min(want.Width + If(tall, SystemInformation.VerticalScrollBarWidth, 0), room.Width - frame.Width), Math.Min(want.Height, room.Height - frame.Height))
+                       If f.IsHandleCreated Then f.Location = New Point(Math.Max(room.Left, Math.Min(f.Left, room.Right - f.Width)), Math.Max(room.Top, Math.Min(f.Top, room.Bottom - f.Height)))
+                       busy = False
+                   End Sub
+        AddHandler content.SizeChanged, Sub() size()
+        AddHandler f.Shown, Sub() size()
+        size()
+    End Sub
+
     Public Function Picture() As Image
         Using s = GetType(Ui).Assembly.GetManifestResourceStream("icon.png")
             Return New Bitmap(s)

@@ -1,3 +1,7 @@
+## 1.4.1
+
+- Windows: the Server window fits small and enlarged screens; it scrolls when there is not enough room.
+
 ## 1.4.0
 
 - Download keeps the video, with Greek and English subtitles next to it under the same name. Downloads page with progress, pause, continue and play, in both apps. After a crash, a restart or a change of network it goes on from where it was.
