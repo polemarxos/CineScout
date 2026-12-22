@@ -70,6 +70,11 @@ fun SettingsScreen(m: AppModel, snack: SnackbarHostState, code: (String) -> Unit
             Row(Modifier.fillMaxWidth().clickable { alerts = !alerts; c.alerts = alerts; EpisodeWorker.plan(m.getApplication(), alerts) }, verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.al_on), Modifier.weight(1f)); Switch(alerts, null)
             }
+            Head(R.string.discover)
+            Row(Modifier.fillMaxWidth().clickable { m.changeBlank(!m.hideBlank) }, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { Text(stringResource(R.string.blank)); Text(stringResource(R.string.blank_note), color = Dim, style = MaterialTheme.typography.bodySmall) }
+                Switch(m.hideBlank, null)
+            }
             Head(R.string.ti_more)
             var tmdb by remember { mutableStateOf(c.tmdb) }
             val site = androidx.compose.ui.platform.LocalContext.current

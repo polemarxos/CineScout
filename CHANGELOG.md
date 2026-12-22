@@ -1,3 +1,8 @@
+## 1.10.0
+
+- New setting "Remove blank movies", on from the start: movies and series that nobody has a poster for are not shown in Discover. My list always shows everything.
+- Windows: Install on Android, in the side menu above Connect Android. A QR code downloads the newest APK on a phone. For a TV there is a short address to type, which is this computer's own and leads to the APK on GitHub.
+
 ## 1.9.0
 
 - The lists are really in order now. Popular: the most watched first. Newest first: by day, this year and then the years before it, also inside a genre. Best rated: among the 500 most watched titles. A search can be ordered by best match, newest or oldest. Before, they came in the mixed order of the source.

@@ -59,6 +59,12 @@ Partial Public Class MainForm
         pFind.Controls.Add(strip, 0, 2) : pFind.Controls.Add(host, 0, 3)
 
         AddHandler grid.Picked, AddressOf PosterPicked
+        grid.HideBlank = _set.HideBlank
+        AddHandler grid.Dropped, Sub()
+                                     If grid.Items.Count > 0 OrElse Not _catalogEnd Then Return
+                                     lGrid.Text = L("Only titles without a poster were found. To see them, untick ""Remove blank movies"" in Settings.", "Βρέθηκαν μόνο τίτλοι χωρίς αφίσα. Για να τους δεις, ξετσέκαρε την «Αφαίρεση κενών ταινιών» στις Ρυθμίσεις.")
+                                     lGrid.Visible = True
+                                 End Sub
         AddHandler grid.NeedMore, Async Sub() Await LoadCatalog(False)
         AddHandler cList.SelectedIndexChanged, Async Sub()
                                                    If Not _swapping Then Await LoadCatalog(True)

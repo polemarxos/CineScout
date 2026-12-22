@@ -18,7 +18,7 @@ Partial Public Class MainForm
     Private ReadOnly nSeason As New NumericUpDown With {.Maximum = 99, .Width = 60, .BackColor = Ui.Field, .ForeColor = Ui.Fore, .Margin = New Padding(0, 4, 12, 8)}
     Private ReadOnly nEpisode As New NumericUpDown With {.Maximum = 999, .Width = 66, .BackColor = Ui.Field, .ForeColor = Ui.Fore, .Margin = New Padding(0, 4, 12, 8)}
     Private ReadOnly cQuality As ComboBox
-    Private ReadOnly bAdd, bServer, bNet, bLang, bPhone, bGrab As Button
+    Private ReadOnly bAdd, bServer, bNet, bLang, bInstall, bPhone, bGrab As Button
     Private ReadOnly bar As New ProgressBar With {.Width = 180, .Height = 8, .Visible = False, .Margin = New Padding(8, 12, 0, 0)}
 
     Public Sub New(s As Settings)
@@ -31,6 +31,7 @@ Partial Public Class MainForm
         cQuality = Ui.Combo(120, L("Any quality", "Όλες"), "4K", "1080p", "720p")
         cQuality.SelectedIndex = Math.Max(0, Array.IndexOf({0, 2160, 1080, 720}, s.Quality))
         bAdd = Ui.Btn(L("Add…", "Προσθήκη…"), AddressOf AddMenu, True)
+        bInstall = New NavButton(L("Install on Android", "Εγκατάσταση σε Android"), ChrW(&HEBD3), Sub() InstallAndroid())
         bPhone = New NavButton(L("Connect Android", "Σύνδεση Android"), ChrW(&HE8EA), Sub() ConnectPhone(Me))
         bServer = New NavButton(L("Server", "Διακομιστής"), ChrW(&HE968), AddressOf ServerClick)
         bUpdate = Ui.Btn("", AddressOf UpdateClick, True) : bUpdate.Visible = False
@@ -115,7 +116,7 @@ Partial Public Class MainForm
         lConn.MaximumSize = New Size(178, 0) : lNet.MaximumSize = New Size(178, 0) : lConn.Margin = New Padding(6, 8, 0, 0) : lNet.Margin = New Padding(6, 4, 0, 0)
         lConn.Font = New Font(lConn.Font.FontFamily, 8.75F) : lNet.Font = lConn.Font : lVersion.Font = lConn.Font : lVersion.Margin = New Padding(3, 8, 0, 0)
         bUpdate.Margin = New Padding(4, 8, 0, 0)
-        Dim t = Ui.Stack(head, bTabFind, bTabList, bDowns, New Panel With {.Height = 1, .Dock = DockStyle.Fill, .Margin = New Padding(0)}, bPhone, bServer, bNet, bLang, lConn, lNet, bUpdate, lVersion)
+        Dim t = Ui.Stack(head, bTabFind, bTabList, bDowns, New Panel With {.Height = 1, .Dock = DockStyle.Fill, .Margin = New Padding(0)}, bInstall, bPhone, bServer, bNet, bLang, lConn, lNet, bUpdate, lVersion)
         t.AutoSize = False : t.BackColor = Ui.Panel : t.Padding = New Padding(10, 16, 10, 12)
         t.RowStyles(4) = New RowStyle(SizeType.Percent, 100)
         Return t
@@ -278,7 +279,7 @@ Partial Public Class MainForm
         bMore.Enabled = bGrab.Enabled
         bSeason.Enabled = _seasonBusy OrElse (Current IsNot Nothing AndAlso _client IsNot Nothing AndAlso Not busy)
         bSeason.Text = If(_seasonBusy, L("Stop", "Διακοπή"), _seasonText)
-        For Each c As Control In New Control() {bAdd, bPhone, bServer, bNet, bLang, nSeason, nEpisode, cSeason, gEp, tFilter, bTabFind, bTabList, bDowns, grid, mine}
+        For Each c As Control In New Control() {bAdd, bInstall, bPhone, bServer, bNet, bLang, nSeason, nEpisode, cSeason, gEp, tFilter, bTabFind, bTabList, bDowns, grid, mine}
             c.Enabled = Not busy
         Next
     End Sub

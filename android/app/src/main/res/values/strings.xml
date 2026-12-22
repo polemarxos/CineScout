@@ -282,4 +282,7 @@
     <string name="up_allow">Allow</string>
     <string name="up_channel">New versions</string>
     <string name="up_tap">Tap to install it.</string>
+    <string name="blank">Remove blank movies</string>
+    <string name="blank_note">Movies and series without a poster are not shown in Discover. My list always shows everything.</string>
+    <string name="blank_all">Only titles without a poster were found. To see them, turn off “Remove blank movies” in Settings.</string>
 </resources>

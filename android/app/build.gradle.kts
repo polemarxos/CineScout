@@ -4,8 +4,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val appVersion = "1.9.0"
-val appVersionCode = 10900
+val appVersion = "1.10.0"
+val appVersionCode = 11000
 
 android {
     namespace = "com.polemarxos.cinescout"

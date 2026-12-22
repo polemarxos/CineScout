@@ -171,12 +171,15 @@ Public Class SyncServer
                 Do
                     If Await s.ReadAsync(one.AsMemory(), stop1.Token).ConfigureAwait(False) = 0 OrElse head.Count > 8192 Then Return
                     head.Add(one(0))
+                    If head(0) = 22 Then Return ' a browser that tries https first; without an answer it goes on with http at once
                 Loop Until head.Count >= 4 AndAlso head(head.Count - 1) = 10 AndAlso head(head.Count - 2) = 13 AndAlso head(head.Count - 3) = 10
                 Dim lines = Encoding.ASCII.GetString(head.ToArray()).Split(vbCrLf), size = 0
                 For Each row In lines
                     If row.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase) Then Integer.TryParse(row.Substring(15).Trim(), size)
                 Next
-                Dim answer = 404, body = Array.Empty(Of Byte)()
+                Dim answer = 404, body = Array.Empty(Of Byte)(), extra = ""
+                ' The short link for a TV: the address of this computer leads to the APK on GitHub.
+                If lines(0).StartsWith("GET / ", StringComparison.Ordinal) OrElse lines(0).StartsWith("HEAD / ", StringComparison.Ordinal) Then answer = 302 : extra = "Location: " & Updater.Apk & vbCrLf
                 If lines(0).StartsWith("POST /find ", StringComparison.Ordinal) AndAlso size > 0 AndAlso size <= 500 AndAlso Find IsNot Nothing Then
                     Dim b(size - 1) As Byte
                     Await s.ReadExactlyAsync(b.AsMemory(), stop1.Token).ConfigureAwait(False)
@@ -204,7 +207,7 @@ Public Class SyncServer
                         answer = 400
                     End Try
                 End If
-                Await s.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {answer} {If(answer = 200, "OK", "No")}{vbCrLf}Content-Type: application/octet-stream{vbCrLf}Content-Length: {body.Length}{vbCrLf}Connection: close{vbCrLf}{vbCrLf}"), stop1.Token).ConfigureAwait(False)
+                Await s.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {answer} {If(answer = 200, "OK", If(answer = 302, "Found", "No"))}{vbCrLf}{extra}Content-Type: application/octet-stream{vbCrLf}Content-Length: {body.Length}{vbCrLf}Connection: close{vbCrLf}{vbCrLf}"), stop1.Token).ConfigureAwait(False)
                 Await s.WriteAsync(body, stop1.Token).ConfigureAwait(False)
             End Using
         Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is SocketException OrElse TypeOf ex Is OperationCanceledException OrElse TypeOf ex Is ObjectDisposedException

@@ -506,6 +506,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         message = text(R.string.added, fresh.size, found.size - fresh.size)
     }
 
+    /** "Remove blank movies": titles that nobody has a poster for are left out of Discover, never of the own list. */
+    var hideBlank by mutableStateOf(choices.hideBlank); private set
+    fun changeBlank(on: Boolean) { choices.hideBlank = on; hideBlank = on }
+    /** Known to have no poster, by IMDb number. */
+    val blank = mutableStateMapOf<String, Boolean>()
+
     /** The order of a search: 0 = best match, 1 = newest first, 2 = oldest first. */
     var foundOrder by mutableStateOf(0)
     private var typing: Job? = null

@@ -194,7 +194,7 @@ Partial Public Class MainForm
     ' ---- settings and sync
 
     Private Sub SettingsClick(o As Object, e As EventArgs)
-        Dim lang = Ui.Greek, tmdb = _set.TmdbKey
+        Dim lang = Ui.Greek, tmdb = _set.TmdbKey, blank = _set.HideBlank
         Dim f As SettingsForm = Nothing
         f = New SettingsForm(_set, Function() SaveLogAsync(f))
         f.ShowDialog(Me) : f.Dispose()
@@ -202,12 +202,22 @@ Partial Public Class MainForm
         DebugLog.Enabled = _set.DebugLog
         SaveNow() : StartSync()
         If _set.TmdbKey <> tmdb Then ForgetInfos()
+        If _set.HideBlank <> blank Then grid.HideBlank = _set.HideBlank : Dim c = LoadCatalog(True)
         If _server.WantDebug <> _set.DebugLog Then Dim t = ConnectAsync()
         If _set.Alerts Then _nextAlerts = Date.Now
         If (_set.Language = "el") <> lang AndAlso _set.Language <> "" Then Program.Restart = True : Close()
     End Sub
 
     ''' <summary>One QR code for both: Prowlarr, when it is open to the home network, and the sync.</summary>
+    Private Sub InstallAndroid()
+        StartSync()
+        Dim ip = Home.Address(), again = False
+        Using f As New InstallForm(If(ip = "" OrElse _sync Is Nothing, "", ip & ":" & _sync.Port))
+            again = f.ShowDialog(Me) = DialogResult.Yes
+        End Using
+        If again Then ConnectPhone(Me)
+    End Sub
+
     Public Sub ConnectPhone(owner As Form)
         _set.SyncOn = True
         StartSync()

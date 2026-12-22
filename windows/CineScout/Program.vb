@@ -297,6 +297,9 @@ Public Module Program
             Using f As New SettingsForm(New Settings With {.Language = tag, .SyncOn = True}, Function() Task.CompletedTask)
                 f.Show() : Pump(300) : Snap(f, Path.Combine(dir, "settings-" & tag & ".png"))
             End Using
+            Using f As New InstallForm("192.168.1.10:9797")
+                f.Show() : Pump(300) : Snap(f, Path.Combine(dir, "install-" & tag & ".png"))
+            End Using
             Using f As New ConnectForm(Pairing.Create("http://192.168.1.10:9696", "example"), "192.168.1.10", True, Nothing)
                 f.Show() : f.Demo() : Pump(300) : Snap(f, Path.Combine(dir, "phone-" & tag & ".png"))
             End Using

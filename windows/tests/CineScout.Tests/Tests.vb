@@ -238,6 +238,12 @@ Public Class CoreTests
                            End Using
                        End Function
             Dim say = Function(id As String, key As String, digits As String) http.PostAsync(base1 & "/code2", New Net.Http.StringContent("{""id"":""" & id & """,""m"":""" & TempCode.Proof(key, digits) & """}"))
+            ' the short link for a TV leads to the APK of the newest release
+            Using stay As New Net.Http.HttpClient(New Net.Http.HttpClientHandler With {.AllowAutoRedirect = False})
+                Dim r = Await stay.GetAsync(base1 & "/")
+                Assert.Equal(302, CInt(r.StatusCode)) : Assert.Equal("https://github.com/polemarxos/CineScout/releases/latest/download/CineScout.apk", r.Headers.Location.ToString())
+                Assert.Equal(404, CInt((Await stay.GetAsync(base1 & "/x")).StatusCode))
+            End Using
             Assert.Equal(410, (Await meet()).Status) ' nothing is shown on the computer
             s.Code = New TempCode()
             Assert.Matches("^\d{4}$", s.Code.Digits)
@@ -609,7 +615,7 @@ Public Class CoreTests
             Assert.Equal(403, CInt((Await post(SyncCrypt.Seal(SyncCrypt.NewKey(), "x", SyncCrypt.Ask))).StatusCode))
             Assert.Equal(403, CInt((Await post(SyncCrypt.Seal(key, "x", SyncCrypt.Answer))).StatusCode))
             Assert.Equal(403, CInt((Await post({1, 2, 3})).StatusCode))
-            Assert.Equal(404, CInt((Await h.GetAsync($"http://127.0.0.1:{s.Port}/")).StatusCode))
+            Assert.Equal(404, CInt((Await h.GetAsync($"http://127.0.0.1:{s.Port}/other")).StatusCode))
             Dim big = SyncCrypt.Seal(key, New String("x"c, 3000000), SyncCrypt.Ask)
             Assert.Equal(big.Length + 1, (Await (Await post(big)).Content.ReadAsByteArrayAsync()).Length)
             Assert.Equal(2, calls)

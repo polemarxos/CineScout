@@ -48,6 +48,8 @@
 
 **Κινητό:** άνοιξε το CineScout στο ίδιο Wi-Fi. Βρίσκει τον υπολογιστή μόνο του (ή με **Βρες τον υπολογιστή μου**). Αν οι δύο οθόνες δείχνουν τον ίδιο αριθμό, πάτησε **Επιτρέπεται** στον υπολογιστή. Αλλιώς πάτησε **Σύνδεση Android** στο μενού του υπολογιστή και σάρωσε το QR.
 
+**Εγκατάσταση σε Android:** στον υπολογιστή πάτησε **Εγκατάσταση σε Android**. Δείχνει ένα QR για το κινητό και μια σύντομη διεύθυνση για την τηλεόραση.
+
 **Android TV:** εγκατάστησε το ίδιο `CineScout.apk`. Στον υπολογιστή πάτησε **Σύνδεση Android** και γράψε στην τηλεόραση τα 4 ψηφία που δείχνει: **Ρυθμίσεις → Γράψε τα 4 ψηφία**.
 
 **Μόνιμος διακομιστής ή χρήση από έξω:** [οδηγός βήμα βήμα](docs/remote-el.md).
@@ -115,7 +117,7 @@ See what is popular or load your own list, and CineScout looks up every movie an
 
 **Start:** unzip `CineScout-win-x64.zip` to a folder you can write to, open `CineScout.exe`. Prowlarr is downloaded, started and connected **by itself** at the first start. Press **Server… → Open Prowlarr**, which signs you in without typing, and add your indexers. User name, password, address and API key are always visible in the same window, with Copy buttons. CineScout comes with none. To bring them from another Prowlarr, make a backup there (*System → Backup*) and use **Server… → Import settings…**; a copy stays as `tools\prowlarr-defaults.zip` and is used by a new installation. **Save backup…** keeps the settings and the API key of the portable Prowlarr in one file; when importing you choose whether the key comes back too. It contains your indexers' keys, so don't share it. For the phone, open CineScout on the same Wi-Fi: it finds the computer by itself. If both screens show the same number, press **Allow** on the computer. Or press **Connect Android** and scan the code. Say Yes to the question about the Windows firewall.
 
-**Android:** open CineScout on the same Wi-Fi. It finds the computer by itself. Or press **Connect Android** in the side menu of the computer and scan the QR code. **Android TV:** install the same `CineScout.apk`, then **Settings → Type the 4 digits** that the computer shows there.
+**Android:** press **Install on Android** on the computer: it shows a QR code for a phone and a short address for a TV. Then open CineScout on the same Wi-Fi. It finds the computer by itself. Or press **Connect Android** in the side menu of the computer and scan the QR code. **Android TV:** install the same `CineScout.apk`, then **Settings → Type the 4 digits** that the computer shows there.
 
 **Something does not work?** Windows: **Settings… → Save debug log…** Phone: **Settings → Share debug log**. Keys and passwords are blanked, titles and searches are not.
 

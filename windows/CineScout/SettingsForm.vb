@@ -4,7 +4,7 @@ Public Class SettingsForm
 
     Private ReadOnly _set As Settings
     Private ReadOnly cLang, cFirst, cSecond, cSize, cColor As ComboBox
-    Private ReadOnly cBox, cAlerts, cSync, cLog, cUpdate As CheckBox
+    Private ReadOnly cBox, cAlerts, cSync, cLog, cUpdate, cBlank As CheckBox
     Private ReadOnly tTmdb As TextBox = Ui.Txt(330)
     Private ReadOnly lSync As Label = Ui.Lbl("", Ui.Dim2)
     Private ReadOnly sample As New Panel With {.Size = New Size(560, 84), .Margin = New Padding(0, 4, 0, 10)}
@@ -25,6 +25,9 @@ Public Class SettingsForm
         cBox = Ui.Chk(L("Dark box behind the letters", "Σκούρο πλαίσιο πίσω από τα γράμματα"), s.SubBox)
         cAlerts = Ui.Chk(L("Tell me about new episodes of my series, while CineScout is open", "Να ενημερώνομαι για νέα επεισόδια των σειρών μου, όσο είναι ανοιχτό το CineScout"), s.Alerts)
         cSync = Ui.Chk(L("Keep my list and what I watched the same on my Android devices", "Η λίστα και όσα είδα να είναι ίδια και στις συσκευές Android"), s.SyncOn)
+        cBlank = Ui.Chk(L("Remove blank movies", "Αφαίρεση κενών ταινιών"), s.HideBlank)
+        Dim lBlank = Ui.Lbl(L("Movies and series without a poster are not shown in Discover. My list always shows everything.", "Ταινίες και σειρές χωρίς αφίσα δεν φαίνονται στην Ανακάλυψη. Η λίστα μου τα δείχνει πάντα όλα."), Ui.Dim2)
+        lBlank.MaximumSize = New Size(560, 0)
         cUpdate = Ui.Chk(L("Install new versions by themselves, when CineScout closes", "Οι νέες εκδόσεις να μπαίνουν μόνες τους, όταν κλείνει το CineScout"), s.AutoUpdate)
         cLog = Ui.Chk(L("Keep a debug log, also in Prowlarr", "Να κρατιέται αρχείο σφαλμάτων (debug log), και στο Prowlarr"), s.DebugLog)
         lSync.MaximumSize = New Size(560, 0)
@@ -43,6 +46,7 @@ Public Class SettingsForm
         Dim t = Ui.Stack(
             Row(L("Language", "Γλώσσα"), cLang),
             Head(L("Subtitles", "Υπότιτλοι")), Row(L("First choice", "Πρώτη επιλογή"), cFirst), Row(L("Second choice", "Δεύτερη επιλογή"), cSecond), Row(L("Size", "Μέγεθος"), cSize), Row(L("Colour", "Χρώμα"), cColor), cBox, sample,
+            Head(L("Discover", "Ανακάλυψη")), cBlank, lBlank,
             Head(L("Series and Android", "Σειρές και Android")), cAlerts, cSync, lSync, cUpdate, cLog,
             Head(L("Images, reviews and Greek texts", "Εικόνες, κριτικές και ελληνικά κείμενα")), lKey, Ui.Flow(tTmdb, Ui.Btn(L("Get a free key", "Δωρεάν κλειδί"), Sub() Ui.OpenShell("https://www.themoviedb.org/settings/api"))),
             Ui.Flow(Ui.Btn(L("Close", "Κλείσιμο"), Sub() Close(), True),
@@ -101,7 +105,7 @@ Public Class SettingsForm
         _set.SubFirst = Languages.All(cFirst.SelectedIndex).Code
         _set.SubSecond = If(cSecond.SelectedIndex = 0, "", Languages.All(cSecond.SelectedIndex - 1).Code)
         _set.SubSize = cSize.SelectedIndex : _set.SubColor = cColor.SelectedIndex : _set.SubBox = cBox.Checked
-        _set.Alerts = cAlerts.Checked : _set.AutoUpdate = cUpdate.Checked : _set.SyncOn = cSync.Checked : _set.DebugLog = cLog.Checked : _set.TmdbKey = tTmdb.Text.Trim()
+        _set.Alerts = cAlerts.Checked : _set.AutoUpdate = cUpdate.Checked : _set.HideBlank = cBlank.Checked : _set.SyncOn = cSync.Checked : _set.DebugLog = cLog.Checked : _set.TmdbKey = tTmdb.Text.Trim()
     End Sub
 
     Protected Overrides Sub OnFormClosed(e As FormClosedEventArgs)

@@ -6,7 +6,8 @@ Public Class PosterGrid
     Inherits ScrollableControl
 
     Public ReadOnly Items As New List(Of CatalogEntry)
-    Private ReadOnly _none As New HashSet(Of String), _twice As New HashSet(Of String)
+    Private Shared ReadOnly _none As New HashSet(Of String) ' nobody has a poster; known until the app closes
+    Private ReadOnly _twice As New HashSet(Of String)
     Private ReadOnly _pics As New Dictionary(Of String, Image)
     Private ReadOnly _asked As New HashSet(Of String)
     Private Shared ReadOnly Gate As New SemaphoreSlim(6, 6)
@@ -15,8 +16,14 @@ Public Class PosterGrid
     Public Event Picked(e As CatalogEntry)
     Public Event NeedMore()
 
+    ''' <summary>A title without a poster was taken away.</summary>
+    Public Event Dropped()
+
     <Browsable(False), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)>
     Public Property Offline As Boolean
+    ''' <summary>Titles that nobody has a poster for are left out. Never those of the own list.</summary>
+    <Browsable(False), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)>
+    Public Property HideBlank As Boolean
 
     Public Sub New()
         DoubleBuffered = True : SetStyle(ControlStyles.Selectable Or ControlStyles.ResizeRedraw Or ControlStyles.AllPaintingInWmPaint Or ControlStyles.UserPaint, True)
@@ -50,8 +57,17 @@ Public Class PosterGrid
 
     Public Sub Add(more As IEnumerable(Of CatalogEntry))
         Dim have = Items.Select(Function(x) x.Imdb).ToHashSet()
-        Items.AddRange(more.Where(Function(x) have.Add(x.Imdb)))
+        Items.AddRange(more.Where(Function(x) have.Add(x.Imdb) AndAlso Not (HideBlank AndAlso _none.Contains(x.Key))))
         Measure()
+    End Sub
+
+    Private Sub Drop(key As String)
+        Dim i = Items.FindIndex(Function(x) x.Key = key)
+        If Not HideBlank OrElse i < 0 OrElse i = _index OrElse Items(i).Item IsNot Nothing Then Return
+        Items.RemoveAt(i)
+        If i < _index Then _index -= 1
+        _hover = -1
+        Measure() : RaiseEvent Dropped() : Nearly()
     End Sub
 
     ''' <summary>Another set of titles; the pictures and the place stay.</summary>
@@ -95,7 +111,12 @@ Public Class PosterGrid
         For i = 0 To Items.Count - 1
             Dim r = Cell(i)
             If r.Bottom < 0 Then Continue For
-            If r.Top > ClientSize.Height Then Exit For
+            If r.Top > ClientSize.Height Then
+                ' The next rows are asked already, so that blank ones go away before anybody sees them.
+                If r.Top > ClientSize.Height * 2 Then Exit For
+                If _asked.Add(Items(i).Key) Then Fetch(Items(i))
+                Continue For
+            End If
             Dim it = Items(i)
             Dim p As New Rectangle(r.X + (r.Width - Px(120)) \ 2, r.Y + Px(4), Px(120), Px(180))
             Dim img As Image = Nothing
@@ -133,7 +154,7 @@ Public Class PosterGrid
         Dim again = False
         Try
             Dim img = Await PictureAsync(it.Imdb, it.Item)
-            If img Is Nothing Then _none.Add(it.Key) : Invalidate() : Return
+            If img Is Nothing Then _none.Add(it.Key) : Drop(it.Key) : Invalidate() : Return
             If IsDisposed OrElse _pics.ContainsKey(it.Key) OrElse Not Items.Any(Function(x) x.Key = it.Key) Then img.Dispose() : Return
             SetPicture(it.Key, img)
         Catch ex As Exception When TypeOf ex Is Net.Http.HttpRequestException OrElse TypeOf ex Is OperationCanceledException OrElse TypeOf ex Is IOException OrElse TypeOf ex Is Text.Json.JsonException

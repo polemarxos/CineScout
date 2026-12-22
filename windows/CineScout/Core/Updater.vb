@@ -19,6 +19,8 @@ End Class
 Public Module Updater
     Public Const Repo As String = "polemarxos/CineScout"
     Public Const Asset As String = "CineScout-win-x64.zip"
+    ' <summary>Always the APK of the newest release.</summary>
+    Public Const Apk As String = "https://github.com/" & Repo & "/releases/latest/download/CineScout.apk"
     Private ReadOnly Home As String = $"https://github.com/{Repo}/releases/download/"
 
     Private Function Client() As HttpClient

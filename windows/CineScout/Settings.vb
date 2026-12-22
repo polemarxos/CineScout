@@ -49,6 +49,8 @@ Public Class Settings
     Public Property SubColor As Integer = 0
     Public Property SubBox As Boolean = False
     Public Property Alerts As Boolean = True
+    ' <summary>"Remove blank movies": titles that nobody has a poster for are left out of Discover.</summary>
+    Public Property HideBlank As Boolean = True
     ' <summary>New versions come and are installed by themselves.</summary>
     Public Property AutoUpdate As Boolean = True
     Public Property Told As New Dictionary(Of String, String)

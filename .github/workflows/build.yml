@@ -55,7 +55,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           $p = Start-Process out/CineScout/CineScout.exe -ArgumentList '--screenshots','shots' -PassThru
           if (-not $p.WaitForExit(120000)) { $p.Kill(); throw 'The app did not finish' }
-          if ($p.ExitCode -ne 0 -or (Get-ChildItem shots/*.png).Count -ne 36) { throw "Screenshots failed ($($p.ExitCode))" }
+          if ($p.ExitCode -ne 0 -or (Get-ChildItem shots/*.png).Count -ne 38) { throw "Screenshots failed ($($p.ExitCode))" }
           $q = Start-Process out/CineScout/CineScout.exe -ArgumentList '--play-selftest','windows/tests/data/sample.mp4','play.txt' -PassThru
           if (-not $q.WaitForExit(90000)) { $q.Kill(); throw 'The player did not finish' }
           Get-Content play.txt

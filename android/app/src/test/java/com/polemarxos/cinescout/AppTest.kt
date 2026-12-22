@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -326,6 +327,10 @@ class AppTest {
         rule.activity.runOnUiThread { m.update = null; Library.entries.clear(); Library.entries += listOf(ContinueEntry(MediaItem("Night of the Living Dead", year = 1968), 2900, 5760, 3), ContinueEntry(MediaItem("The Lone Ranger", series = true, season = 1, episode = 4), 0, 0, 2)) }; shot("discover")
         rule.onNodeWithText("ακόμα 47 λ").assertExists(); rule.onNodeWithText("S01E04 · επόμενο").assertExists()
         rule.activity.runOnUiThread { Library.entries.clear() }
+        // a title that nobody has a poster for is not shown, unless the setting is off
+        rule.activity.runOnUiThread { m.blank["tt1000002"] = true }; rule.waitForIdle(); rule.onAllNodesWithText("Nosferatu").assertCountEquals(0)
+        rule.activity.runOnUiThread { m.changeBlank(false) }; rule.waitForIdle(); assertTrue(rule.onAllNodesWithText("Nosferatu").fetchSemanticsNodes().isNotEmpty())
+        rule.activity.runOnUiThread { m.changeBlank(true); m.blank.clear() }; rule.waitForIdle()
         rule.onAllNodesWithText("Metropolis")[0].performClick(); shot("results")
         rule.onNodeWithText("Metropolis.1927.RESTORED.1080p.BluRay.x264").performClick(); rule.onNodeWithText("Προβολή").assertExists()
         rule.activity.runOnUiThread { m.infos[m.seriesKey(m.opened!!)] = TitleInfo("Σε μια πόλη του μέλλοντος, ο γιος του άρχοντα γνωρίζει τη ζωή των εργατών κάτω από τη γη.", "Δράμα", "8.3", "153 min", "1927", "Brigitte Helm, Alfred Abel", "Fritz Lang", "Thea von Harbou", "Germany",

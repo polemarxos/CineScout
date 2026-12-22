@@ -282,4 +282,7 @@
     <string name="up_allow">Επιτρέπεται</string>
     <string name="up_channel">Νέες εκδόσεις</string>
     <string name="up_tap">Πάτησε για εγκατάσταση.</string>
+    <string name="blank">Αφαίρεση κενών ταινιών</string>
+    <string name="blank_note">Ταινίες και σειρές χωρίς αφίσα δεν φαίνονται στην Ανακάλυψη. Η λίστα μου τα δείχνει πάντα όλα.</string>
+    <string name="blank_all">Βρέθηκαν μόνο τίτλοι χωρίς αφίσα. Για να τους δεις, κλείσε την «Αφαίρεση κενών ταινιών» στις Ρυθμίσεις.</string>
 </resources>

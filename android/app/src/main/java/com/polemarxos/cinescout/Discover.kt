@@ -48,7 +48,8 @@ fun DiscoverScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () ->
     val names = stringArrayResource(R.array.genres)
     LaunchedEffect(Unit) { if (m.wall.isEmpty()) m.loadWall(true); m.lookForUpdate(false) }
     val near by remember { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) > state.layoutInfo.totalItemsCount - 12 } }
-    LaunchedEffect(near, m.wall.size) { if (near && m.wall.isNotEmpty()) m.loadWall(false) }
+    LaunchedEffect(near, m.wall.size, m.blank.size) { if (near && m.wall.isNotEmpty()) m.loadWall(false) }
+    val shown by remember { derivedStateOf { if (m.hideBlank) m.wall.filter { it.imdb !in m.blank } else m.wall.toList() } }
     LaunchedEffect(m.wallKey) { state.scrollToItem(0) }
     Scaffold(
         snackbarHost = { SnackbarHost(snack) }, bottomBar = nav,
@@ -88,13 +89,13 @@ fun DiscoverScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () ->
             }
             val before = remember(m.seen, Library.entries.size) { Library.latest().take(12) }
             if (before.isNotEmpty() && m.wallSearch.isEmpty()) ContinueRow(m, before) { r -> PlayRequest.next = r; ctx.startActivity(android.content.Intent(ctx, PlayerActivity::class.java)) }
-            if (m.wall.isEmpty()) Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) {
+            if (shown.isEmpty()) Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) {
                 if (m.wallBusy) CircularProgressIndicator() else Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(stringResource(if (m.wallError) R.string.wall_error else R.string.wall_none), color = Dim, textAlign = TextAlign.Center)
+                    Text(stringResource(if (m.wallError) R.string.wall_error else if (m.wall.isNotEmpty()) R.string.blank_all else R.string.wall_none), color = Dim, textAlign = TextAlign.Center)
                     if (m.wallError) TextButton({ m.loadWall(true) }) { Text(stringResource(R.string.again)) }
                 }
             } else LazyVerticalGrid(GridCells.Adaptive(108.dp), Modifier.weight(1f), state, PaddingValues(12.dp, 4.dp, 12.dp, 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(m.wall, key = { it.imdb }) { e -> Poster(e, !m.offline) { m.openEntry(e) } }
+                items(shown, key = { it.imdb }) { e -> Poster(e, !m.offline, blank = { m.blank[e.imdb] = true }) { m.openEntry(e) } }
             }
         }
     }
@@ -124,12 +125,12 @@ private fun ContinueRow(m: AppModel, l: List<ContinueEntry>, start: (PlayRequest
 }
 
 @Composable
-fun Poster(e: Entry, pictures: Boolean, note: String = if (e.year > 0) "${e.year}" else "", badge: String = "", badgeColor: Color = Dim, go: () -> Unit) {
+fun Poster(e: Entry, pictures: Boolean, note: String = if (e.year > 0) "${e.year}" else "", badge: String = "", badgeColor: Color = Dim, blank: () -> Unit = {}, go: () -> Unit) {
     Column(Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = go)) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3).clip(RoundedCornerShape(10.dp)).background(Panel), Alignment.Center) {
             Text(e.title, Modifier.padding(8.dp), color = Dim, textAlign = TextAlign.Center, maxLines = 4, style = MaterialTheme.typography.labelLarge)
             var none by remember(e.imdb) { mutableStateOf(false) }
-            if (pictures) PosterImage(e.imdb) { none = true }
+            if (pictures) PosterImage(e.imdb) { none = true; blank() }
             if (none) Text(stringResource(R.string.no_poster), Modifier.align(Alignment.BottomCenter).padding(bottom = 26.dp), color = Dim.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall)
             if (badge.isNotEmpty()) Text(badge, Modifier.align(Alignment.TopStart).padding(5.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xDD0C1118)).padding(6.dp, 1.dp), color = badgeColor, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
             if (e.rating.isNotEmpty()) Text("★ ${e.rating}", Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xDD0C1118)).padding(6.dp, 1.dp), color = Tan, style = MaterialTheme.typography.labelMedium)

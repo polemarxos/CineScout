@@ -504,7 +504,7 @@ Public Class ConnectForm
             x.MaximumSize = New Size(600, 0)
         Next
         Dim s = Ui.Stack(how, two, lMsg, Ui.Flow(Ui.Btn(L("Close", "Κλείσιμο"), Sub() Close(), True), Ui.Btn(L("Copy as text", "Αντιγραφή ως κείμενο"), Sub() Clipboard.SetText(code)),
-            Ui.Btn(L("It doesn't connect", "Δεν συνδέεται"), Sub() Allow())))
+            Ui.Btn(L("It doesn't connect", "Δεν συνδέεται"), Sub() Allow(Me, lMsg))))
         s.Padding = New Padding(18)
         Controls.Add(s)
         If _sync IsNot Nothing Then AddHandler _sync.Joined, AddressOf Joined
@@ -559,12 +559,60 @@ Public Class ConnectForm
     End Sub
 
     ''' <summary>The only step that needs administrator rights, and only if the user presses it.</summary>
-    Private Async Sub Allow()
-        If MessageBox.Show(Me, L("Let devices of your home network reach CineScout and Prowlarr through the Windows firewall? Windows will ask for your permission.", "Να επιτρέπεται στις συσκευές του σπιτιού να βρίσκουν το CineScout και το Prowlarr μέσα από το τείχος προστασίας; Τα Windows θα ζητήσουν την άδειά σου."), "CineScout", MessageBoxButtons.YesNo, MessageBoxIcon.Question) <> DialogResult.Yes Then Return
+    Friend Shared Async Sub Allow(owner As Form, lMsg As Label)
+        If MessageBox.Show(owner, L("Let devices of your home network reach CineScout and Prowlarr through the Windows firewall? Windows will ask for your permission.", "Να επιτρέπεται στις συσκευές του σπιτιού να βρίσκουν το CineScout και το Prowlarr μέσα από το τείχος προστασίας; Τα Windows θα ζητήσουν την άδειά σου."), "CineScout", MessageBoxButtons.YesNo, MessageBoxIcon.Question) <> DialogResult.Yes Then Return
         Dim ok = Await Firewall.OpenAsync(), cafe = Await Firewall.IsPublicAsync()
-        If IsDisposed Then Return
+        If owner.IsDisposed Then Return
         lMsg.ForeColor = If(ok AndAlso Not cafe, Ui.Good, Ui.Tan)
         lMsg.Text = If(Not ok, L("The firewall was not changed.", "Το τείχος προστασίας δεν άλλαξε."), If(cafe, L("Allowed, but Windows treats this network as Public. If it is your home, set it to Private in the network settings of Windows.", "Επιτράπηκε, αλλά τα Windows θεωρούν αυτό το δίκτυο Δημόσιο. Αν είναι του σπιτιού σου, κάνε το Ιδιωτικό στις ρυθμίσεις δικτύου των Windows."),
-            L("Allowed. Try again on the phone.", "Επιτράπηκε. Δοκίμασε ξανά στο κινητό.")))
+            L("Allowed. Try again on the device.", "Επιτράπηκε. Δοκίμασε ξανά στη συσκευή.")))
+    End Sub
+End Class
+
+''' <summary>Brings the app to a phone (QR code) or a TV (an address short enough to type).</summary>
+Public Class InstallForm
+    Inherits Form
+
+    ''' <summary>address = this computer with its port, "" when there is no home network.</summary>
+    Public Sub New(address As String)
+        Ui.Dress(Me)
+        Text = L("Install on Android", "Εγκατάσταση σε Android")
+        FormBorderStyle = FormBorderStyle.FixedDialog : MaximizeBox = False : MinimizeBox = False : StartPosition = FormStartPosition.CenterParent
+        Dim lMsg = Ui.Lbl("", Ui.Dim2), img As Image
+        Using g As New QRCodeGenerator(), d = g.CreateQrCode(Updater.Apk, QRCodeGenerator.ECCLevel.M)
+            img = Image.FromStream(New MemoryStream(New PngByteQRCode(d).GetGraphic(8)))
+        End Using
+        Dim head = Function(t As String) Ui.Lbl(t, size:=12, bold:=True)
+        Dim wide = Function(t As String, w As Integer) As Label
+                       Dim x = Ui.Lbl(t, Ui.Dim2) : x.MaximumSize = New Size(w, 0)
+                       Return x
+                   End Function
+        Dim phone = Ui.Stack(head(L("Phone or tablet", "Κινητό ή tablet")), wide(L("Scan it with the camera. It downloads the newest CineScout.apk.", "Σάρωσέ το με την κάμερα. Κατεβάζει το νεότερο CineScout.apk."), 260),
+            New PictureBox With {.Image = img, .SizeMode = PictureBoxSizeMode.Zoom, .Size = New Size(230, 230), .BackColor = Color.White, .Margin = New Padding(0, 6, 0, 6)})
+        Dim both As New TableLayoutPanel With {.AutoSize = True, .AutoSizeMode = AutoSizeMode.GrowAndShrink, .ColumnCount = 2, .RowCount = 1, .Margin = New Padding(0)}
+        both.Controls.Add(phone, 0, 0)
+        Dim tv As TableLayoutPanel = Nothing
+        If address <> "" Then
+            Dim link = Ui.Lbl(address, Ui.Tan, 17, True) : link.Margin = New Padding(0, 6, 0, 6)
+            tv = Ui.Stack(head(L("Android TV", "Android TV")),
+                wide(L("Install the app ""Downloader"" from the TV's store, open it and type:", "Εγκατάστησε την εφαρμογή «Downloader» από το κατάστημα της τηλεόρασης, άνοιξέ την και γράψε:"), 270), link,
+                wide(L("It also works in the browser of a phone. The device must be on the same home network, and CineScout open here.", "Δουλεύει και στον browser ενός κινητού. Η συσκευή πρέπει να είναι στο ίδιο δίκτυο του σπιτιού και το CineScout ανοιχτό εδώ."), 270),
+                Ui.Btn(L("It doesn't open", "Δεν ανοίγει"), Sub() ConnectForm.Allow(Me, lMsg)))
+            both.Controls.Add(tv, 1, 0)
+        End If
+        For Each x In {phone, tv}
+            If x Is Nothing Then Continue For
+            x.BackColor = Ui.Panel : x.Padding = New Padding(16, 12, 16, 12) : x.Dock = DockStyle.Fill : x.Margin = New Padding(0, 0, If(x Is phone AndAlso tv IsNot Nothing, 12, 0), 12)
+        Next
+        lMsg.MaximumSize = New Size(600, 0)
+        Dim s = Ui.Stack(both, wide(L("Android asks once whether the browser may install apps: allow it. Then press Connect here. Android 10 or newer.", "Το Android ρωτά μία φορά αν ο browser μπορεί να εγκαθιστά εφαρμογές: επίτρεψέ το. Μετά πάτησε εδώ «Σύνδεση». Android 10 ή νεότερο."), If(tv Is Nothing, 280, 600)), lMsg,
+            Ui.Flow(Ui.Btn(L("Close", "Κλείσιμο"), Sub() Close(), True), Ui.Btn(L("Copy link", "Αντιγραφή συνδέσμου"), Sub()
+                                                                                                                              Clipboard.SetText(Updater.Apk)
+                                                                                                                              lMsg.ForeColor = Ui.Good : lMsg.Text = L("Copied: ", "Αντιγράφηκε: ") & Updater.Apk
+                                                                                                                          End Sub),
+                Ui.Btn(L("Connect…", "Σύνδεση…"), Sub() DialogResult = DialogResult.Yes)))
+        s.Padding = New Padding(18)
+        Controls.Add(s)
+        Ui.Fit(Me, s)
     End Sub
 End Class
