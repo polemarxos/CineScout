@@ -327,9 +327,9 @@ Public Class CoreTests
         Using c As New ProwlarrClient(s.LocalUrl, key)
             Assert.Equal(0, Await c.CountAsync("indexer", CancellationToken.None))
             File.WriteAllText(Path.Combine(dir, "wrong.zip"), "x")
-            Assert.Equal("notbackup", (Await Assert.ThrowsAsync(Of ImportException)(Function() s.ImportAsync(Path.Combine(dir, "wrong.zip"), 0, "", CancellationToken.None))).Code)
+            Assert.Equal("notbackup", (Await Assert.ThrowsAsync(Of ImportException)(Function() s.ImportAsync(Path.Combine(dir, "wrong.zip"), 0, "", True, CancellationToken.None))).Code)
             Assert.True(Await s.IsRunningAsync())
-            Dim n = Await s.ImportAsync(zip, 45678, "secret", CancellationToken.None)
+            Dim n = Await s.ImportAsync(zip, 45678, "secret", False, CancellationToken.None)
             Assert.True(n.Indexers >= 1)
             Assert.Equal(n.Indexers, Await c.CountAsync("indexer", CancellationToken.None))
             Assert.Equal(key, s.ApiKey) : Assert.Equal(port, s.Port) : Assert.False(s.LanAllowed)
@@ -344,6 +344,23 @@ Public Class CoreTests
                 Dim ok = Await h.PostAsync(s.LocalUrl & "/login", New Net.Http.FormUrlEncodedContent(New Dictionary(Of String, String) From {{"username", "cinescout"}, {"password", "after-import-1"}}))
                 Assert.DoesNotContain("loginFailed", If(ok.Headers.Location?.ToString(), ""))
             End Using
+            ' our own backup, made while the server runs: the API key goes away and comes back, the proxy of the other network does not
+            Dim mine = Path.Combine(dir, "mine.zip")
+            s.SaveBackup(mine)
+            Assert.Equal(key, PortableServer.BackupKey(mine))
+            Await s.ImportAsync(zip, 0, "", True, CancellationToken.None)
+            Assert.Equal(first.ApiKey, s.ApiKey) : Assert.NotEqual(key, s.ApiKey) : Assert.Equal(port, s.Port)
+            Using other As New ProwlarrClient(s.LocalUrl, first.ApiKey)
+                Assert.Equal(n.Indexers, Await other.CountAsync("indexer", CancellationToken.None))
+            End Using
+            Await Assert.ThrowsAsync(Of ProwlarrException)(Function() c.CountAsync("indexer", CancellationToken.None))
+            Await s.ImportAsync(mine, 0, "", True, CancellationToken.None)
+            Assert.Equal(key, s.ApiKey)
+            Assert.Equal(n.Indexers, Await c.CountAsync("indexer", CancellationToken.None))
+            Using h As New Net.Http.HttpClient()
+                h.DefaultRequestHeaders.Add("X-Api-Key", key)
+                Assert.Equal("false", Text.Json.Nodes.JsonNode.Parse(Await h.GetStringAsync(s.LocalUrl & "/api/v1/config/host"))("proxyEnabled").ToString())
+            End Using
             ' settings that Prowlarr can't open: the working ones must come back
             Dim broken = Path.Combine(dir, "broken")
             Directory.CreateDirectory(broken)
@@ -356,7 +373,8 @@ Public Class CoreTests
                 End Using
             End Using
             IO.Compression.ZipFile.CreateFromDirectory(broken, Path.Combine(dir, "broken.zip"))
-            Assert.Equal("start", (Await Assert.ThrowsAsync(Of ImportException)(Function() s.ImportAsync(Path.Combine(dir, "broken.zip"), 0, "", CancellationToken.None))).Code)
+            Assert.Equal("start", (Await Assert.ThrowsAsync(Of ImportException)(Function() s.ImportAsync(Path.Combine(dir, "broken.zip"), 0, "", True, CancellationToken.None))).Code)
+            Assert.Equal(key, s.ApiKey)
             Assert.Equal(n.Indexers, Await c.CountAsync("indexer", CancellationToken.None))
         End Using
         Await s.StopAsync()

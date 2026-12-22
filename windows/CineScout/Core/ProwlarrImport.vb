@@ -4,6 +4,9 @@ Imports System.IO.Compression
 Imports System.Linq
 Imports System.Threading
 Imports System.Threading.Tasks
+Imports System.Text.RegularExpressions
+Imports System.Xml
+Imports System.Xml.Linq
 Imports Microsoft.Data.Sqlite
 
 Public Class ImportException
@@ -32,12 +35,13 @@ Partial Public Class PortableServer
     End Property
 
     ''' <summary>
-    ''' Address, port, API key and sign-in rule stay those of the portable server; everything else comes from the backup.
+    ''' Address, port and sign-in rule stay those of the portable server; everything else comes from the backup, the API key only if takeKey.
     ''' If the server does not start with it, the old settings come back. Returns how many indexers and download clients there are.
     ''' </summary>
-    Public Async Function ImportAsync(backup As String, proxyPort As Integer, proxyPassword As String, ct As CancellationToken) As Task(Of (Indexers As Integer, Clients As Integer))
+    Public Async Function ImportAsync(backup As String, proxyPort As Integer, proxyPassword As String, takeKey As Boolean, ct As CancellationToken) As Task(Of (Indexers As Integer, Clients As Integer))
         Directory.CreateDirectory(DataDir)
         Dim fresh = Path.Combine(DataDir, "import.db"), kept = Path.Combine(DataDir, "before-import.db")
+        Dim oldKey = ApiKey, newKey = If(takeKey, BackupKey(backup), "")
         Dim count As (Indexers As Integer, Clients As Integer)
         Try
             Extract(backup, fresh)
@@ -53,6 +57,7 @@ Partial Public Class PortableServer
             If File.Exists(DbPath & x) Then Await MoveAsync(DbPath & x, kept & x).ConfigureAwait(False)
         Next
         Await MoveAsync(fresh, DbPath).ConfigureAwait(False)
+        If newKey <> "" Then SetKey(newKey)
         Dim problem As Exception = Nothing
         Try
             Await StartAsync(ct).ConfigureAwait(False)
@@ -63,6 +68,7 @@ Partial Public Class PortableServer
             If Not Path.GetFullPath(backup).Equals(Path.GetFullPath(DefaultsPath), StringComparison.OrdinalIgnoreCase) Then File.Copy(backup, DefaultsPath, True)
             Return count
         End If
+        If newKey <> "" Then SetKey(oldKey)
         For Each x In {"", "-wal", "-shm"}
             If File.Exists(DbPath & x) Then Await MoveAsync(DbPath & x, fresh & x).ConfigureAwait(False)
             If File.Exists(kept & x) Then Await MoveAsync(kept & x, DbPath & x).ConfigureAwait(False)
@@ -73,6 +79,62 @@ Partial Public Class PortableServer
         If had Then Await StartAsync(ct).ConfigureAwait(False)
         Throw New ImportException("start", problem.Message)
     End Function
+
+    ''' <summary>
+    ''' Saves the settings and the API key in the same kind of zip that Prowlarr makes. It works while the server runs.
+    ''' </summary>
+    Public Sub SaveBackup(target As String)
+        Dim copy = Path.Combine(DataDir, "backup-copy.db"), half = target & ".part"
+        Try
+            File.Delete(copy)
+            Using a As New SqliteConnection(Source(DbPath)), b As New SqliteConnection(Source(copy))
+                a.Open() : b.Open()
+                a.BackupDatabase(b)
+                Run(b, "PRAGMA journal_mode = DELETE")
+                DropOwnProxy(b)
+            End Using
+            File.Delete(half)
+            Using z = ZipFile.Open(half, ZipArchiveMode.Create)
+                z.CreateEntryFromFile(copy, "prowlarr.db")
+                z.CreateEntryFromFile(ConfigPath, "config.xml")
+            End Using
+            File.Move(half, target, True)
+        Finally
+            File.Delete(copy)
+            If File.Exists(half) Then File.Delete(half)
+        End Try
+    End Sub
+
+    ''' <summary>The API key inside a backup, or "" if there is none that Prowlarr accepts.</summary>
+    Public Shared Function BackupKey(backup As String) As String
+        Try
+            Using z = ZipFile.OpenRead(backup)
+                Dim e = z.Entries.FirstOrDefault(Function(x) x.Name.Equals("config.xml", StringComparison.OrdinalIgnoreCase))
+                If e Is Nothing OrElse e.Length > 1_000_000 Then Return ""
+                Using s = e.Open()
+                    Dim k = If(XDocument.Load(s).Root.Element("ApiKey")?.Value, "").Trim()
+                    Return If(Regex.IsMatch(k, "^[A-Za-z0-9]{20,128}$"), k, "")
+                End Using
+            End Using
+        Catch ex As Exception When TypeOf ex Is InvalidDataException OrElse TypeOf ex Is XmlException
+            Return ""
+        End Try
+    End Function
+
+    Private Sub SetKey(key As String)
+        Dim x = XDocument.Load(ConfigPath)
+        x.Root.SetElementValue("ApiKey", key)
+        x.Save(ConfigPath)
+    End Sub
+
+    Private Shared Function Source(db As String) As String
+        Return New SqliteConnectionStringBuilder With {.DataSource = db, .Pooling = False}.ToString()
+    End Function
+
+    ' The proxy that CineScout sets for a chosen network exists only while it runs on this computer.
+    Private Shared Sub DropOwnProxy(c As SqliteConnection)
+        Run(c, "UPDATE ""Config"" SET ""Value"" = 'False' WHERE lower(""Key"") = 'proxyenabled' AND EXISTS (SELECT 1 FROM ""Config"" WHERE lower(""Key"") = 'proxyusername' AND ""Value"" = 'cinescout') AND EXISTS (SELECT 1 FROM ""Config"" WHERE lower(""Key"") = 'proxyhostname' AND ""Value"" = '127.0.0.1')")
+    End Sub
 
     ' Prowlarr can hold its files for a moment after it has answered that it stopped.
     Private Shared Async Function MoveAsync(source As String, target As String) As Task
@@ -100,12 +162,13 @@ Partial Public Class PortableServer
 
     Private Shared Function Prepare(db As String, proxyPort As Integer, proxyPassword As String) As (Integer, Integer)
         Try
-            Using c As New SqliteConnection(New SqliteConnectionStringBuilder With {.DataSource = db, .Pooling = False}.ToString())
+            Using c As New SqliteConnection(Source(db))
                 c.Open()
                 Dim n = CInt(CLng(Run(c, "SELECT COUNT(*) FROM ""Indexers""")))
                 Dim d = CInt(CLng(Run(c, "SELECT COUNT(*) FROM ""DownloadClients""")))
                 ' Two servers must not both write to the same Sonarr or Radarr.
                 Run(c, "UPDATE ""Applications"" SET ""SyncLevel"" = 0")
+                DropOwnProxy(c)
                 If proxyPort > 0 Then
                     ' Set before the first start, so that not even one request leaves outside the chosen network.
                     For Each kv In New Dictionary(Of String, String) From {{"proxyenabled", "True"}, {"proxytype", "Http"}, {"proxyhostname", "127.0.0.1"}, {"proxyport", proxyPort.ToString(Globalization.CultureInfo.InvariantCulture)},

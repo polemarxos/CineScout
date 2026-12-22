@@ -1,3 +1,8 @@
+## 1.3.1
+
+- Windows: Save backup… keeps the Prowlarr settings and its API key in one file, and Import settings… can bring the API key back too.
+- Windows: a backup made while a network was chosen no longer brings back a proxy that does not exist.
+
 ## 1.3.0
 
 - Series are shown as seasons and episodes in order, with title, date, what was watched and where you stopped. Choosing an episode searches for it.
