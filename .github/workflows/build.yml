@@ -146,7 +146,7 @@ jobs:
           target: google_apis
           disable-animations: true
           working-directory: android
-          script: ./gradlew --no-daemon connectedDebugAndroidTest || { adb logcat -d | grep -iE "cinescout|AndroidRuntime|DEBUG|TestRunner" | tail -120; exit 1; }
+          script: ./gradlew --no-daemon connectedDebugAndroidTest && adb logcat -d -s CineScoutTest || { adb logcat -d | grep -iE "cinescout|AndroidRuntime|DEBUG|TestRunner" | tail -120; exit 1; }
 
   release:
     needs: [windows, android, device]

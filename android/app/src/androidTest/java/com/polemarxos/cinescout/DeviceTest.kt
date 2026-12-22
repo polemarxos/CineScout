@@ -37,14 +37,28 @@ class DeviceTest {
         val f = File(app.cacheDir, "sample.mp4")
         InstrumentationRegistry.getInstrumentation().context.assets.open("sample.mp4").use { i -> f.outputStream().use { i.copyTo(it) } }
         val v = LibVLC(app, arrayListOf("--no-audio", "--vout=none"))
-        val p = MediaPlayer(v)
-        Media(v, Uri.fromFile(f)).let { p.media = it; it.release() }
-        p.play()
-        val until = System.currentTimeMillis() + 30_000
-        var best = 0L
-        while (best < 1000 && System.currentTimeMillis() < until) { best = maxOf(best, p.time); Thread.sleep(50) }
-        p.stop(); p.release(); v.release()
-        assertTrue("reached $best ms", best >= 1000)
+        val seen = ArrayList<String>()
+        // A slow emulator can skip from under a second straight to the end, so the end itself is what counts.
+        repeat(3) {
+            val p = MediaPlayer(v)
+            val ended = java.util.concurrent.CountDownLatch(1)
+            var best = 0L; var error = false
+            p.setEventListener { e ->
+                when (e.type) {
+                    MediaPlayer.Event.TimeChanged -> best = maxOf(best, e.timeChanged)
+                    MediaPlayer.Event.EndReached -> ended.countDown()
+                    MediaPlayer.Event.EncounteredError -> { error = true; ended.countDown() }
+                }
+            }
+            Media(v, Uri.fromFile(f)).let { m -> p.media = m; m.release() }
+            p.play()
+            val end = ended.await(40, java.util.concurrent.TimeUnit.SECONDS)
+            seen += "end=$end error=$error time=$best"
+            p.setEventListener(null); p.stop(); p.release()
+            android.util.Log.i("CineScoutTest", seen.last())
+            assertTrue(seen.toString(), end && !error && best > 0)
+        }
+        v.release()
     }
 
     @Test fun appOpens() {
