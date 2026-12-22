@@ -4,7 +4,7 @@ It announces itself in the network, speaks the Cast protocol as far as a player 
 loads the video like a TV would and writes what happened to a file.
 Needs: pip install zeroconf cryptography
 """
-import datetime, json, os, socket, ssl, struct, sys, tempfile, threading, time, urllib.request
+import datetime, json, os, re, socket, ssl, struct, sys, tempfile, threading, time, urllib.request
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -16,10 +16,11 @@ log = []
 
 
 def note(t):
+    t = time.strftime("%H:%M:%S ") + t
     log.append(t)
     print(t, flush=True)
     with open(report, "w") as f:
-        f.write("\n".join(log))
+        f.write("\n".join(log) + "\n")
 
 
 def varint(n):
@@ -37,8 +38,11 @@ def pack(src, dst, ns, text):
     for i, v in ((2, src), (3, dst), (4, ns)):
         v = v.encode()
         m += bytes([i << 3 | 2]) + varint(len(v)) + v
-    v = text.encode()
-    m += b"\x28\x00" + b"\x32" + varint(len(v)) + v
+    if isinstance(text, bytes):
+        m += b"\x28\x01\x3a" + varint(len(text)) + text
+    else:
+        v = text.encode()
+        m += b"\x28\x00\x32" + varint(len(v)) + v
     return struct.pack(">I", len(m)) + m
 
 
@@ -91,7 +95,8 @@ class Tv:
     def pull(self, url, dst, ns):
         try:
             note("load " + url)
-            r = urllib.request.urlopen(url, timeout=30)
+            # An emulator can only be reached through a port of this computer.
+            r = urllib.request.urlopen(re.sub(r"//[^:/]+", "//" + os.environ["CAST_FROM"], url) if "CAST_FROM" in os.environ else url, timeout=30)
             first = r.read(65536)
             note("video %s %s bytes head=%s" % (r.headers.get("Content-Type"), len(first), first[:12].hex()))
             self.state, self.began = "PLAYING", time.time()
@@ -114,9 +119,14 @@ class Tv:
             src, ns = m[2].decode(), m[4].decode()
             if ns.endswith("deviceauth"):
                 note("auth asked")
+                with self.lock:
+                    # an answer with an empty certificate: the player only wants to see that there is one
+                    self.s.sendall(pack("receiver-0", src, ns, b"\x12\x06\x0a\x01x\x12\x01x"))
                 continue
             o = json.loads(m[6])
             t, rid = o.get("type"), o.get("requestId", 0)
+            if t not in ("PING", "PONG"):
+                note("got %s to %s" % (t, m[3].decode()))
             if t == "PING":
                 self.send(src, ns, {"type": "PONG"})
             elif t in ("GET_STATUS", "LAUNCH", "SET_VOLUME") and ns.endswith("receiver"):

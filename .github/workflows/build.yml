@@ -69,7 +69,7 @@ jobs:
           if (-not $q.WaitForExit(120000)) { $q.Kill(); throw 'The cast check did not finish' }
           $tv.Kill()
           Get-Content cast.txt, tv.txt, tv-err.txt
-          if ($q.ExitCode -ne 0 -or -not (Select-String -Quiet '^video ' tv.txt)) { throw 'The video did not reach the TV' }
+          if ($q.ExitCode -ne 0 -or -not (Select-String -Quiet ' video ' tv.txt)) { throw 'The video did not reach the TV' }
           # An update over an older copy: the program is replaced, the list and Prowlarr's data are not.
           $old = "$env:RUNNER_TEMP\My App"
           New-Item -ItemType Directory "$old\data\update", "$old\tools\Prowlarr-data" | Out-Null
@@ -151,6 +151,7 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - run: |
           pip install --quiet --break-system-packages zeroconf cryptography || pip install --quiet zeroconf cryptography
+          export CAST_FROM=127.0.0.1
           nohup python3 windows/tests/cast/fake_tv.py tv.txt > tv.log 2>&1 &
       - uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -159,9 +160,10 @@ jobs:
           target: google_apis
           disable-animations: true
           working-directory: android
-          script: ./gradlew --no-daemon connectedDebugAndroidTest && adb logcat -d -s CineScoutTest || { adb logcat -d | grep -iE "cinescout|AndroidRuntime|DEBUG|TestRunner" | tail -120; exit 1; }
+          script: adb forward tcp:8010 tcp:8010 ; ./gradlew --no-daemon connectedDebugAndroidTest && adb logcat -d -s CineScoutTest || { adb logcat -d | grep -iE "cinescout|AndroidRuntime|DEBUG|TestRunner" | tail -120; exit 1; }
       - name: Was the video offered to the TV?
-        run: cat tv.txt tv.log && grep '^title ' tv.txt
+        if: always()
+        run: cat tv.txt && grep 'end of video' tv.txt
 
   release:
     needs: [windows, android, device]

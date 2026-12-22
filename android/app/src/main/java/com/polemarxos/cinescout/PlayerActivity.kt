@@ -74,6 +74,7 @@ class PlayerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        Library.setUp(this)
         val r = PlayRequest.next
         if (r == null) { finish(); return }
         PlayRequest.next = null
@@ -127,7 +128,7 @@ class PlayerActivity : ComponentActivity() {
         val now = "${choices.size}|${choices.color}|${choices.box}"
         if (vlc != null && look != now) { vlc?.release(); vlc = null }
         look = now
-        val v = vlc ?: LibVLC(this, arrayListOf("--network-caching=2500", "--subsdec-encoding=UTF-8", "--sout-chromecast-show-perf-warning=0", "--freetype-rel-fontsize=${Choices.sizes[choices.size]}", "--freetype-color=${Choices.colors[choices.color]}", "--freetype-background-opacity=${if (choices.box) 170 else 0}")).also { vlc = it }
+        val v = vlc ?: LibVLC(this, arrayListOf("--network-caching=2500", "--subsdec-encoding=UTF-8", "--sout-chromecast-show-perf-warning=0", if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) "-vv" else "--verbose=0", "--freetype-rel-fontsize=${Choices.sizes[choices.size]}", "--freetype-color=${Choices.colors[choices.color]}", "--freetype-background-opacity=${if (choices.box) 170 else 0}")).also { vlc = it }
         val p = MediaPlayer(v)
         p.setEventListener { e ->
             when (e.type) {
