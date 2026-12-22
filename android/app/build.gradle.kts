@@ -4,8 +4,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val appVersion = "1.0.0"
-val appVersionCode = 10000
+val appVersion = "1.1.0"
+val appVersionCode = 10100
 
 android {
     namespace = "com.polemarxos.cinescout"
@@ -16,6 +16,8 @@ android {
         targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersion
+        // 64 and 32 bit phones and TV boxes. Emulators would only make the APK bigger.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     // The signing key is never in the repository. Without these variables the release APK stays unsigned.
     val ks = System.getenv("CINESCOUT_KEYSTORE")
@@ -31,7 +33,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
         }
     }
@@ -40,11 +42,15 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    packaging { jniLibs.useLegacyPackaging = true }
     buildFeatures { compose = true }
     androidResources { generateLocaleConfig = true }
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
+            // libtorrent replaces Java's own signal handlers on a computer; libjsig keeps both. Android does this by itself.
+            val jsig = File(System.getProperty("java.home"), "lib/libjsig.so")
+            if (jsig.exists()) it.environment("LD_PRELOAD", jsig.path)
             it.systemProperty("shots", System.getenv("CINESCOUT_SHOTS") ?: "")
             it.systemProperty("fixtures", rootProject.projectDir.resolve("../windows/tests/data").absolutePath)
         }
@@ -60,6 +66,12 @@ dependencies {
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("org.videolan.android:libvlc-all:3.7.8")
+    implementation("org.libtorrent4j:libtorrent4j:2.1.0-39")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm64:2.1.0-39")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm:2.1.0-39")
+    testImplementation("org.libtorrent4j:libtorrent4j-linux:2.1.0-39")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.15.1")

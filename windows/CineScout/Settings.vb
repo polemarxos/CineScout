@@ -11,6 +11,10 @@ Public Class Settings
     Public Property Language As String = ""
     Public Property Quality As Integer = 1080
     Public Property OnlyMatching As Boolean = True
+    Public Property AutoSubtitles As Boolean = True
+    Public Property StreamNoticeSeen As Boolean = False
+    Public Property Discover As Boolean = True
+    Public Property Positions As New Dictionary(Of String, Integer)
     Public Property Items As New List(Of MediaItem)
 
     Private Shared ReadOnly Opt As New JsonSerializerOptions With {.WriteIndented = True}

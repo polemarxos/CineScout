@@ -1,3 +1,10 @@
+## 1.1.0
+
+- Discover: popular, new and recommended movies and series with posters, ratings and descriptions, by genre or by search.
+- Watch a result while it downloads, in a built-in player for Windows and Android.
+- Greek and English subtitles load by themselves; subtitles from a file, delay, audio choice.
+- Continues from where you stopped.
+
 ## 1.0.0
 
 - First version for Windows and Android.

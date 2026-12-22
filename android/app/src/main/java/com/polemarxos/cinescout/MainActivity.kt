@@ -46,13 +46,13 @@ import androidx.compose.ui.unit.dp
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 
-private val Back = Color(0xFF121820)
-private val Panel = Color(0xFF1C2530)
-private val Teal = Color(0xFF148692)
-private val Tan = Color(0xFFE7AC60)
-private val Good = Color(0xFF5EC98C)
-private val Bad = Color(0xFFF07A70)
-private val Dim = Color(0xFF9FB0C2)
+internal val Back = Color(0xFF121820)
+internal val Panel = Color(0xFF1C2530)
+internal val Teal = Color(0xFF148692)
+internal val Tan = Color(0xFFE7AC60)
+internal val Good = Color(0xFF5EC98C)
+internal val Bad = Color(0xFFF07A70)
+internal val Dim = Color(0xFF9FB0C2)
 private val scheme = darkColorScheme(
     primary = Color(0xFF4FC3CF), onPrimary = Color(0xFF00252A), primaryContainer = Teal, onPrimaryContainer = Color.White,
     secondaryContainer = Color(0xFF24535B), onSecondaryContainer = Color.White, background = Back, onBackground = Color(0xFFE9EEF4),
@@ -86,19 +86,31 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
+fun AppTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = scheme, content = content)
+
+@Composable
 fun App(m: AppModel, pending: Server? = null, setPending: (Server?) -> Unit = {}) {
-    MaterialTheme(colorScheme = scheme) {
-        var open by rememberSaveable { mutableStateOf<String?>(null) }
+    AppTheme {
+        var tab by rememberSaveable { mutableStateOf(0) }
         var server by rememberSaveable { mutableStateOf(false) }
+        var firstSize by remember { mutableIntStateOf(-1) }
         val snack = remember { SnackbarHostState() }
         val msg = m.message
         LaunchedEffect(msg) { if (msg != null) { snack.showSnackbar(msg, duration = SnackbarDuration.Long); if (m.message == msg) m.message = null } }
-        val item = m.items.firstOrNull { it.key == open }
-        BackHandler(server || item != null) { if (server) server = false else open = null }
+        val item = m.opened
+        LaunchedEffect(m.items.size) { if (firstSize >= 0 && m.items.size > firstSize && m.opened == null) tab = 1; firstSize = m.items.size }
+        BackHandler(server || item != null || tab == 1) { if (server) server = false else if (item != null) m.opened = null else tab = 0 }
+        val nav: @Composable () -> Unit = {
+            NavigationBar(containerColor = Panel) {
+                NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Default.Explore, null) }, label = { Text(stringResource(R.string.discover)) })
+                NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null) }, label = { Text(stringResource(R.string.my_list)) })
+            }
+        }
         when {
             server -> ServerScreen(m, snack, { setPending(it) }) { server = false }
-            item != null -> DetailScreen(m, item, snack, { open = it }) { open = null }
-            else -> ListScreen(m, snack, { server = true }) { open = it.key }
+            item != null -> DetailScreen(m, item, snack) { m.opened = null }
+            tab == 0 -> DiscoverScreen(m, snack, nav) { server = true }
+            else -> ListScreen(m, snack, nav, { server = true }) { m.opened = it }
         }
         if (pending != null) AlertDialog(
             onDismissRequest = { setPending(null) },
@@ -109,11 +121,11 @@ fun App(m: AppModel, pending: Server? = null, setPending: (Server?) -> Unit = {}
     }
 }
 
-private val Link.color get() = when (this) { Link.OK -> Good; Link.ERROR -> Bad; Link.BUSY -> Dim; else -> Tan }
+internal val Link.color get() = when (this) { Link.OK -> Good; Link.ERROR -> Bad; Link.BUSY -> Dim; else -> Tan }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ListScreen(m: AppModel, snack: SnackbarHostState, toServer: () -> Unit, open: (MediaItem) -> Unit) {
+fun ListScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () -> Unit, toServer: () -> Unit, open: (MediaItem) -> Unit) {
     var adding by rememberSaveable { mutableStateOf(false) }
     var clearing by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
@@ -137,7 +149,7 @@ fun ListScreen(m: AppModel, snack: SnackbarHostState, toServer: () -> Unit, open
             )
         },
         bottomBar = {
-            if (m.items.isNotEmpty()) Column(Modifier.background(Panel).navigationBarsPadding().padding(16.dp, 10.dp)) {
+            Column { if (m.items.isNotEmpty()) Column(Modifier.background(Panel).padding(16.dp, 10.dp, 16.dp, 0.dp)) {
                 m.progress?.let { (i, n) ->
                     Text(m.progressText, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                     LinearProgressIndicator({ i / n.toFloat() }, Modifier.fillMaxWidth().padding(vertical = 8.dp))
@@ -148,6 +160,7 @@ fun ListScreen(m: AppModel, snack: SnackbarHostState, toServer: () -> Unit, open
                     else Button({ m.searchAll() }, Modifier.weight(1f), enabled = m.server != null) { Text(stringResource(R.string.search_all), maxLines = 1) }
                 }
             }
+            nav() }
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
@@ -208,7 +221,7 @@ private fun StatusText(s: Status) {
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, moved: (String) -> Unit, back: () -> Unit) {
+fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, back: () -> Unit) {
     var chosen by remember { mutableStateOf<Release?>(null) }
     val all = m.results[item.key]
     val shown = all?.filter { !m.onlyMatch || it.match > 0 }
@@ -219,7 +232,10 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, moved: 
             TopAppBar(
                 navigationIcon = { IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } },
                 title = { Text(item.display, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                actions = { IconButton({ m.remove(item); back() }, enabled = !busy) { Icon(Icons.Default.Delete, stringResource(R.string.remove)) } },
+                actions = {
+                    if (m.items.any { it.key == item.key }) IconButton({ m.remove(item); back() }, enabled = !busy) { Icon(Icons.Default.Delete, stringResource(R.string.remove)) }
+                    else IconButton({ m.keep(item) }) { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.keep)) }
+                },
             )
         },
         bottomBar = {
@@ -235,9 +251,10 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, moved: 
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item(key = "controls") {
                 Column {
+                    About(m, item)
                     if (item.series) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Stepper(stringResource(R.string.season), item.season, 99, !busy, Modifier.weight(1f)) { moved(m.setEpisode(item, it, item.episode)) }
-                        Stepper(stringResource(R.string.episode), item.episode, 999, !busy && item.season > 0, Modifier.weight(1f)) { moved(m.setEpisode(item, item.season, it)) }
+                        Stepper(stringResource(R.string.season), item.season, 99, !busy, Modifier.weight(1f)) { m.setEpisode(item, it, item.episode) }
+                        Stepper(stringResource(R.string.episode), item.episode, 999, !busy && item.season > 0, Modifier.weight(1f)) { m.setEpisode(item, item.season, it) }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for ((q, t) in listOf(0 to stringResource(R.string.any), 2160 to "4K", 1080 to "1080p", 720 to "720p"))
@@ -274,17 +291,32 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, moved: 
             }
         }
     }
-    chosen?.let { r -> ModalBottomSheet({ chosen = null }) { Actions(m, item, r) { chosen = null } } }
+    var watch by remember { mutableStateOf<Release?>(null) }
+    val ctx = LocalContext.current
+    fun play(r: Release) = m.act { p ->
+        PlayRequest.next = PlayRequest(item, r, p.resolve(r))
+        ctx.startActivity(Intent(ctx, PlayerActivity::class.java)); null
+    }
+    chosen?.let { r -> ModalBottomSheet({ chosen = null }) {
+        Actions(m, item, r, {
+            if (item.series && (item.season == 0 || item.episode == 0)) m.message = m.text(R.string.need_episode)
+            else if (m.noticeSeen) play(r) else watch = r
+        }) { chosen = null }
+    } }
+    watch?.let { r -> AlertDialog({ watch = null }, text = { Text(stringResource(R.string.notice)) },
+        confirmButton = { TextButton({ watch = null; m.noticeSeen = true; play(r) }) { Text(stringResource(R.string.go_on)) } },
+        dismissButton = { TextButton({ watch = null }) { Text(stringResource(R.string.cancel)) } }) }
 }
 
 @Composable
-fun Actions(m: AppModel, item: MediaItem, r: Release, close: () -> Unit) {
+fun Actions(m: AppModel, item: MediaItem, r: Release, watch: () -> Unit, close: () -> Unit) {
     val ctx = LocalContext.current
     Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 12.dp)) {
         Text(r.title, Modifier.padding(20.dp, 0.dp, 20.dp, 12.dp), style = MaterialTheme.typography.titleSmall)
         @Composable fun line(icon: androidx.compose.ui.graphics.vector.ImageVector, t: Int, sub: Int?, go: () -> Unit) = ListItem(
             { Text(stringResource(t)) }, Modifier.clickable { close(); go() }, supportingContent = sub?.let { { Text(stringResource(it)) } },
             leadingContent = { Icon(icon, null, tint = Tan) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent))
+        if (r.torrent) line(Icons.Default.PlayCircle, R.string.watch, R.string.watch_sub, watch)
         line(Icons.Default.Computer, R.string.grab, R.string.grab_sub) { m.grab(item, r) }
         line(Icons.Default.PhoneAndroid, R.string.open, R.string.open_sub) {
             m.act { p ->

@@ -10,11 +10,13 @@ Public Module Program
         Application.EnableVisualStyles()
         Application.SetCompatibleTextRenderingDefault(False)
         If args.Length >= 2 AndAlso args(0) = "--screenshots" Then Screenshots(args(1)) : Return
+        If args.Length >= 3 AndAlso args(0) = "--play-selftest" Then Environment.ExitCode = PlaySelfTest(args(1), args(2)) : Return
         Dim mine As Boolean
         Using m As New Mutex(True, "CineScout-" & Convert.ToHexString(Security.Cryptography.SHA256.HashData(Text.Encoding.UTF8.GetBytes(AppContext.BaseDirectory.ToLowerInvariant()))).Substring(0, 16), mine)
             If Not mine Then Return
             Do
                 Restart = False
+                StreamSession.CleanUp(Path.Combine(Settings.DataDir, "stream"))
                 Dim s = Settings.Load()
                 Ui.Greek = If(s.Language <> "", s.Language, CultureInfo.CurrentUICulture.TwoLetterISOLanguageName) = "el"
                 Using f As New MainForm(s)
@@ -23,6 +25,30 @@ Public Module Program
             Loop While Restart
         End Using
     End Sub
+
+    ''' <summary>Used by the automatic check: plays a video through the bundled VLC and reports how far it got.</summary>
+    Private Function PlaySelfTest(video As String, report As String) As Integer
+        Dim at = 0L, size = "", problem = ""
+        Try
+            Using p As New LibVLCSharp.Shared.MediaPlayer(PlayerForm.Vlc()), m As New LibVLCSharp.Shared.Media(PlayerForm.Vlc(), New Uri(Path.GetFullPath(video))), f As New Form With {.ClientSize = New Size(640, 360)}, v As New LibVLCSharp.WinForms.VideoView With {.Dock = DockStyle.Fill}
+                f.Controls.Add(v) : v.MediaPlayer = p : f.Show()
+                p.Play(m)
+                For i = 1 To 150
+                    Pump(100)
+                    at = Math.Max(at, p.Time)
+                    If at > 1200 Then Exit For
+                Next
+                Dim w = 0UI, h = 0UI
+                p.Size(0, w, h) : size = w & "x" & h
+                v.MediaPlayer = Nothing
+                Task.Run(Sub() p.Stop()).Wait(5000)
+            End Using
+        Catch ex As Exception
+            problem = ex.ToString()
+        End Try
+        File.WriteAllText(report, $"time={at} size={size} {problem}")
+        Return If(at > 1200 AndAlso problem = "", 0, 1)
+    End Function
 
     ''' <summary>Pictures for the README, with invented results of old public-domain films.</summary>
     Private Sub Screenshots(dir As String)
@@ -44,13 +70,23 @@ Public Module Program
                 r.Match = Matcher.Score(it, r.Title)
                 list.Add(r)
             Next
-            Using f As New MainForm(New Settings With {.Items = s.Items, .Url = ""})
-                f.Show() : Pump(600)
-                f.Demo(New Dictionary(Of MediaItem, List(Of Release)) From {{it, list.OrderByDescending(Function(r) Matcher.Rank(r, 1080)).ToList()}}, "Prowlarr 3.2.1.5871 · 5 indexers")
-                Pump(300) : Snap(f, Path.Combine(dir, "main-" & tag & ".png"))
+            Dim best = list.OrderByDescending(Function(r) Matcher.Rank(r, 1080)).ToList()
+            Dim about = If(el, "Σε μια πόλη του μέλλοντος, ο γιος του άρχοντα γνωρίζει τη ζωή των εργατών κάτω από τη γη.", "In a city of the future, the ruler's son discovers how the workers live below ground.")
+            Dim wall = s.Items.Where(Function(x) x.Kind = MediaKind.Movie).Concat(ListParser.Parse(String.Join(vbLf, "The Kid (1921)", "Safety Last! (1923)", "The Phantom of the Opera (1925)", "The Gold Rush (1925)", "Wings (1927)", "Faust (1926)", "The Lost World (1925)", "Ben-Hur (1925)"))).
+                Select(Function(x, i) New CatalogEntry With {.Imdb = "tt" & (1000000 + i), .Title = x.Title, .Year = x.Year, .Rating = (8.3 - i * 0.1).ToString("0.0", CultureInfo.InvariantCulture), .Genres = "Drama, Sci-Fi", .Description = about}).ToList()
+            Dim found As New Dictionary(Of MediaItem, List(Of Release)) From {{it, best}}
+            Const Conn = "Prowlarr 3.2.1.5871 · 5 indexers"
+            it.ImdbId = wall(0).Imdb
+            Using f As New MainForm(New Settings With {.Discover = True})
+                f.DemoMode() : f.Show() : Pump(500) : f.Demo(found, Conn, wall) : Pump(300) : Snap(f, Path.Combine(dir, "discover-" & tag & ".png"))
             End Using
-            Using f As New MainForm(New Settings())
-                f.Show() : Pump(500) : Snap(f, Path.Combine(dir, "empty-" & tag & ".png"))
+            it.ImdbId = ""
+            Using f As New MainForm(New Settings With {.Items = s.Items, .Discover = False})
+                f.DemoMode() : f.Show() : Pump(500) : f.Demo(found, Conn, Nothing) : Pump(300) : Snap(f, Path.Combine(dir, "main-" & tag & ".png"))
+            End Using
+            Using b As New Bitmap(1280, 720), g = Graphics.FromImage(b), f As New PlayerForm(it, best(0), Nothing, New Settings())
+                g.Clear(Color.FromArgb(24, 34, 46)) : g.DrawImage(Ui.Picture(), 440, 130, 400, 400)
+                f.Show() : f.Demo(b) : Pump(300) : Snap(f, Path.Combine(dir, "player-" & tag & ".png"))
             End Using
             Using f As New ServerForm(New Settings(), New PortableServer(Path.Combine(dir, "none")))
                 f.Show() : Pump(300) : f.Demo() : Pump(200) : Snap(f, Path.Combine(dir, "server-" & tag & ".png"))

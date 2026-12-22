@@ -169,4 +169,63 @@ Public Class CoreTests
             Await fake
         End Using
     End Function
+
+    <Fact>
+    Public Sub CatalogParsing()
+        Dim r = Catalog.Parse("{""metas"":[{""imdb_id"":""tt1"",""name"":""Future"",""released"":""2999-01-01T00:00:00.000Z"",""year"":""2999""},{""imdb_id"":""tt2"",""name"":""None"",""released"":null},{""imdb_id"":""tt0017136"",""name"":""Metropolis"",""released"":""1927-01-10T00:00:00.000Z"",""year"":""1927"",""imdbRating"":""8.3"",""genres"":[""Drama"",""Sci-Fi""],""description"":""x""}]}", MediaKind.Movie, Date.UtcNow)
+        Assert.Equal(3, r.Raw)
+        Dim e = Assert.Single(r.Items)
+        Assert.Equal("Metropolis", e.Title) : Assert.Equal(1927, e.Year) : Assert.Equal("Drama, Sci-Fi", e.Genres)
+        Assert.EndsWith("/catalog/series/top/genre=Sci-Fi&skip=50.json", Catalog.ListUrl(MediaKind.Series, CatalogKind.Popular, "Sci-Fi", "", 50))
+        Dim s = Catalog.ParseSubtitles("{""subtitles"":[{""lang"":""eng"",""url"":""https://x/1"",""subtitleFileName"":""a""},{""lang"":""ell"",""url"":""https://x/2"",""subtitleFileName"":""Metropolis.DVDRip""},{""lang"":""ell"",""url"":""https://x/3"",""subtitleFileName"":""Metropolis.1927.1080p.BluRay""},{""lang"":""fre"",""url"":""https://x/4""}]}", "Metropolis 1927 1080p BluRay")
+        Assert.Equal({"https://x/3", "https://x/2", "https://x/1"}, s.Select(Function(x) x.Url))
+    End Sub
+
+    <Fact>
+    Public Sub EpisodeFileIsPicked()
+        Dim f As New List(Of (Path As String, Length As Long)) From {("Show/Show.S01E03.mkv", 5), ("Show/Show.S01E13.mkv", 9), ("Show/Show.S01E01.mkv", 7), ("Show/readme.txt", 99)}
+        Assert.Equal(0, VideoFiles.Pick(f, 1, 3)) : Assert.Equal(2, VideoFiles.Pick(f, 1, 1)) : Assert.Equal(1, VideoFiles.Pick(f, 0, 0)) : Assert.Equal(-1, VideoFiles.Pick(f, 1, 7))
+        Assert.Equal(1, VideoFiles.Pick(New List(Of (Path As String, Length As Long)) From {("a/01 - x.avi", 5), ("a/02 - y.avi", 4)}, 1, 2))
+        Assert.Equal(-1, VideoFiles.Pick(New List(Of (Path As String, Length As Long)) From {("a.exe", 5)}, 0, 0))
+    End Sub
+
+    ''' <summary>A real transfer between two torrent programs on this computer, read through the player's address.</summary>
+    <Theory>
+    <InlineData(False)>
+    <InlineData(True)>
+    Public Async Function StreamsFromAnotherPeer(magnet As Boolean) As Task
+        Dim root = Directory.CreateTempSubdirectory("cs-stream").FullName
+        Dim src = Path.Combine(root, "seed", "Film") : Directory.CreateDirectory(src)
+        Dim video(12_345_678) As Byte
+        Call New Random(5).NextBytes(video)
+        File.WriteAllBytes(Path.Combine(src, "film.mkv"), video) : File.WriteAllText(Path.Combine(src, "info.txt"), "hello")
+        Dim tf = Path.Combine(root, "t.torrent")
+        Await New MonoTorrent.TorrentCreator(MonoTorrent.TorrentType.V1Only).CreateAsync(New MonoTorrent.TorrentFileSource(src), tf)
+        Dim t = Await MonoTorrent.Torrent.LoadAsync(tf)
+        Dim es As New MonoTorrent.Client.EngineSettingsBuilder With {.CacheDirectory = Path.Combine(root, "c"), .AllowPortForwarding = False, .AllowLocalPeerDiscovery = False, .DhtEndPoint = Nothing}
+        Dim port = PortableServer.FreePort(41000 + If(magnet, 100, 0))
+        es.ListenEndPoints.Clear() : es.ListenEndPoints("ipv4") = New IPEndPoint(IPAddress.Loopback, port)
+        Using seed As New MonoTorrent.Client.ClientEngine(es.ToSettings())
+            Dim sm = Await seed.AddAsync(t, Path.Combine(root, "seed"))
+            Await sm.HashCheckAsync(True)
+            Dim s As New StreamSession(Path.Combine(root, "play"))
+            Await s.PrepareAsync(If(magnet, New DownloadTarget With {.Magnet = "magnet:?xt=urn:btih:" & t.InfoHashes.V1.ToHex()}, New DownloadTarget With {.Data = File.ReadAllBytes(tf)}))
+            Await s.Manager.AddPeerAsync(New MonoTorrent.PeerInfo(New Uri($"ipv4://127.0.0.1:{port}")))
+            Using cts As New CancellationTokenSource(60000), h As New Net.Http.HttpClient()
+                Dim url = Await s.OpenAsync(0, 0, cts.Token)
+                Assert.Equal("film.mkv", s.FileName)
+                Dim req As New Net.Http.HttpRequestMessage(Net.Http.HttpMethod.Get, url)
+                req.Headers.Range = New Net.Http.Headers.RangeHeaderValue(video.Length - 70000, Nothing)
+                Dim tail = Await h.SendAsync(req, cts.Token)
+                Assert.Equal(HttpStatusCode.PartialContent, tail.StatusCode)
+                Assert.Equal(video.AsSpan(video.Length - 70000).ToArray(), Await tail.Content.ReadAsByteArrayAsync(cts.Token))
+                Assert.Equal(System.Security.Cryptography.SHA256.HashData(video), System.Security.Cryptography.SHA256.HashData(Await h.GetByteArrayAsync(url, cts.Token)))
+                Assert.Equal(HttpStatusCode.NotFound, (Await h.GetAsync(url.Replace("/video", "x/video"), cts.Token)).StatusCode)
+            End Using
+            Await s.CloseAsync()
+            Assert.Empty(Directory.GetDirectories(Path.Combine(root, "play")))
+            Await seed.StopAllAsync()
+        End Using
+        Directory.Delete(root, True)
+    End Function
 End Class

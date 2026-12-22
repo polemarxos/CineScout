@@ -23,6 +23,14 @@ Public Module Ui
     Private Function DwmSetWindowAttribute(h As IntPtr, attr As Integer, ByRef v As Integer, size As Integer) As Integer
     End Function
 
+    <DllImport("uxtheme.dll", CharSet:=CharSet.Unicode)>
+    Private Function SetWindowTheme(h As IntPtr, app As String, ids As String) As Integer
+    End Function
+
+    Public Sub DarkBars(c As Control)
+        AddHandler c.HandleCreated, Sub() SetWindowTheme(c.Handle, "DarkMode_Explorer", Nothing)
+    End Sub
+
     Public Sub Dress(f As Form)
         f.BackColor = Back : f.ForeColor = Fore
         f.Font = New Font("Segoe UI", 10.0F)

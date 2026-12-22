@@ -1,0 +1,265 @@
+Imports LibVLCSharp.Shared
+Imports LibVLCSharp.WinForms
+
+''' <summary>Watch while it downloads. Everything is removed when the window closes.</summary>
+Public Class PlayerForm
+    Inherits Form
+
+    Private Shared _vlc As LibVLC
+    Private ReadOnly _item As MediaItem
+    Private ReadOnly _rel As Release
+    Private ReadOnly _target As DownloadTarget
+    Private ReadOnly _set As Settings
+    Private ReadOnly _session As StreamSession
+    Private ReadOnly _cts As New CancellationTokenSource()
+    Private ReadOnly _folder As String = Path.Combine(Settings.DataDir, "stream")
+    Private _player As MediaPlayer
+    Private _closing, _full, _dragging, _started, _showed As Boolean
+    Private _subs As List(Of SubtitleTrack)
+    Private _lastMove As Date = Date.Now
+    Private _lastPoint As Point
+    Private _before As Rectangle
+
+    Private ReadOnly view As New VideoView With {.Dock = DockStyle.Fill, .BackColor = Color.Black, .Visible = False}
+    Private ReadOnly lWait As New Label With {.Dock = DockStyle.Fill, .TextAlign = ContentAlignment.MiddleCenter, .ForeColor = Ui.Fore, .BackColor = Color.Black, .UseMnemonic = False}
+    Private ReadOnly seek As New TrackBar With {.Dock = DockStyle.Fill, .Maximum = 1000, .TickStyle = TickStyle.None, .AutoSize = False, .Height = 30, .Enabled = False}
+    Private ReadOnly vol As New TrackBar With {.Maximum = 100, .Value = 90, .Width = 110, .TickStyle = TickStyle.None, .AutoSize = False, .Height = 30, .Margin = New Padding(0, 6, 8, 0)}
+    Private ReadOnly lTime As Label = Ui.Lbl("0:00"), lInfo As Label = Ui.Lbl("", Ui.Dim2)
+    Private ReadOnly bPlay, bSub, bAudio, bFull As Button
+    Private ReadOnly bars As TableLayoutPanel
+    Private ReadOnly tick As New System.Windows.Forms.Timer With {.Interval = 500}
+
+    Public Sub New(item As MediaItem, rel As Release, target As DownloadTarget, s As Settings)
+        _item = item : _rel = rel : _target = target : _set = s
+        _session = New StreamSession(_folder)
+        Ui.Dress(Me)
+        Text = item.Display() & " – CineScout"
+        BackColor = Color.Black : ClientSize = New Size(1100, 680) : MinimumSize = New Size(700, 420) : StartPosition = FormStartPosition.CenterParent : KeyPreview = True
+        bPlay = Ui.Btn(L("Pause", "Παύση"), Sub() Toggle(), True)
+        bSub = Ui.Btn(L("Subtitles", "Υπότιτλοι"), AddressOf SubMenu)
+        bAudio = Ui.Btn(L("Audio", "Ήχος"), AddressOf AudioMenu)
+        bFull = Ui.Btn(L("Full screen", "Πλήρης οθόνη"), Sub() FullScreen())
+        seek.AccessibleName = L("Position", "Θέση") : vol.AccessibleName = L("Volume", "Ένταση")
+        Dim row = Ui.Flow(bPlay, lTime, bSub, bAudio, vol, bFull, lInfo)
+        lTime.Margin = New Padding(4, 9, 12, 0) : lInfo.Margin = New Padding(8, 9, 0, 0)
+        bars = Ui.Stack(seek, row)
+        bars.Dock = DockStyle.Bottom : bars.BackColor = Ui.Back : bars.Padding = New Padding(10, 6, 10, 2)
+        view.MediaPlayer = Nothing
+        Controls.Add(view) : Controls.Add(lWait) : Controls.Add(bars)
+        lWait.BringToFront() : bars.SendToBack()
+        For Each b As Control In New Control() {bPlay, bSub, bAudio}
+            b.Enabled = False
+        Next
+        AddHandler seek.MouseDown, Sub() _dragging = True
+        AddHandler seek.MouseUp, Sub()
+                                     _dragging = False
+                                     If _player IsNot Nothing AndAlso _player.Length > 0 Then _player.Time = CLng(seek.Value / 1000.0 * _player.Length)
+                                 End Sub
+        AddHandler vol.ValueChanged, Sub() If _player IsNot Nothing Then _player.Volume = vol.Value
+        AddHandler view.DoubleClick, Sub() FullScreen()
+        AddHandler view.Click, Sub() ActiveControl = Nothing
+        AddHandler tick.Tick, AddressOf OnTick
+        lWait.Text = L("Looking for the video…", "Αναζήτηση του βίντεο…")
+    End Sub
+
+    Public Shared Function Vlc() As LibVLC
+        If _vlc Is Nothing Then
+            LibVLCSharp.Shared.Core.Initialize()
+            _vlc = New LibVLC("--no-video-title-show", "--network-caching=2500", "--subsdec-encoding=UTF-8", "--no-snapshot-preview")
+        End If
+        Return _vlc
+    End Function
+
+    Protected Overrides Async Sub OnShown(e As EventArgs)
+        MyBase.OnShown(e)
+        If _target Is Nothing Then Return
+        tick.Start()
+        Try
+            Dim subsTask = Catalog.SubtitlesAsync(_item, _rel.Title, _cts.Token)
+            Await _session.PrepareAsync(_target)
+            Dim url = Await _session.OpenAsync(_item.Season, _item.Episode, _cts.Token)
+            If _closing Then Return
+            _player = New MediaPlayer(Vlc()) With {.EnableKeyInput = False, .EnableMouseInput = False}
+            view.MediaPlayer = _player
+            view.Visible = True : _started = True
+            AddHandler _player.EndReached, Sub() Later(Sub() Close())
+            AddHandler _player.EncounteredError, Sub() Later(Sub() Fail(L("This video can't be played.", "Αυτό το βίντεο δεν παίζει.")))
+            Dim m As New Media(Vlc(), New Uri(url))
+            Dim start = 0
+            If _set.Positions.TryGetValue(_item.Key(), start) AndAlso start > 60 Then m.AddOption(":start-time=" & Math.Max(0, start - 5))
+            _player.Play(m)
+            m.Dispose()
+            For Each b As Control In New Control() {bPlay, bSub, bAudio, seek}
+                b.Enabled = True
+            Next
+            Try
+                _subs = Await subsTask
+                If _subs.Count > 0 AndAlso _set.AutoSubtitles AndAlso Not _closing Then Await UseSubtitle(_subs(0))
+            Catch ex As Exception When Not _closing
+                _subs = New List(Of SubtitleTrack)
+            End Try
+        Catch ex As StreamException
+            Fail(If(ex.Reason = "space", L("Not enough free space on this disk.", "Δεν υπάρχει αρκετός ελεύθερος χώρος στον δίσκο."), L("This torrent has no video for this title.", "Αυτό το torrent δεν έχει βίντεο για αυτόν τον τίτλο.")))
+        Catch ex As OperationCanceledException
+        Catch ex As Exception
+            If Not _closing Then Fail(Ui.Explain(ex))
+        End Try
+    End Sub
+
+    Private Sub Later(a As Action)
+        If Not _closing AndAlso IsHandleCreated Then BeginInvoke(a)
+    End Sub
+
+    Private Sub Fail(t As String)
+        tick.Stop()
+        view.Visible = False : lWait.Visible = True : lWait.Text = t : lWait.ForeColor = Ui.Bad
+    End Sub
+
+    Private Shared Function Clock(ms As Long) As String
+        Dim t = TimeSpan.FromMilliseconds(Math.Max(0, ms))
+        Return If(t.TotalHours >= 1, $"{CInt(Math.Floor(t.TotalHours))}:{t.Minutes:00}:{t.Seconds:00}", $"{t.Minutes}:{t.Seconds:00}")
+    End Function
+
+    Private Sub OnTick(o As Object, e As EventArgs)
+        If _closing Then Return
+        Dim net = TextTools.FormatSize(_session.Speed).Replace("–", "0 KB") & "/s · " & _session.PeerCount & L(" peers", " συνδέσεις")
+        If _player Is Nothing OrElse Not _showed Then
+            If _player IsNot Nothing AndAlso _player.Time > 0 Then
+                _showed = True : lWait.Visible = False
+                _player.Volume = vol.Value
+            Else
+                lWait.Text = If(_session.FileName = "", L("Looking for the video…", "Αναζήτηση του βίντεο…"), L("Filling the first part…", "Γεμίζει το πρώτο κομμάτι…") & vbCrLf & _session.FileName) & vbCrLf & vbCrLf & net
+            End If
+        End If
+        lInfo.Text = net & If(_session.FileName = "", "", " · " & _session.Percent.ToString("0") & "%")
+        If _player Is Nothing Then Return
+        Dim len = _player.Length
+        lTime.Text = Clock(_player.Time) & " / " & Clock(len)
+        If len > 0 AndAlso Not _dragging Then seek.Value = Math.Clamp(CInt(_player.Time * 1000 \ len), 0, 1000)
+        bPlay.Text = If(_player.IsPlaying, L("Pause", "Παύση"), L("Play", "Αναπαραγωγή"))
+        If Cursor.Position <> _lastPoint Then _lastPoint = Cursor.Position : _lastMove = Date.Now
+        If _full Then bars.Visible = (Date.Now - _lastMove).TotalSeconds < 3 OrElse Not _player.IsPlaying
+    End Sub
+
+    Private Sub Toggle()
+        If _player Is Nothing Then Return
+        If _player.IsPlaying Then _player.Pause() Else _player.Play()
+    End Sub
+
+    Private Sub Jump(seconds As Integer)
+        If _player IsNot Nothing AndAlso _player.Length > 0 Then _player.Time = Math.Clamp(_player.Time + seconds * 1000L, 0, _player.Length - 1000)
+    End Sub
+
+    Private Sub FullScreen()
+        _full = Not _full
+        If _full Then
+            _before = Bounds
+            WindowState = FormWindowState.Normal : FormBorderStyle = FormBorderStyle.None
+            Bounds = Screen.FromControl(Me).Bounds
+        Else
+            FormBorderStyle = FormBorderStyle.Sizable : Bounds = _before : bars.Visible = True
+        End If
+        _lastMove = Date.Now
+    End Sub
+
+    ' Here and not in KeyDown, because a focused button or slider would take the arrow keys.
+    Protected Overrides Function ProcessCmdKey(ByRef msg As Message, keyData As Keys) As Boolean
+        Select Case keyData
+            Case Keys.Space : Toggle()
+            Case Keys.F, Keys.F11 : FullScreen()
+            Case Keys.Escape : If _full Then FullScreen() Else Close()
+            Case Keys.Left : Jump(-10)
+            Case Keys.Right : Jump(10)
+            Case Keys.Up : vol.Value = Math.Min(100, vol.Value + 5)
+            Case Keys.Down : vol.Value = Math.Max(0, vol.Value - 5)
+            Case Else : Return MyBase.ProcessCmdKey(msg, keyData)
+        End Select
+        Return True
+    End Function
+
+    Private Async Function UseSubtitle(s As SubtitleTrack) As Task
+        Try
+            Dim f = Await Catalog.DownloadSubtitleAsync(s, Path.Combine(_folder, "subs"), _cts.Token)
+            If Not _closing Then _player.AddSlave(MediaSlaveType.Subtitle, New Uri(f).AbsoluteUri, True)
+        Catch ex As Exception When Not _closing
+            lInfo.Text = L("The subtitles did not load.", "Οι υπότιτλοι δεν φορτώθηκαν.")
+        End Try
+    End Function
+
+    Private Sub SubMenu(o As Object, e As EventArgs)
+        Dim m As New ContextMenuStrip()
+        For Each t In _player.SpuDescription
+            Dim id = t.Id
+            Dim name = If(id = -1, L("Off", "Χωρίς υπότιτλους"), t.Name)
+            CType(m.Items.Add(name, Nothing, Sub() _player.SetSpu(id)), ToolStripMenuItem).Checked = _player.Spu = id
+        Next
+        m.Items.Add(New ToolStripSeparator())
+        For Each lang In {("ell", L("Greek from the internet", "Ελληνικοί από το internet")), ("eng", L("English from the internet", "Αγγλικοί από το internet"))}
+            Dim found = If(_subs, New List(Of SubtitleTrack)).Where(Function(s) s.Language = lang.Item1).ToList()
+            Dim head = New ToolStripMenuItem(lang.Item2 & $" ({found.Count})") With {.Enabled = found.Count > 0}
+            For Each s In found
+                Dim x = s
+                head.DropDownItems.Add(If(s.Name = "", s.Language, s.Name.Replace("&", "&&")), Nothing, Async Sub() Await UseSubtitle(x))
+            Next
+            m.Items.Add(head)
+        Next
+        m.Items.Add(L("From a file…", "Από αρχείο…"), Nothing, Sub()
+                                                                  Using d As New OpenFileDialog With {.Filter = "*.srt;*.ass;*.ssa;*.sub;*.vtt|*.srt;*.ass;*.ssa;*.sub;*.vtt"}
+                                                                      If d.ShowDialog(Me) = DialogResult.OK Then _player.AddSlave(MediaSlaveType.Subtitle, New Uri(d.FileName).AbsoluteUri, True)
+                                                                  End Using
+                                                              End Sub)
+        m.Items.Add(New ToolStripSeparator())
+        m.Items.Add(L("0.5 s earlier", "0,5 δευτ. νωρίτερα"), Nothing, Sub() _player.SetSpuDelay(_player.SpuDelay - 500000))
+        m.Items.Add(L("0.5 s later", "0,5 δευτ. αργότερα"), Nothing, Sub() _player.SetSpuDelay(_player.SpuDelay + 500000))
+        Dim auto = CType(m.Items.Add(L("Load subtitles by themselves", "Αυτόματη φόρτωση υποτίτλων"), Nothing, Sub() _set.AutoSubtitles = Not _set.AutoSubtitles), ToolStripMenuItem)
+        auto.Checked = _set.AutoSubtitles
+        m.Show(bSub, 0, -m.PreferredSize.Height)
+    End Sub
+
+    Private Sub AudioMenu(o As Object, e As EventArgs)
+        Dim m As New ContextMenuStrip()
+        For Each t In _player.AudioTrackDescription
+            Dim id = t.Id
+            CType(m.Items.Add(t.Name, Nothing, Sub() _player.SetAudioTrack(id)), ToolStripMenuItem).Checked = _player.AudioTrack = id
+        Next
+        If m.Items.Count > 0 Then m.Show(bAudio, 0, -m.PreferredSize.Height)
+    End Sub
+
+    Protected Overrides Async Sub OnFormClosing(e As FormClosingEventArgs)
+        MyBase.OnFormClosing(e)
+        If _closing Then Return
+        _closing = True : e.Cancel = True
+        tick.Stop() : _cts.Cancel() : Hide()
+        Dim p = _player
+        If p IsNot Nothing Then
+            Dim t = p.Time, len = p.Length
+            If len > 0 AndAlso t > 0 Then
+                If t > len * 0.94 OrElse t < 60000 Then _set.Positions.Remove(_item.Key()) Else _set.Positions(_item.Key()) = CInt(t \ 1000)
+            End If
+            view.MediaPlayer = Nothing
+            Await Task.Run(Sub()
+                               p.Stop()
+                               p.Dispose()
+                           End Sub)
+        End If
+        Await Task.Run(Function() _session.CloseAsync())
+        Close()
+    End Sub
+
+    Protected Overrides Sub OnFormClosed(e As FormClosedEventArgs)
+        MyBase.OnFormClosed(e)
+        tick.Dispose()
+    End Sub
+
+    ''' <summary>For the README picture, without a video.</summary>
+    Friend Sub Demo(frame As Image)
+        tick.Stop()
+        lWait.Visible = False : view.Visible = False
+        Dim p As New PictureBox With {.Dock = DockStyle.Fill, .Image = frame, .SizeMode = PictureBoxSizeMode.Zoom, .BackColor = Color.Black}
+        Controls.Add(p) : p.BringToFront()
+        lTime.Text = "0:42:10 / 2:28:00" : lInfo.Text = "4.2 MB/s · 38" & L(" peers", " συνδέσεις") & " · 41%" : seek.Value = 285
+        For Each b As Control In New Control() {bPlay, bSub, bAudio, seek}
+            b.Enabled = True
+        Next
+    End Sub
+End Class

@@ -42,10 +42,26 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var progressText by mutableStateOf("")
     var message by mutableStateOf<String?>(null)
     var working by mutableStateOf(false)
+    /** The title whose page is open. It may or may not be in the list. */
+    var opened by mutableStateOf<MediaItem?>(null)
+    val about = mutableStateMapOf<String, Entry>()
+    val wall = mutableStateListOf<Entry>()
+    var wallSeries by mutableStateOf(false)
+    var wallList by mutableStateOf(0)
+    var wallGenre by mutableStateOf(-1)
+    var wallSearch by mutableStateOf("")
+    var wallBusy by mutableStateOf(false)
+    var wallError by mutableStateOf(false)
+    var wallKey by mutableStateOf(0)
+    var offline = false
+    private var wallSkip = 0
+    private var wallEnd = false
+    private var wallJob: Job? = null
     private var job: Job? = null
     private var linkJob: Job? = null
 
     init {
+        PlayerActivity.cleanUp(app)
         try {
             if (file.exists()) {
                 val a = JSONArray(file.readText())
@@ -134,6 +150,41 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         message = text(R.string.added, fresh.size, found.size - fresh.size)
     }
 
+    fun loadWall(fresh: Boolean) {
+        if (offline || (!fresh && (wallBusy || wallEnd))) return
+        if (fresh) { wallJob?.cancel(); wall.clear(); wallSkip = 0; wallEnd = false; wallKey++ }
+        wallBusy = true; wallError = false
+        val find = wallSearch.trim()
+        wallJob = viewModelScope.launch {
+            try {
+                val (l, raw) = Catalog.list(wallSeries, wallList, Catalog.genres.getOrElse(wallGenre) { "" }, find, wallSkip)
+                wallSkip += raw; wallEnd = raw == 0 || find.isNotEmpty()
+                val have = wall.map { it.imdb }.toHashSet()
+                wall.addAll(l.filter { have.add(it.imdb) })
+                wallBusy = false
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { wallBusy = false; wallEnd = true; wallError = true }
+        }
+    }
+
+    fun openEntry(e: Entry) {
+        about[e.imdb] = e
+        val n = e.toItem()
+        val it = items.firstOrNull { x -> x.key == n.key } ?: n
+        opened = it
+        if (!it.series && server != null && it.key !in results && !offline) search(listOf(it))
+    }
+
+    suspend fun loadAbout(it: MediaItem) {
+        if (offline || about[it.imdb]?.description?.isNotEmpty() == true) return
+        try { Catalog.meta(it.series, it.imdb)?.let { e -> about[it.imdb] = e } } catch (_: IOException) { }
+    }
+
+    fun keep(it: MediaItem) { if (items.none { x -> x.key == it.key }) { items.add(it); save(); message = text(R.string.kept) } }
+
+    var noticeSeen: Boolean
+        get() = prefs.getBoolean("notice", false)
+        set(v) = prefs.edit().putBoolean("notice", v).apply()
+
     fun remove(it: MediaItem) { items.removeAll { x -> x.key == it.key }; results.remove(it.key); save() }
 
     fun clear() { stop(); items.clear(); results.clear(); save() }
@@ -141,14 +192,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private fun update(key: String, f: (MediaItem) -> MediaItem) {
         val i = items.indexOfFirst { it.key == key }
         if (i >= 0) items[i] = f(items[i])
+        opened?.let { if (it.key == key) opened = f(it) }
     }
 
-    /** Changes season/episode. Returns the new key, or the old one if that line already exists. */
-    fun setEpisode(it: MediaItem, season: Int, episode: Int): String {
+    fun setEpisode(it: MediaItem, season: Int, episode: Int) {
         val n = it.copy(season = season, episode = if (season > 0) episode else 0, status = Status.WAITING)
-        if (n.key != it.key && items.any { x -> x.key == n.key }) return n.key
-        update(it.key) { n }; results.remove(it.key); save()
-        return n.key
+        if (items.any { x -> x.key == n.key }) { opened = n; return }
+        update(it.key) { n }; opened = n; results.remove(it.key); save()
     }
 
     fun searchAll() {

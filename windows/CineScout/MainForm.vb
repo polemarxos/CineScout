@@ -1,6 +1,6 @@
 Imports System.ComponentModel
 
-Public Class MainForm
+Partial Public Class MainForm
     Inherits Form
 
     Private ReadOnly _set As Settings
@@ -39,10 +39,11 @@ Public Class MainForm
         bServer = Ui.Btn(L("Server…", "Διακομιστής…"), AddressOf ServerClick)
         bLang = Ui.Btn(If(Ui.Greek, "English", "Ελληνικά"), AddressOf LangClick)
         bSearch = Ui.Btn(L("Search", "Αναζήτηση"), AddressOf SearchClick, True)
-        bGrab = Ui.Btn(L("Send to download client", "Αποστολή στο πρόγραμμα λήψης"), AddressOf GrabClick, True)
+        bGrab = Ui.Btn(L("Download", "Λήψη"), AddressOf GrabClick)
         bOpen = Ui.Btn(L("Open here", "Άνοιγμα εδώ"), AddressOf OpenClick)
         bCopy = Ui.Btn(L("Copy link", "Αντιγραφή συνδέσμου"), AddressOf CopyClick)
         bPage = Ui.Btn(L("Web page", "Ιστοσελίδα"), AddressOf PageClick)
+        MakeDiscover()
         lSeason.Text = L("Season", "Σεζόν") : lEpisode.Text = L("Episode", "Επεισόδιο")
         tFilter.PlaceholderText = L("Filter the list", "Φίλτρο λίστας")
         nSeason.AccessibleName = lSeason.Text : nEpisode.AccessibleName = lEpisode.Text
@@ -67,22 +68,23 @@ Public Class MainForm
         tFilter.Dock = DockStyle.Fill : tFilter.Margin = New Padding(0, 0, 0, 8)
         left.Controls.Add(tFilter, 0, 1) : left.Controls.Add(gList, 0, 2)
 
-        Dim right As New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 1, .RowCount = 4, .Padding = New Padding(6, 4, 14, 4)}
-        For Each r In {SizeType.AutoSize, SizeType.AutoSize, SizeType.Percent, SizeType.AutoSize}
+        Dim right As New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 1, .RowCount = 5, .Padding = New Padding(6, 4, 14, 4)}
+        For Each r In {SizeType.AutoSize, SizeType.AutoSize, SizeType.AutoSize, SizeType.Percent, SizeType.AutoSize}
             right.RowStyles.Add(New RowStyle(r, 100))
         Next
         right.Controls.Add(lTitle, 0, 0)
-        right.Controls.Add(Ui.Flow(lSeason, nSeason, lEpisode, nEpisode, cQuality, bSearch, cMatch), 0, 1)
+        right.Controls.Add(Ui.Flow(lSeason, nSeason, lEpisode, nEpisode, cQuality, bSearch, bKeep, cMatch), 0, 2)
+        right.Controls.Add(lAbout, 0, 1)
         Dim host As New Panel With {.Dock = DockStyle.Fill, .Margin = New Padding(0, 0, 0, 8), .BackColor = Ui.Panel}
         lEmpty.AutoSize = False : lEmpty.Dock = DockStyle.Fill : lEmpty.TextAlign = ContentAlignment.MiddleCenter : lEmpty.BackColor = Ui.Panel : lEmpty.Padding = New Padding(40)
         host.Controls.Add(lEmpty) : host.Controls.Add(gRes)
-        right.Controls.Add(host, 0, 2)
-        right.Controls.Add(Ui.Flow(bGrab, bOpen, bCopy, bPage), 0, 3)
+        right.Controls.Add(host, 0, 3)
+        right.Controls.Add(Ui.Flow(bWatch, bGrab, bOpen, bCopy, bPage), 0, 4)
 
-        Dim body = New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 2, .RowCount = 1}
+        body = New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 2, .RowCount = 1}
         body.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 38)) : body.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 62))
         body.RowStyles.Add(New RowStyle(SizeType.Percent, 100))
-        body.Controls.Add(left, 0, 0) : body.Controls.Add(right, 1, 0)
+        body.Controls.Add(Side(left), 0, 0) : body.Controls.Add(right, 1, 0)
 
         Dim foot = Ui.Flow(lStatus, bar) : foot.WrapContents = False : foot.Padding = New Padding(14, 0, 14, 6)
         Dim root As New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 1, .RowCount = 3}
@@ -94,7 +96,7 @@ Public Class MainForm
         AddHandler gList.SelectionChanged, Sub() If Not _loading Then ShowItem()
         AddHandler gList.CellDoubleClick, Sub(o, e) If e.RowIndex >= 0 Then SearchClick(o, e)
         AddHandler gRes.SelectionChanged, Sub() Buttons()
-        AddHandler gRes.CellDoubleClick, Sub(o, e) If e.RowIndex >= 0 Then OpenClick(o, e)
+        AddHandler gRes.CellDoubleClick, Sub(o, e) If e.RowIndex >= 0 Then WatchClick(o, e)
         AddHandler cQuality.SelectedIndexChanged, Sub()
                                                       _set.Quality = {0, 2160, 1080, 720}(cQuality.SelectedIndex)
                                                       For Each found In _cache.Values
@@ -115,6 +117,7 @@ Public Class MainForm
                                 If e.KeyCode = Keys.Delete AndAlso gList.Focused Then RemoveClick(o, e)
                             End Sub
         FillList(Nothing)
+        ShowTab(s.Discover)
         Say(L("Ready", "Έτοιμο"))
     End Sub
 
@@ -129,7 +132,10 @@ Public Class MainForm
 
     Protected Overrides Async Sub OnShown(e As EventArgs)
         MyBase.OnShown(e)
+        If _demo Then Return
+        Dim shop = LoadCatalog(True)
         Await ConnectAsync()
+        Await shop
     End Sub
 
     Private Async Function ConnectAsync() As Task
@@ -166,7 +172,7 @@ Public Class MainForm
 
     Private ReadOnly Property Current As MediaItem
         Get
-            Return TryCast(gList.CurrentRow?.Tag, MediaItem)
+            Return If(_discover, _picked, TryCast(gList.CurrentRow?.Tag, MediaItem))
         End Get
     End Property
 
@@ -209,7 +215,7 @@ Public Class MainForm
             If it Is keep Then gList.CurrentCell = r.Cells(0)
         Next
         _loading = False
-        ShowItem()
+        If Not _discover Then ShowItem()
     End Sub
 
     Private Sub Repaint(it As MediaItem)
@@ -220,7 +226,8 @@ Public Class MainForm
 
     Private Sub ShowItem()
         Dim it = Current
-        lTitle.Text = If(it Is Nothing, L("Your list", "Η λίστα σου"), it.Display())
+        lTitle.Text = If(it IsNot Nothing, it.Display(), If(_discover, L("What shall we watch?", "Τι θα δούμε;"), L("Your list", "Η λίστα σου")))
+        ShowAbout(it)
         Dim tv = it IsNot Nothing AndAlso it.Kind = MediaKind.Series
         For Each c As Control In New Control() {lSeason, nSeason, lEpisode, nEpisode}
             c.Visible = tv
@@ -260,25 +267,28 @@ Public Class MainForm
         End If
         lEmpty.Visible = gRes.Rows.Count = 0
         gRes.Visible = gRes.Rows.Count > 0
-        lEmpty.Text = If(_set.Items.Count = 0,
+        lEmpty.Text = If(_discover AndAlso it Is Nothing, L("Pick a poster to see where it can be found.", "Διάλεξε μια αφίσα για να δεις πού υπάρχει."), If(Not _discover AndAlso _set.Items.Count = 0,
             L("Load a list or drop a file here." & vbCrLf & "IMDb, Letterboxd and Trakt exports, CSV, or a text file with one title per line.",
               "Φόρτωσε μια λίστα ή σύρε εδώ ένα αρχείο." & vbCrLf & "Εξαγωγές από IMDb, Letterboxd και Trakt, CSV ή κείμενο με έναν τίτλο ανά γραμμή."),
             If(Not have, If(_client Is Nothing, L("Connect to Prowlarr first, from the Server button.", "Σύνδεσε πρώτα το Prowlarr από το «Διακομιστής»."), L("Press Search to look for this title.", "Πάτησε «Αναζήτηση» για αυτόν τον τίτλο.")),
             If(hidden > 0, L($"{hidden} results, but none is surely this title. Untick ""Only the right title"" to see them.", $"{hidden} αποτελέσματα, αλλά κανένα δεν είναι σίγουρα αυτός ο τίτλος. Ξετσέκαρε το «Μόνο ο σωστός τίτλος» για να τα δεις."),
-            L("Nothing found on your indexers.", "Δεν βρέθηκε τίποτα στους indexers σου."))))
+            L("Nothing found on your indexers.", "Δεν βρέθηκε τίποτα στους indexers σου.")))))
         Buttons()
     End Sub
 
     Private Sub Buttons()
         Dim busy = _cts IsNot Nothing, r = Chosen
         bGrab.Enabled = r IsNot Nothing AndAlso _client IsNot Nothing AndAlso Not busy
+        bWatch.Enabled = bGrab.Enabled AndAlso r.Protocol = "torrent"
+        bKeep.Visible = _discover AndAlso Current IsNot Nothing
+        bKeep.Enabled = bKeep.Visible AndAlso Not _set.Items.Contains(Current)
         bOpen.Enabled = bGrab.Enabled : bCopy.Enabled = bGrab.Enabled
         bPage.Enabled = r IsNot Nothing AndAlso r.InfoUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase)
         bSearch.Enabled = Current IsNot Nothing AndAlso _client IsNot Nothing AndAlso Not busy
         bAll.Enabled = busy OrElse (_set.Items.Count > 0 AndAlso _client IsNot Nothing)
         bAll.Text = If(busy, L("Stop", "Διακοπή"), L("Search all", "Αναζήτηση όλων"))
-        bRemove.Enabled = Current IsNot Nothing AndAlso Not busy
-        For Each c As Control In New Control() {bLoad, bAdd, bServer, bLang, nSeason, nEpisode, tFilter}
+        bRemove.Enabled = Not _discover AndAlso Current IsNot Nothing AndAlso Not busy
+        For Each c As Control In New Control() {bLoad, bAdd, bServer, bLang, nSeason, nEpisode, tFilter, bTabFind, bTabList, grid}
             c.Enabled = Not busy
         Next
     End Sub
@@ -309,6 +319,7 @@ Public Class MainForm
         Dim fresh = found.Where(Function(i) keys.Add(i.Key())).ToList()
         _set.Items.AddRange(fresh)
         SaveNow()
+        ShowTab(False)
         FillList(If(fresh.FirstOrDefault(), Current))
         Say(L($"{fresh.Count} added, {found.Count - fresh.Count} already in the list. Total {_set.Items.Count}.", $"Προστέθηκαν {fresh.Count}, υπήρχαν ήδη {found.Count - fresh.Count}. Σύνολο {_set.Items.Count}."), found.Count = 0)
     End Sub
@@ -321,7 +332,7 @@ Public Class MainForm
 
     Private Sub RemoveClick(o As Object, e As EventArgs)
         Dim it = Current
-        If it Is Nothing OrElse _cts IsNot Nothing Then Return
+        If _discover OrElse it Is Nothing OrElse _cts IsNot Nothing Then Return
         Dim i = gList.CurrentRow.Index
         Dim nextRow = If(i + 1 < gList.Rows.Count, gList.Rows(i + 1), If(i > 0, gList.Rows(i - 1), Nothing))
         _set.Items.Remove(it) : _cache.Remove(it)
@@ -479,16 +490,6 @@ Public Class MainForm
         Catch ex As Exception
         End Try
         Close()
-    End Sub
-
-    ''' <summary>Demo data for the pictures in the README.</summary>
-    Friend Sub Demo(results As Dictionary(Of MediaItem, List(Of Release)), conn As String)
-        For Each p In results
-            _cache(p.Key) = p.Value
-        Next
-        lConn.ForeColor = Ui.Good : lConn.Text = conn
-        _client = New ProwlarrClient("127.0.0.1:1", "demo")
-        FillList(results.Keys.FirstOrDefault())
     End Sub
 End Class
 

@@ -1,0 +1,116 @@
+package com.polemarxos.cinescout
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.time.Instant
+import java.time.format.DateTimeParseException
+import java.util.Calendar
+import kotlin.math.abs
+
+data class Entry(
+    val imdb: String, val title: String, val year: Int, val series: Boolean,
+    val rating: String = "", val description: String = "", val genres: String = "",
+) {
+    val poster: String get() = Catalog.poster(imdb)
+    fun toItem() = MediaItem(title, year = year, series = series, imdb = imdb)
+}
+
+data class Subtitle(val lang: String, val name: String, val url: String)
+
+/** Popular titles, posters and subtitles from Stremio's open add-ons. No account and no key. */
+object Catalog {
+    private const val BASE = "https://v3-cinemeta.strem.io"
+    private const val SUBS = "https://opensubtitles-v3.strem.io"
+    val lists = listOf("top", "year", "imdbRating")
+    val genres = listOf("Action", "Adventure", "Animation", "Biography", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "History", "Horror", "Mystery", "Romance", "Sci-Fi", "Sport", "Thriller", "War", "Western")
+
+    fun poster(imdb: String) = "https://images.metahub.space/poster/small/$imdb/img"
+
+    private suspend fun get(url: String): ByteArray = runInterruptible(Dispatchers.IO) {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 10_000; c.readTimeout = 25_000
+            if (c.responseCode != 200) throw IOException("HTTP ${c.responseCode}")
+            c.inputStream.use { it.readBytes() }
+        } finally { c.disconnect() }
+    }
+
+    fun listUrl(series: Boolean, list: Int, genre: String, search: String, skip: Int): String {
+        val type = if (series) "series" else "movie"
+        fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+        if (search.isNotEmpty()) return "$BASE/catalog/$type/top/search=${enc(search)}.json"
+        val extra = ArrayList<String>()
+        if (list == 1) extra += "genre=${Calendar.getInstance().get(Calendar.YEAR)}" else if (genre.isNotEmpty()) extra += "genre=${enc(genre)}"
+        if (skip > 0) extra += "skip=$skip"
+        return "$BASE/catalog/$type/${lists[list]}" + (if (extra.isEmpty()) "" else "/" + extra.joinToString("&")) + ".json"
+    }
+
+    /** The number is how many the server sent, which is what the next page skips. */
+    suspend fun list(series: Boolean, list: Int, genre: String, search: String, skip: Int): Pair<List<Entry>, Int> =
+        parse(String(get(listUrl(series, list, genre, search, skip))), series, Instant.now())
+
+    fun parse(json: String, series: Boolean, now: Instant): Pair<List<Entry>, Int> {
+        val a = JSONObject(json).optJSONArray("metas") ?: return emptyList<Entry>() to 0
+        val r = (0 until a.length()).mapNotNull { i ->
+            val o = a.optJSONObject(i) ?: return@mapNotNull null
+            // Films that are not out yet can't be found anywhere, so they are left out.
+            if (!series && o.has("released")) {
+                val d = try { Instant.parse(o.optString("released")) } catch (_: DateTimeParseException) { return@mapNotNull null }
+                if (d > now) return@mapNotNull null
+            }
+            entry(o, series).takeIf { it.title.isNotEmpty() && it.imdb.startsWith("tt") }
+        }
+        return r to a.length()
+    }
+
+    private fun entry(o: JSONObject, series: Boolean): Entry {
+        fun s(k: String) = if (o.isNull(k)) "" else o.optString(k)
+        val g = o.optJSONArray("genres") ?: o.optJSONArray("genre") ?: JSONArray()
+        return Entry(
+            s("imdb_id").ifEmpty { s("id") }, s("name"), Regex("\\d{4}").find(s("year").ifEmpty { s("releaseInfo") })?.value?.toInt() ?: 0, series,
+            s("imdbRating"), s("description"), (0 until g.length()).joinToString(", ") { g.optString(it) },
+        )
+    }
+
+    suspend fun meta(series: Boolean, imdb: String): Entry? = try {
+        JSONObject(String(get("$BASE/meta/${if (series) "series" else "movie"}/$imdb.json"))).optJSONObject("meta")?.let { entry(it, series) }
+    } catch (_: JSONException) { null }
+
+    /** Finds the IMDb number of a title that came from a plain text list. Only a sure match counts. */
+    private suspend fun findImdb(it: MediaItem): String {
+        if (it.imdb.isNotEmpty()) return it.imdb
+        val t = normalize(it.title)
+        return list(it.series, 0, "", it.title, 0).first.firstOrNull { e -> normalize(e.title) == t && (it.year == 0 || abs(e.year - it.year) <= 1) }?.imdb ?: ""
+    }
+
+    /** Greek first, then English. Those made for the same release come first. */
+    suspend fun subtitles(it: MediaItem, release: String): List<Subtitle> {
+        if (it.series && (it.season <= 0 || it.episode <= 0)) return emptyList()
+        val id = findImdb(it)
+        if (id.isEmpty()) return emptyList()
+        return parseSubtitles(String(get("$SUBS/subtitles/" + (if (it.series) "series/$id:${it.season}:${it.episode}" else "movie/$id") + ".json")), release)
+    }
+
+    fun parseSubtitles(json: String, release: String): List<Subtitle> {
+        val a = JSONObject(json).optJSONArray("subtitles") ?: return emptyList()
+        val want = normalize(release).split(' ').toSet()
+        val all = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { Subtitle(it.optString("lang"), it.optString("subtitleFileName"), it.optString("url")) }.filter { it.url.startsWith("https://") }
+        return listOf("ell", "eng").flatMap { l -> all.filter { it.lang == l }.sortedByDescending { s -> normalize(s.name).split(' ').toSet().count { it in want } }.take(12) }
+    }
+
+    suspend fun download(s: Subtitle, dir: File): File {
+        val text = ListParser.decode(get(s.url))
+        return runInterruptible(Dispatchers.IO) {
+            dir.mkdirs()
+            File(dir, "sub-${System.nanoTime()}.${s.lang}.srt").apply { writeText("\uFEFF" + text) }
+        }
+    }
+}
