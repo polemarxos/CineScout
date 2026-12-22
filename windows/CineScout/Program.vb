@@ -269,6 +269,7 @@ Public Module Program
     ''' <summary>Used by the automatic check, next to a program that behaves like a Chromecast.</summary>
     Private Function CastSelfTest(video As String, report As String, address As String) As Integer
         Dim text = ""
+        DebugLog.Folder = Path.Combine(Settings.DataDir, "logs")
         Try
             Using f As New PlayerForm(New MediaItem With {.Title = "Test"}, New Release(), Nothing, New Settings())
                 Dim engine = Task.Run(Function() NetEngine.StartAsync(NetMode.Direct, "", "", Path.Combine(Settings.DataDir, "stream"), False))

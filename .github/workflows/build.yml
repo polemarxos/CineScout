@@ -68,6 +68,8 @@ jobs:
           $q = Start-Process out/CineScout/CineScout.exe -ArgumentList '--cast-selftest','windows/tests/data/sample.mp4','cast.txt' -PassThru
           if (-not $q.WaitForExit(120000)) { $q.Kill(); throw 'The cast check did not finish' }
           $tv.Kill()
+          "cast check ended with $($q.ExitCode)"
+          if (-not (Test-Path cast.txt)) { Get-WinEvent -FilterHashtable @{LogName='Application';Level=2} -MaxEvents 4 | Format-List TimeCreated, Message; throw 'The cast check broke off' }
           Get-Content cast.txt, tv.txt, tv-err.txt
           if ($q.ExitCode -ne 0 -or -not (Select-String -Quiet ' video ' tv.txt)) { throw 'The video did not reach the TV' }
           # An update over an older copy: the program is replaced, the list and Prowlarr's data are not.
