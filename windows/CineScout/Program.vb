@@ -33,6 +33,11 @@ Public Module Program
         Application.EnableVisualStyles()
         Application.SetCompatibleTextRenderingDefault(False)
         If args.Length >= 2 AndAlso args(0) = "--screenshots" Then Screenshots(args(1)) : Return
+        If args.Length >= 1 AndAlso args(0).EndsWith("-selftest", StringComparison.Ordinal) Then
+            ' The checks have no Application.Run. Without this, what follows an Await would go on in another thread, unlike in the app itself.
+            WindowsFormsSynchronizationContext.AutoInstall = False
+            SynchronizationContext.SetSynchronizationContext(New WindowsFormsSynchronizationContext())
+        End If
         If args.Length >= 3 AndAlso args(0) = "--play-selftest" Then Environment.ExitCode = PlaySelfTest(args(1), args(2)) : Return
         If args.Length >= 3 AndAlso args(0) = "--cast-selftest" Then Environment.ExitCode = CastSelfTest(args(1), args(2), If(args.Length > 3, args(3), "")) : Return
         If args.Length >= 3 AndAlso args(0) = "--start-selftest" Then
