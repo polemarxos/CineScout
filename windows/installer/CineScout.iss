@@ -35,7 +35,7 @@ RestartApplications=no
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
-Name: "el"; MessagesFile: "compiler:Languages\Greek.isl"
+Name: "el"; MessagesFile: "Greek.isl"
 
 [CustomMessages]
 en.DeleteAll=Delete your data too: your list, what you watched, the settings, and Prowlarr with its indexers?%n%nChoose No to keep them for the next installation. Downloaded videos always stay.

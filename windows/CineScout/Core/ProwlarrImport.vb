@@ -51,6 +51,13 @@ Partial Public Class PortableServer
             Throw
         End Try
         Await StopAsync().ConfigureAwait(False)
+        Await SwapAsync(fresh, kept, oldKey, newKey, ct).ConfigureAwait(False)
+        If Not Path.GetFullPath(backup).Equals(Path.GetFullPath(DefaultsPath), StringComparison.OrdinalIgnoreCase) Then File.Copy(backup, DefaultsPath, True)
+        Return count
+    End Function
+
+    ''' <summary>Starts the stopped server with another database. If it does not start with it, the old one comes back.</summary>
+    Private Async Function SwapAsync(fresh As String, kept As String, oldKey As String, newKey As String, ct As CancellationToken) As Task
         Dim had = File.Exists(DbPath)
         ' What an earlier import kept must go completely: an old -wal next to a newer database would turn it back to an older state.
         For Each x In {"", "-wal", "-shm"}
@@ -68,10 +75,7 @@ Partial Public Class PortableServer
         Catch ex As Exception When TypeOf ex Is InvalidOperationException OrElse TypeOf ex Is TimeoutException
             problem = ex
         End Try
-        If problem Is Nothing Then
-            If Not Path.GetFullPath(backup).Equals(Path.GetFullPath(DefaultsPath), StringComparison.OrdinalIgnoreCase) Then File.Copy(backup, DefaultsPath, True)
-            Return count
-        End If
+        If problem Is Nothing Then Return
         If newKey <> "" Then SetKey(oldKey)
         For Each x In {"", "-wal", "-shm"}
             If File.Exists(DbPath & x) Then Await MoveAsync(DbPath & x, fresh & x).ConfigureAwait(False)

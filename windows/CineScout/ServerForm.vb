@@ -32,7 +32,7 @@ Public Class ServerForm
     Private _busy As Boolean
 
     Private ReadOnly lState As Label = Ui.Lbl("", Ui.Dim2), lMsg As Label = Ui.Lbl("", Ui.Dim2), lTest As Label = Ui.Lbl("", Ui.Dim2)
-    Private ReadOnly bInstall, bStart, bOpen, bPhone, bPass, bFire, bImport, bBackup As Button
+    Private ReadOnly bInstall, bStart, bOpen, bPhone, bPass, bFire, bImport, bBackup, bSaveIdx, bLoadIdx As Button
     Private ReadOnly cLan, cStart, cKeep As CheckBox
     Private ReadOnly tUrl As TextBox = Ui.Txt(300), tKey As TextBox = Ui.Txt(300)
     Private ReadOnly tUser As TextBox = Ui.Txt(200), tPass As TextBox = Ui.Txt(200), tAddr As TextBox = Ui.Txt(200), tApi As TextBox = Ui.Txt(200)
@@ -60,6 +60,8 @@ Public Class ServerForm
         bPass = Ui.Btn(L("New password", "Νέος κωδικός"), AddressOf PassClick)
         bImport = Ui.Btn(L("Import settings…", "Εισαγωγή ρυθμίσεων…"), AddressOf ImportClick)
         bBackup = Ui.Btn(L("Save backup…", "Αποθήκευση αντιγράφου…"), AddressOf BackupClick)
+        bSaveIdx = Ui.Btn(L("Save Indexers", "Αποθήκευση Indexers"), AddressOf SaveIndexersClick)
+        bLoadIdx = Ui.Btn(L("Import Indexers", "Εισαγωγή Indexers"), AddressOf ImportIndexersClick)
         cLan = Ui.Chk(L("Allow phones and other devices in my home network", "Να συνδέονται κινητά και άλλες συσκευές του σπιτιού"), s.LanOn)
         cStart = Ui.Chk(L("Start Prowlarr together with CineScout", "Εκκίνηση του Prowlarr μαζί με το CineScout"), s.StartServer)
         cKeep = Ui.Chk(L("Keep Prowlarr running when I close CineScout", "Το Prowlarr να μένει ανοιχτό όταν κλείνω το CineScout"), s.KeepServer)
@@ -116,7 +118,7 @@ Public Class ServerForm
         bFull.Visible = s.ServerOnly AndAlso Directory.Exists(Path.Combine(AppContext.BaseDirectory, "libvlc"))
         Dim t = Ui.Stack(
             Ui.Lbl(L("Portable Prowlarr on this computer", "Portable Prowlarr σε αυτόν τον υπολογιστή"), size:=12, bold:=True), intro, lState,
-            Ui.Flow(bInstall, bStart, bOpen, bPhone), bar, pLogin, cLan, lFire, bFire, start, cStart, cKeep, lNet, Ui.Flow(bNet, bOut, bPack), Ui.Flow(bBackup, bImport, bPass), lMsg, pOther,
+            Ui.Flow(bInstall, bStart, bOpen, bPhone), bar, pLogin, cLan, lFire, bFire, start, cStart, cKeep, lNet, Ui.Flow(bNet, bOut, bPack), Ui.Flow(bSaveIdx, bLoadIdx), Ui.Flow(bBackup, bImport, bPass), lMsg, pOther,
             Ui.Flow(Ui.Btn(L("Close", "Κλείσιμο"), Sub() Close(), s.ServerOnly), bLog, bFull))
         For Each f As Control In New Control() {tUrl.Parent, tKey.Parent}
             f.Controls(0).AutoSize = False : f.Controls(0).Size = New Size(110, 26)
@@ -207,7 +209,7 @@ Public Class ServerForm
         lNet.Text = _tools.NetworkText.Invoke()
         cLan.Visible = i : cStart.Visible = i AndAlso Not _set.ServerOnly : cKeep.Visible = cStart.Visible : lNet.Visible = i
         bNet.Enabled = i AndAlso Not _busy : bOut.Enabled = bNet.Enabled : bPack.Enabled = bNet.Enabled : cWin.Enabled = Not _busy
-        bImport.Enabled = i AndAlso Not _busy : bBackup.Enabled = bImport.Enabled
+        bImport.Enabled = i AndAlso Not _busy : bBackup.Enabled = bImport.Enabled : bSaveIdx.Enabled = bImport.Enabled : bLoadIdx.Enabled = bImport.Enabled
         bPhone.Enabled = _running AndAlso Not _busy
     End Sub
 
@@ -351,6 +353,33 @@ Public Class ServerForm
         If Await Work(L("Saving the backup…", "Αποθήκευση αντιγράφου…"), Function() Task.Run(Sub() _srv.SaveBackup(name))) Then
             Say(L("Saved, with the API key: ", "Αποθηκεύτηκε, μαζί με το κλειδί API: ") & name & vbCrLf & L("It holds the keys of your indexers too. Keep it private.", "Περιέχει και τα κλειδιά των indexers σου. Μην το μοιράζεσαι."), Ui.Good)
         End If
+    End Sub
+
+    Private Async Sub SaveIndexersClick(o As Object, e As EventArgs)
+        Dim name As String, n = 0
+        Using d As New SaveFileDialog With {.Filter = L("Indexers", "Indexers") & "|*.json", .FileName = "CineScout-Indexers-" & Date.Now.ToString("yyyy-MM-dd") & ".json", .Title = L("Save Indexers", "Αποθήκευση Indexers")}
+            If d.ShowDialog(Me) <> DialogResult.OK Then Return
+            name = d.FileName
+        End Using
+        If Not Await Work(L("Saving the indexers…", "Αποθήκευση των indexers…"), Async Function()
+                                                                                       n = Await Task.Run(Function() _srv.SaveIndexers(name))
+                                                                                   End Function) Then Return
+        If n = 0 Then Say(L("There are no indexers yet. Add them in Prowlarr first.", "Δεν υπάρχουν ακόμη indexers. Πρόσθεσέ τους πρώτα μέσα στο Prowlarr."), Ui.Tan) : Return
+        Say(L($"Saved {n} indexers: ", $"Αποθηκεύτηκαν {n} indexers: ") & name & vbCrLf & L("The file holds their keys and passwords. Keep it private.", "Το αρχείο περιέχει τα κλειδιά και τους κωδικούς τους. Μην το μοιράζεσαι."), Ui.Good)
+    End Sub
+
+    ''' <summary>Only the indexers, from the small file or out of a whole backup. Everything else in Prowlarr stays, also the password.</summary>
+    Private Async Sub ImportIndexersClick(o As Object, e As EventArgs)
+        Dim name As String, n As (Added As Integer, Replaced As Integer) = (0, 0)
+        Using d As New OpenFileDialog With {.Filter = L("Saved indexers or a Prowlarr backup", "Αποθηκευμένοι indexers ή αντίγραφο του Prowlarr") & "|*.json;*.zip", .Title = L("Import Indexers", "Εισαγωγή Indexers")}
+            If d.ShowDialog(Me) <> DialogResult.OK Then Return
+            name = d.FileName
+        End Using
+        If Not Await Work(L("Importing the indexers. Prowlarr restarts…", "Εισαγωγή των indexers. Το Prowlarr επανεκκινεί…"), Async Function()
+                                                                                                                             _srv.WantLan = _set.LanOn : _srv.WantDebug = _set.DebugLog
+                                                                                                                             n = Await _srv.ImportIndexersAsync(name, CancellationToken.None)
+                                                                                                                         End Function) Then Return
+        Say(L($"Done: {n.Added} indexers added, {n.Replaced} replaced. All other settings stayed as they were.", $"Έτοιμο: μπήκαν {n.Added} indexers, αντικαταστάθηκαν {n.Replaced}. Οι άλλες ρυθμίσεις έμειναν όπως ήταν."), Ui.Good)
     End Sub
 
     ''' <summary>Takes the backup file of another Prowlarr. The portable one gets a new password.</summary>

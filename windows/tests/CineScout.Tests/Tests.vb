@@ -844,6 +844,7 @@ Public Class CoreTests
                 h.DefaultRequestHeaders.Add("X-Api-Key", key)
                 Assert.Equal("false", Text.Json.Nodes.JsonNode.Parse(Await h.GetStringAsync(s.LocalUrl & "/api/v1/config/host"))("proxyEnabled").ToString())
             End Using
+            Await OnlyIndexers(s, c, zip, dir)
             ' settings that Prowlarr can't open: the working ones must come back
             Dim broken = Path.Combine(dir, "broken")
             Directory.CreateDirectory(broken)
@@ -865,6 +866,64 @@ Public Class CoreTests
             Directory.Delete(dir, True)
         Catch ex As IOException
         End Try
+    End Function
+
+    ''' <summary>Save Indexers and Import Indexers, with the real Prowlarr: tags, profile and FlareSolverr follow, nothing else changes.</summary>
+    Private Shared Async Function OnlyIndexers(s As PortableServer, c As ProwlarrClient, zip As String, dir As String) As Task
+        Dim none = CancellationToken.None, key = s.ApiKey, file1 = Path.Combine(dir, "indexers.json")
+        Using h As New Net.Http.HttpClient()
+            h.DefaultRequestHeaders.Add("X-Api-Key", key)
+            Dim ask = Async Function(p As String) CType(Text.Json.Nodes.JsonNode.Parse(Await h.GetStringAsync(s.LocalUrl & "/api/v1/" & p)), Text.Json.Nodes.JsonNode)
+            Dim send = Async Function(m As Net.Http.HttpMethod, p As String, body As Text.Json.Nodes.JsonNode) As Task(Of Text.Json.Nodes.JsonNode)
+                           Using q As New Net.Http.HttpRequestMessage(m, s.LocalUrl & "/api/v1/" & p)
+                               If body IsNot Nothing Then q.Content = New Net.Http.StringContent(body.ToJsonString(), Text.Encoding.UTF8, "application/json")
+                               Dim r = Await h.SendAsync(q), t = Await r.Content.ReadAsStringAsync()
+                               Assert.True(r.IsSuccessStatusCode, t)
+                               Return If(t = "", Nothing, Text.Json.Nodes.JsonNode.Parse(t))
+                           End Using
+                       End Function
+            ' a tag, and a FlareSolverr that uses it
+            Dim tag = (Await send(Net.Http.HttpMethod.Post, "tag", New Text.Json.Nodes.JsonObject From {{"label", "flare"}}))("id").ToString()
+            ' (written straight into the database: Prowlarr itself wants to reach a FlareSolverr first)
+            Using db As New Microsoft.Data.Sqlite.SqliteConnection("Pooling=False;Data Source=" & Path.Combine(s.DataDir, "prowlarr.db")), q = db.CreateCommand()
+                db.Open()
+                q.CommandText = "INSERT INTO IndexerProxies (Name, Settings, Implementation, ConfigContract, Tags) VALUES ('Flare', '{""host"":""http://localhost:8191/"",""requestTimeout"":60}', 'FlareSolverr', 'FlareSolverrSettings', '[" & tag & "]')"
+                q.ExecuteNonQuery()
+            End Using
+            Dim before = (Await ask("indexer")).AsArray()(0).DeepClone(), id = before("id").ToString(), title = before("name").ToString()
+            Dim n = s.SaveIndexers(file1)
+            Assert.Equal((Await ask("indexer")).AsArray().Count, n)
+            Dim o = Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file1))
+            o("Indexers")(0)("Tags") = "[" & tag & "]" : File.WriteAllText(file1, o.ToJsonString())
+            ' the indexer, its tag and the proxy go away; other tags take the old numbers
+            Await send(Net.Http.HttpMethod.Delete, "indexer/" & id, Nothing)
+            Await send(Net.Http.HttpMethod.Delete, "indexerproxy/" & (Await ask("indexerproxy"))(0)("id").ToString(), Nothing)
+            Await send(Net.Http.HttpMethod.Delete, "tag/" & tag, Nothing)
+            Await send(Net.Http.HttpMethod.Post, "tag", New Text.Json.Nodes.JsonObject From {{"label", "other"}})
+            Assert.Equal(n - 1, Await c.CountAsync("indexer", none))
+            If n = 1 Then Assert.Equal(0, s.SaveIndexers(Path.Combine(dir, "none.json"))) : Assert.False(File.Exists(Path.Combine(dir, "none.json")))
+            Dim host = (Await ask("config/host")).ToJsonString()
+            Dim r1 = Await s.ImportIndexersAsync(file1, none)
+            Assert.Equal((1, n - 1), (r1.Added, r1.Replaced))
+            Dim back = (Await ask("indexer")).AsArray().First(Function(x) x("name").ToString() = title)
+            Assert.Equal(before("fields").ToJsonString(), back("fields").ToJsonString()) : Assert.Equal(before("enable").ToString(), back("enable").ToString())
+            Dim flare = (Await ask("tag")).AsArray().First(Function(x) x("label").ToString() = "flare")("id").ToString()
+            Assert.Equal("[" & flare & "]", back("tags").ToJsonString())
+            Assert.Equal("[" & flare & "]", (Await ask("indexerproxy")).AsArray().Single()("tags").ToJsonString())
+            Assert.Equal(host, (Await ask("config/host")).ToJsonString()) : Assert.Equal(key, s.ApiKey)
+            ' once more, and out of a whole backup: nothing doubles
+            r1 = Await s.ImportIndexersAsync(file1, none) : Assert.Equal((0, n), (r1.Added, r1.Replaced))
+            r1 = Await s.ImportIndexersAsync(zip, none) : Assert.Equal((0, n), (r1.Added, r1.Replaced))
+            Assert.Equal(n, Await c.CountAsync("indexer", none)) : Assert.Single((Await ask("indexerproxy")).AsArray())
+            Assert.Equal(host, (Await ask("config/host")).ToJsonString())
+            ' other files: refused, and Prowlarr goes on
+            For Each t In {"x", "{}", "{""file"":""cinescout-indexers""}"}
+                File.WriteAllText(Path.Combine(dir, "bad.json"), t)
+                Dim ex = Await Assert.ThrowsAsync(Of ImportException)(Function() s.ImportIndexersAsync(Path.Combine(dir, "bad.json"), none))
+                Assert.Equal(If(t.Contains("cinescout"), "noindexers", "notindexers"), ex.Code)
+            Next
+            Assert.True(Await s.IsRunningAsync()) : Assert.False(File.Exists(Path.Combine(s.DataDir, "import.db")))
+        End Using
     End Function
 
     Private Shared Sub CopyFolder(a As String, b As String)

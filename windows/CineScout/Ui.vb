@@ -223,6 +223,8 @@ Public Module Ui
         End If
         Dim m = TryCast(ex, ImportException)
         If m IsNot Nothing Then
+            If m.Code = "noindexers" Then Return L("There are no indexers in this file.", "Αυτό το αρχείο δεν έχει indexers.")
+            If m.Code = "notindexers" Then Return L("The indexers could not be read from this file. Choose a file of Save Indexers, or a Prowlarr backup. Nothing was changed.", "Δεν διαβάστηκαν indexers από αυτό το αρχείο. Διάλεξε αρχείο της «Αποθήκευσης Indexers» ή αντίγραφο του Prowlarr. Δεν άλλαξε τίποτα.")
             Return If(m.Code = "notbackup", L("This is not a Prowlarr backup. In the other Prowlarr open System, Backup, press Backup Now and download the zip file.", "Αυτό δεν είναι αντίγραφο του Prowlarr. Στο άλλο Prowlarr άνοιξε System, Backup, πάτησε Backup Now και κατέβασε το αρχείο zip."),
                 L("Prowlarr did not start with these settings, so the old ones are back. If the other Prowlarr is newer, press Update Prowlarr first. ", "Το Prowlarr δεν ξεκίνησε με αυτές τις ρυθμίσεις, οπότε γύρισαν οι παλιές. Αν το άλλο Prowlarr είναι νεότερο, πάτησε πρώτα «Ενημέρωση Prowlarr». ") & m.Message)
         End If
