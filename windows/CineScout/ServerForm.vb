@@ -13,6 +13,8 @@ Public Class ServerForm
     Private ReadOnly bInstall, bStart, bOpen, bPhone, bFire, bPass As Button
     Private ReadOnly cLan, cStart, cKeep As CheckBox
     Private ReadOnly tUrl As TextBox = Ui.Txt(300), tKey As TextBox = Ui.Txt(300)
+    Private ReadOnly tUser As TextBox = Ui.Txt(220), tPass As TextBox = Ui.Txt(220)
+    Private ReadOnly pLogin As TableLayoutPanel
     Private ReadOnly bar As New ProgressBar With {.Width = 560, .Height = 10, .Visible = False, .Margin = New Padding(0, 4, 0, 8)}
     Private _running As Boolean
 
@@ -42,10 +44,14 @@ Public Class ServerForm
         Dim intro = Ui.Lbl(L("Prowlarr goes in the ""tools"" folder next to CineScout. No Windows service, no administrator rights. Copy the folder and it all moves with you.",
                              "Το Prowlarr μπαίνει στον φάκελο «tools» δίπλα στο CineScout. Χωρίς υπηρεσία Windows και χωρίς δικαιώματα διαχειριστή. Αντιγράφεις τον φάκελο και μεταφέρονται όλα μαζί."), Ui.Dim2)
         intro.MaximumSize = New Size(580, 0)
+        Dim lKeep = Ui.Lbl(L("Write the password down, then press Open Prowlarr and add your indexers.", "Σημείωσε τον κωδικό, πάτησε «Άνοιγμα Prowlarr» και πρόσθεσε τους indexers σου."), Ui.Good)
+        lKeep.MaximumSize = New Size(580, 0)
+        pLogin = Ui.Stack(CopyRow(L("User", "Χρήστης"), tUser), CopyRow(L("Password", "Κωδικός"), tPass), lKeep)
+        pLogin.Visible = False
         Dim line As New Panel With {.Height = 1, .Width = 580, .BackColor = Ui.Line, .Margin = New Padding(0, 8, 0, 10)}
         Dim t = Ui.Stack(
             Ui.Lbl(L("Portable Prowlarr on this computer", "Portable Prowlarr σε αυτόν τον υπολογιστή"), size:=12, bold:=True), intro, lState,
-            Ui.Flow(bInstall, bStart, bOpen, bPhone), bar, cLan, cStart, cKeep, Ui.Flow(bPass, bFire), lMsg, line,
+            Ui.Flow(bInstall, bStart, bOpen, bPhone), bar, cLan, cStart, cKeep, Ui.Flow(bPass, bFire), lMsg, pLogin, line,
             Ui.Lbl(L("Or a Prowlarr that already runs", "Ή ένα Prowlarr που ήδη τρέχει"), size:=12, bold:=True),
             Ui.Flow(Ui.Lbl(L("Address", "Διεύθυνση")), tUrl), Ui.Flow(Ui.Lbl(L("API key", "Κλειδί API")), tKey),
             Ui.Flow(Ui.Btn(L("Test and use", "Δοκιμή και χρήση"), AddressOf TestClick), Ui.Btn(L("Close", "Κλείσιμο"), Sub() Close())), lTest)
@@ -88,6 +94,7 @@ Public Class ServerForm
     End Sub
 
     Private Async Function Work(text As String, job As Func(Of Task)) As Task(Of Boolean)
+        pLogin.Visible = False
         _busy = True : Say(text) : Refresh2()
         Dim ok = True
         Try
@@ -126,9 +133,35 @@ Public Class ServerForm
     End Sub
 
     Private Sub ShowLogin(pass As String)
-        Say(L("Done. Sign in to Prowlarr with:", "Έτοιμο. Σύνδεση στο Prowlarr με:") & vbCrLf & L("User: ", "Χρήστης: ") & "cinescout" & vbCrLf & L("Password: ", "Κωδικός: ") & pass & vbCrLf &
-            L("Write the password down, then press Open Prowlarr and add your indexers.", "Σημείωσε τον κωδικό, πάτησε «Άνοιγμα Prowlarr» και πρόσθεσε τους indexers σου."), Ui.Good)
+        Say(L("Done. Sign in to Prowlarr with:", "Έτοιμο. Σύνδεση στο Prowlarr με:"), Ui.Good)
+        tUser.Text = "cinescout" : tPass.Text = pass
+        pLogin.Visible = True
     End Sub
+
+    ''' <summary>One line of the sign-in: name, value and a button that copies it.</summary>
+    Private Shared Function CopyRow(name As String, value As TextBox) As FlowLayoutPanel
+        Dim head = Ui.Lbl(name, Ui.Good)
+        head.AutoSize = False : head.Size = New Size(110, 26) : head.Margin = New Padding(0, 6, 8, 0)
+        value.ReadOnly = True : value.Margin = New Padding(0, 6, 8, 4) : value.AccessibleName = name
+        Dim b As Button = Nothing
+        b = Ui.Btn(L("Copy", "Αντιγραφή"), Async Sub()
+                                                 Try
+                                                     Clipboard.SetText(value.Text)
+                                                     b.Text = L("Copied", "Αντιγράφηκε")
+                                                 Catch ex As Runtime.InteropServices.ExternalException
+                                                     ' Another program holds the clipboard; the text is selected for Ctrl+C.
+                                                     value.Focus() : value.SelectAll()
+                                                     Return
+                                                 End Try
+                                                 Await Task.Delay(1500)
+                                                 If Not b.IsDisposed Then b.Text = L("Copy", "Αντιγραφή")
+                                             End Sub)
+        b.Margin = New Padding(0, 0, 0, 6)
+        b.AccessibleName = L("Copy", "Αντιγραφή") & " " & name
+        Dim f = Ui.Flow(head, value, b)
+        f.WrapContents = False
+        Return f
+    End Function
 
     Private Async Sub PassClick(o As Object, e As EventArgs)
         Dim pass = PortableServer.NewPassword()

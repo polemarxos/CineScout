@@ -28,7 +28,7 @@
 
 1. Αποσυμπίεσε το `CineScout-win-x64.zip` σε έναν φάκελο όπου μπορείς να γράψεις (όχι στο Program Files) και άνοιξε το `CineScout.exe`.
 2. **Διακομιστής… → Εγκατάσταση Prowlarr.** Κατεβαίνει από την επίσημη σελίδα του, ελέγχεται το SHA-256 και μπαίνει στον φάκελο `tools`. Χωρίς υπηρεσία Windows, χωρίς δικαιώματα διαχειριστή.
-3. Σημείωσε τον κωδικό που εμφανίζεται, πάτησε **Άνοιγμα Prowlarr** και πρόσθεσε τους indexers σου. Το CineScout δεν περιέχει κανέναν.
+3. Σημείωσε τον κωδικό που εμφανίζεται (έχει κουμπί «Αντιγραφή»), πάτησε **Άνοιγμα Prowlarr** και πρόσθεσε τους indexers σου. Το CineScout δεν περιέχει κανέναν.
 4. Για την «Λήψη», πρόσθεσε το πρόγραμμά σου στο Prowlarr: *Settings → Download Clients*.
 
 **Κινητό:** τσέκαρε «Να συνδέονται κινητά…», πάτησε **Σύνδεση κινητού…** και σάρωσε τον κωδικό από το CineScout του κινητού. Χρειάζεται το ίδιο Wi-Fi και ο υπολογιστής ανοιχτός.
@@ -80,7 +80,7 @@ See what is popular or load your own list, and CineScout looks up every movie an
 - **Updates** from inside the app, checked with SHA-256.
 - **Portable Prowlarr** for Windows with one button: official download, SHA-256 check, no service, no administrator rights.
 
-**Start:** unzip `CineScout-win-x64.zip` to a folder you can write to, open `CineScout.exe`, press **Server… → Install Prowlarr**, write down the password, then add your indexers in Prowlarr. CineScout comes with none. For the phone, tick "Allow phones…", press **Connect phone…** and scan the code (same Wi-Fi).
+**Start:** unzip `CineScout-win-x64.zip` to a folder you can write to, open `CineScout.exe`, press **Server… → Install Prowlarr**, write down the password (there is a Copy button), then add your indexers in Prowlarr. CineScout comes with none. For the phone, tick "Allow phones…", press **Connect phone…** and scan the code (same Wi-Fi).
 
 The server starts closed: this computer only, sign-in required. On the home network it uses plain HTTP, so don't open its port to the internet. While watching a torrent, other people can see your IP address and receive parts of the video; use Network to hide your address. Use it only for content you have the right to download.
 

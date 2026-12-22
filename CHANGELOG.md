@@ -1,3 +1,7 @@
+## 1.2.1
+
+- Windows: Copy buttons next to the Prowlarr user name and password.
+
 ## 1.2.0
 
 - Network: choose one network interface on Windows, and everything goes only through it.
