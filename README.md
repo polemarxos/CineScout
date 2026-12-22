@@ -10,6 +10,8 @@
 
 ![Σειρές](docs/windows-series-el.png)
 
+![Λήψεις](docs/windows-downloads-el.png)
+
 ![Player](docs/windows-player-el.png)
 
 <p><img src="docs/android-discover.png" width="240" alt="Ανακάλυψη"> <img src="docs/android-list.png" width="240" alt="Λίστα"> <img src="docs/android-episodes-el.png" width="240" alt="Επεισόδια"> <img src="docs/android-results.png" width="240" alt="Αποτελέσματα"> <img src="docs/android-server.png" width="240" alt="Διακομιστής"></p>
@@ -22,7 +24,7 @@
 - **Υπότιτλοι** μόνοι τους, πρώτα ελληνικοί και μετά αγγλικοί, ή από δικό σου αρχείο.
 - **Λίστες:** εξαγωγές από IMDb, Letterboxd και Trakt, οποιοδήποτε CSV με στήλη τίτλου, ή κείμενο με έναν τίτλο ανά γραμμή (`Metropolis (1927)`, `The Lone Ranger S01E03`).
 - **Αναζήτηση** ενός τίτλου ή ολόκληρης της λίστας. Ο σωστός τίτλος μπαίνει πρώτος, μετά μετράνε η ποιότητα που θέλεις και τα seeds.
-- **Λήψη** με το πρόγραμμα λήψης του Prowlarr, ή άνοιγμα με την εφαρμογή torrent της συσκευής.
+- **Λήψη** που μένει, με ελληνικούς και αγγλικούς υπότιτλους δίπλα στο βίντεο. Συνεχίζει από εκεί που έμεινε. Στα «Άλλα…» υπάρχει και αποστολή στο πρόγραμμα λήψης του Prowlarr ή άνοιγμα στην εφαρμογή torrent της συσκευής.
 - **Δίκτυο:** όλα μόνο από μία διεπαφή δικτύου (Windows) ή μόνο μέσω WireGuard (Windows και Android).
 - **Portable Prowlarr** για Windows με ένα κουμπί.
 - **Ενημερώσεις** μέσα από την εφαρμογή, με έλεγχο SHA-256.
@@ -33,7 +35,7 @@
 2. **Διακομιστής… → Εγκατάσταση Prowlarr.** Κατεβαίνει από την επίσημη σελίδα του, ελέγχεται το SHA-256 και μπαίνει στον φάκελο `tools`. Χωρίς υπηρεσία Windows, χωρίς δικαιώματα διαχειριστή.
 3. Σημείωσε τον κωδικό που εμφανίζεται (έχει κουμπί «Αντιγραφή»), πάτησε **Άνοιγμα Prowlarr** και πρόσθεσε τους indexers σου. Το CineScout δεν περιέχει κανέναν.
    Έχεις ήδη Prowlarr; Σε εκείνο: *System → Backup → Backup Now* και κατέβασε το zip. Στο CineScout: **Διακομιστής… → Εισαγωγή ρυθμίσεων…**. Το αντίγραφο μένει ως `tools\prowlarr-defaults.zip` και χρησιμοποιείται μόνο του σε νέα εγκατάσταση. Με **Αποθήκευση αντιγράφου…** κρατάς τις ρυθμίσεις και το κλειδί API του portable Prowlarr σε ένα αρχείο, και στην εισαγωγή επιλέγεις αν θα επιστρέψει και το κλειδί. Περιέχει τα κλειδιά των indexers σου, οπότε μην το μοιράζεσαι.
-4. Για τη, πρόσθεσε το πρόγραμμά σου στο Prowlarr: *Settings → Download Clients*.
+4. Προαιρετικά, για αποστολή σε δικό σου πρόγραμμα λήψης, πρόσθεσέ το στο Prowlarr: *Settings → Download Clients*.
 
 **Κινητό:** τσέκαρε «Να συνδέονται κινητά…», πάτησε **Σύνδεση κινητού…** και σάρωσε τον κωδικό από το CineScout του κινητού. Χρειάζεται το ίδιο Wi-Fi και ο υπολογιστής ανοιχτός.
 
@@ -80,7 +82,7 @@ See what is popular or load your own list, and CineScout looks up every movie an
 - **Subtitles** load by themselves, Greek first and then English, or from your own file.
 - **Lists:** IMDb, Letterboxd and Trakt exports, any CSV with a title column, or text with one title per line.
 - **Search** one title or the whole list. The right title comes first, then your preferred quality and seeders.
-- **Download** with Prowlarr's download client, or open it in the torrent app of the device.
+- **Download** to keep, with Greek and English subtitles next to the video. It goes on from where it stopped. Under More… you can also send it to Prowlarr's download client or open it in the torrent app of the device.
 - **Network:** send everything through one network interface (Windows) or only through WireGuard running inside the app (Windows and Android), DNS and the portable Prowlarr's searches included. If it is down, nothing is sent. Your download client, the browser and a Prowlarr on another computer are not covered.
 - **Updates** from inside the app, checked with SHA-256.
 - **Portable Prowlarr** for Windows with one button: official download, SHA-256 check, no service, no administrator rights.

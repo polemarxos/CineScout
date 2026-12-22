@@ -4,7 +4,10 @@ import android.net.Uri
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,6 +34,60 @@ class DeviceTest {
         assertFalse(NetEngine.up())
         try { NetEngine.check(); fail("left outside the tunnel") } catch (_: java.io.IOException) { }
         NetEngine.use("")
+    }
+
+    /** The real way of a download: the engine writes into Download/CineScout, the app names it and saves the subtitles. */
+    @Test fun downloadsAreKept() = runBlocking {
+        if (android.os.Build.VERSION.SDK_INT < 30) InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(app.packageName, android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        val video = ByteArray(3_000_000).also { java.util.Random(5).nextBytes(it) }
+        val piece = 262144
+        val sha = java.security.MessageDigest.getInstance("SHA-1")
+        val hashes = (video.indices step piece).map { sha.digest(video.copyOfRange(it, minOf(it + piece, video.size))) }.reduce { x, y -> x + y }
+        val server = java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"))
+        kotlin.concurrent.thread(isDaemon = true) {
+            while (true) {
+                val c = try { server.accept() } catch (_: java.io.IOException) { return@thread }
+                kotlin.concurrent.thread(isDaemon = true) {
+                    try {
+                        val r = c.getInputStream().bufferedReader(); var range = 0 to video.size - 1
+                        while (true) {
+                            val l = r.readLine() ?: break
+                            Regex("(?i)range: bytes=(\\d+)-(\\d*)").find(l)?.let { m -> range = m.groupValues[1].toInt() to (m.groupValues[2].toIntOrNull() ?: (video.size - 1)) }
+                            if (l.isEmpty()) break
+                        }
+                        c.getOutputStream().apply {
+                            write("HTTP/1.1 206 Partial Content\r\nContent-Length: ${range.second - range.first + 1}\r\nContent-Range: bytes ${range.first}-${range.second}/${video.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                            write(video, range.first, range.second - range.first + 1); flush()
+                        }
+                    } catch (_: java.io.IOException) { }
+                    c.close()
+                }
+            }
+        }
+        val seed = "http://127.0.0.1:${server.localPort}/film.mkv"
+        val torrent = "d4:infod6:lengthi${video.size}e4:name8:film.mkv12:piece lengthi${piece}e6:pieces${hashes.size}:".toByteArray() + hashes + "e8:url-list${seed.length}:${seed}e".toByteArray()
+        NetEngine.setUp(app); NetEngine.use("")
+        Downloads.setUp(app)
+        withContext(Dispatchers.Main) {
+            Downloads.items.toList().forEach { Downloads.remove(it, true) }
+            val d = Downloads.add(MediaItem("Metropolis", year = 1927, imdb = "tt0017136"), "Metropolis.1927.1080p", Target(data = torrent))
+            var end = d
+            for (i in 1..120) {
+                delay(500)
+                end = Downloads.items.first { it.id == d.id }
+                if (end.state == Load.FAILED || (end.state == Load.DONE && end.tries >= 6)) break
+            }
+            android.util.Log.i("CineScoutTest", end.toString())
+            assertEquals(end.toString(), Load.DONE, end.state)
+            val f = File(end.file)
+            assertTrue(end.file, f.path.contains("/Download/CineScout/Metropolis (1927)") && f.readBytes().contentEquals(video))
+            assertFalse(File(end.folder, ".cinescout-${end.id}").exists())
+            assertTrue(end.toString(), end.subs.isNotEmpty() && end.subs.all { File(it).readText().contains("-->") })
+            Downloads.remove(end, true)
+            delay(1500)
+            assertFalse(f.exists())
+        }
+        server.close()
     }
 
     @Test fun playerPlays() {

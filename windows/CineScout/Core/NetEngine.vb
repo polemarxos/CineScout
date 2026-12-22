@@ -28,6 +28,18 @@ Public Class NetException
     End Sub
 End Class
 
+''' <summary>What the engine says about one download.</summary>
+Public Class EngineJob
+    Public Property State As String = ""
+    Public Property ErrorCode As String = ""
+    Public Property Detail As String = ""
+    Public Property File As String = ""
+    Public Property Size As Long
+    Public Property Have As Long
+    Public Property Speed As Long
+    Public Property Peers As Integer
+End Class
+
 ''' <summary>
 ''' Runs tools\cinescout-net.exe, which carries all internet traffic of the app.
 ''' With a chosen card or WireGuard there is no other way out: if it is down, requests fail.
@@ -225,6 +237,35 @@ Public Module NetEngine
     Public Async Function StatsAsync(ct As CancellationToken) As Task(Of (Speed As Long, Peers As Integer, Percent As Integer, File As String))
         Dim n = Await CallAsync(HttpMethod.Get, "/stats", Nothing, ct).ConfigureAwait(False)
         Return (n("speed").GetValue(Of Long)(), n("peers").GetValue(Of Integer)(), n("percent").GetValue(Of Integer)(), n("file").ToString())
+    End Function
+
+    ''' <summary>Starts a download that is kept, or goes on with it.</summary>
+    Public Async Function AddAsync(d As DownloadItem, target As DownloadTarget, free As Long, Optional peers As String() = Nothing) As Task
+        Dim body As New JsonObject From {{"id", d.Id}, {"folder", d.Folder}, {"name", d.Name}, {"magnet", target.Magnet}, {"season", d.Item.Season}, {"episode", d.Item.Episode}, {"free", free}}
+        If target.Data IsNot Nothing Then body("torrent") = Convert.ToBase64String(target.Data)
+        If peers IsNot Nothing Then body("peers") = New JsonArray(peers.Select(Function(p) CType(JsonValue.Create(p), JsonNode)).ToArray())
+        Using cts As New CancellationTokenSource(20000)
+            Await CallAsync(HttpMethod.Post, "/add", body, cts.Token).ConfigureAwait(False)
+        End Using
+    End Function
+
+    Public Async Function JobsAsync() As Task(Of Dictionary(Of String, EngineJob))
+        Using cts As New CancellationTokenSource(10000)
+            Dim n = Await CallAsync(HttpMethod.Get, "/jobs", Nothing, cts.Token).ConfigureAwait(False)
+            Return n("jobs").AsArray().ToDictionary(Function(j) j("id").ToString(), Function(j) New EngineJob With {
+                .State = j("state").ToString(), .ErrorCode = j("error").ToString(), .Detail = j("detail").ToString(), .File = j("file").ToString(),
+                .Size = j("size").GetValue(Of Long)(), .Have = j("have").GetValue(Of Long)(), .Speed = j("speed").GetValue(Of Long)(), .Peers = j("peers").GetValue(Of Integer)()})
+        End Using
+    End Function
+
+    ''' <summary>Ends a download. With a folder its parts are deleted too.</summary>
+    Public Async Function DropAsync(id As String, folder As String) As Task
+        Try
+            Using cts As New CancellationTokenSource(20000)
+                Await CallAsync(HttpMethod.Post, "/drop?id=" & id & If(folder = "", "", "&delete=1&folder=" & Uri.EscapeDataString(folder)), Nothing, cts.Token).ConfigureAwait(False)
+            End Using
+        Catch ex As Exception When TypeOf ex Is HttpRequestException OrElse TypeOf ex Is OperationCanceledException OrElse TypeOf ex Is NetException
+        End Try
     End Function
 
     Public Async Function StopWatchingAsync() As Task

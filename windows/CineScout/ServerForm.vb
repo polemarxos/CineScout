@@ -234,6 +234,7 @@ Public Class ServerForm
     End Sub
 
     Private Async Sub StartClick(o As Object, e As EventArgs)
+        _srv.UserStopped = _running
         If _running Then
             Await Work(L("Stopping…", "Διακοπή…"), Function() _srv.StopAsync())
         ElseIf Await Work(L("Starting…", "Εκκίνηση…"), Function() _srv.StartAsync(CancellationToken.None)) Then

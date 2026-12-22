@@ -132,10 +132,15 @@ object Catalog {
     }
 
     suspend fun download(s: Subtitle, dir: File): File {
+        val f = File(dir, "sub-${System.nanoTime()}.${s.lang}.srt")
+        save(s, f)
+        return f
+    }
+
+    /** Always UTF-8 with a mark, which old players and televisions need for Greek. */
+    suspend fun save(s: Subtitle, f: File) {
         val text = ListParser.decode(get(s.url))
-        return runInterruptible(Dispatchers.IO) {
-            dir.mkdirs()
-            File(dir, "sub-${System.nanoTime()}.${s.lang}.srt").apply { writeText("\uFEFF" + text) }
-        }
+        if (text.isBlank()) throw IOException("empty")
+        runInterruptible(Dispatchers.IO) { f.parentFile?.mkdirs(); f.writeText("\uFEFF" + text) }
     }
 }

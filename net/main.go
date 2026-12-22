@@ -38,6 +38,7 @@ type App struct {
 	client *http.Client
 	mu     sync.Mutex
 	watch  *Watch
+	jobs   map[string]*Job
 }
 
 func fail(code string, err error) {
@@ -47,6 +48,9 @@ func fail(code string, err error) {
 }
 
 func main() {
+	// Plain reads and writes. Mapping files into memory fails for big films on 32-bit phones,
+	// and ends the program when the disk is full.
+	os.Setenv("TORRENT_STORAGE_DEFAULT_FILE_IO", "classic")
 	in := bufio.NewReaderSize(os.Stdin, 1<<20)
 	line, err := in.ReadBytes('\n')
 	var cfg Config
@@ -57,7 +61,7 @@ func main() {
 	if err != nil {
 		fail(code, err)
 	}
-	a := &App{cfg: cfg, net: n}
+	a := &App{cfg: cfg, net: n, jobs: map[string]*Job{}}
 	a.client = &http.Client{Transport: a.transport(), Timeout: 10 * time.Minute}
 
 	control, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -85,6 +89,7 @@ func main() {
 }
 
 func (a *App) quit() {
+	a.stopJobs()
 	a.stopWatch()
 	a.net.Close()
 	os.Exit(0)
@@ -116,9 +121,17 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc("GET "+p+"/stats", a.stats)
 	m.HandleFunc("GET "+p+"/video/{name}", a.video)
 	m.HandleFunc("POST "+p+"/stop", func(w http.ResponseWriter, r *http.Request) {
-		a.stopWatch()
+		// With an id only that video ends, not one that was opened meanwhile.
+		if id := r.URL.Query().Get("id"); id == "" {
+			a.stopWatch()
+		} else if c := a.current(); c != nil && c.id == id {
+			a.stopThis(c)
+		}
 		reply(w, 200, map[string]bool{"ok": true})
 	})
+	m.HandleFunc("POST "+p+"/add", a.add)
+	m.HandleFunc("GET "+p+"/jobs", a.list)
+	m.HandleFunc("POST "+p+"/drop", a.drop)
 	m.HandleFunc("POST "+p+"/quit", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, map[string]bool{"ok": true})
 		go func() { time.Sleep(100 * time.Millisecond); a.quit() }()

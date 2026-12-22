@@ -126,8 +126,27 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private var job: Job? = null
     private var linkJob: Job? = null
 
+    /** When the app comes back: what did not load is tried again. */
+    fun wake() {
+        seen++
+        if (offline) return
+        if (link == Link.ERROR) connect()
+        if (wallError && wall.isEmpty()) loadWall(true)
+        Downloads.start()
+    }
+
+    fun metered(): Boolean = ctx.getSystemService(android.net.ConnectivityManager::class.java).isActiveNetworkMetered
+
+    fun download(item: MediaItem, r: Release) = act { p ->
+        if (Downloads.find(item) != null) return@act text(R.string.dl_already)
+        Downloads.add(item, r.title, p.resolve(r))
+        markSent(item); text(R.string.dl_started)
+    }
+
     init {
         NetEngine.setUp(app)
+        Downloads.setUp(app)
+        Downloads.finished = { d -> update(d.item.key) { it.copy(status = Status.READY) }; save(); message = text(R.string.dl_ready, d.item.display) }
         viewModelScope.launch {
             while (true) {
                 if (NetEngine.on) netUp = try { NetEngine.up() } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
@@ -249,7 +268,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun loadAbout(it: MediaItem) {
         if (offline || about[it.imdb]?.description?.isNotEmpty() == true) return
-        try { Catalog.meta(it.series, it.imdb)?.let { e -> about[it.imdb] = e } } catch (_: IOException) { }
+        try { Catalog.meta(it.series, it.imdb)?.let { e -> about[it.imdb] = e } } catch (_: IOException) { } catch (_: JSONException) { }
     }
 
     /** By series, see seriesKey. */
@@ -292,7 +311,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun searchAll() {
-        val todo = items.filter { it.status != Status.SENT && it.key !in results }
+        val todo = items.filter { it.status != Status.SENT && it.status != Status.READY && it.key !in results }
         if (todo.isEmpty()) message = text(R.string.all_done) else search(todo)
     }
 
@@ -309,7 +328,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                         results[it.key] = r; bad = 0
                         val ok = r.any { x -> x.match > 0 }
                         if (ok) found++
-                        update(it.key) { x -> if (x.status == Status.SENT) x else x.copy(status = if (ok) Status.FOUND else Status.NOT_FOUND) }
+                        update(it.key) { x -> if (x.status == Status.SENT || x.status == Status.READY) x else x.copy(status = if (ok) Status.FOUND else Status.NOT_FOUND) }
                     } catch (e: CancellationException) { throw e } catch (e: Exception) {
                         last = explain(e); bad++
                         update(it.key) { x -> x.copy(status = Status.FAILED) }

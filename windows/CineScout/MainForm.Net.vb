@@ -10,6 +10,7 @@ Partial Public Class MainForm
 
     Private Async Function StartNetAsync(quiet As Boolean) As Task
         If quiet AndAlso NetEngine.Running Then NetTimer.Start() : Await ShowNet() : Return
+        NetTimer.Stop() ' it must not start a second engine meanwhile
         NetEngine.Mode = _set.Net
         lNet.ForeColor = Ui.Dim2 : lNet.Text = L("Network: connecting…", "Δίκτυο: σύνδεση…")
         If _set.NetToken = "" Then _set.NetToken = NetEngine.NewToken()
@@ -51,7 +52,7 @@ Partial Public Class MainForm
     Private Async Sub NetTimer_Tick(o As Object, e As EventArgs) Handles NetTimer.Tick
         If _closing OrElse _demo Then Return
         ' The card came back, or the engine ended: try again by itself.
-        If Not NetEngine.Running AndAlso _set.Net <> NetMode.Direct Then
+        If Not NetEngine.Running Then
             NetTimer.Stop()
             Await StartNetAsync(True)
             If NetEngine.Running AndAlso Not _closing Then
@@ -61,7 +62,31 @@ Partial Public Class MainForm
         Else
             Await ShowNet()
         End If
+        _ticks += 1
+        If _ticks Mod 6 = 0 AndAlso Not _closing Then Await HealAsync()
     End Sub
+
+    Private _ticks, _misses As Integer
+
+    ''' <summary>Every half minute: a catalogue that did not load and a Prowlarr that went away are tried again.</summary>
+    Private Async Function HealAsync() As Task
+        If _cts IsNot Nothing OrElse _connecting OrElse Not CanFocus Then Return ' busy, or another window is open
+        If _catalogFailed AndAlso _discover Then Dim t = LoadCatalog(True)
+        If _set.Url = "" OrElse (_set.UsePortable AndAlso _server.UserStopped) Then Return
+        If _client Is Nothing Then Await ConnectAsync(True) : Return
+        Dim c = _client, alive = False
+        Try
+            Using cts As New CancellationTokenSource(10000)
+                Await c.VersionAsync(cts.Token)
+                alive = True
+            End Using
+        Catch ex As Exception
+        End Try
+        _misses = If(alive, 0, _misses + 1)
+        If _misses < 2 OrElse _closing OrElse c IsNot _client OrElse _cts IsNot Nothing Then Return
+        _misses = 0
+        Await ConnectAsync(True)
+    End Function
 
     ''' <summary>The portable Prowlarr goes the same way as the app.</summary>
     Private Async Function ApplyProxyAsync() As Task

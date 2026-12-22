@@ -23,6 +23,8 @@ Public Class Settings
     Public Property NetProxyPort As Integer
     Public Property NetLeft As String = ""
     Public Property ProxySet As Boolean
+    Public Property DownloadFolder As String = ""
+    Public Property Downloads As New List(Of DownloadItem)
     Public Property Items As New List(Of MediaItem)
 
     Private Shared ReadOnly Opt As New JsonSerializerOptions With {.WriteIndented = True}

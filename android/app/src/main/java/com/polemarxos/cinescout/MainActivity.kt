@@ -28,6 +28,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.*
+import android.Manifest
+import android.os.Build
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -62,20 +64,22 @@ private val scheme = darkColorScheme(
 
 class MainActivity : ComponentActivity() {
     private val model: AppModel by viewModels()
+    private var toDownloads by mutableIntStateOf(0)
     private var pending by mutableStateOf<Server?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.dark(AColor.TRANSPARENT), SystemBarStyle.dark(AColor.TRANSPARENT))
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) take(intent)
-        setContent { App(model, pending) { pending = it } }
+        setContent { App(model, pending, toDownloads) { pending = it } }
     }
 
-    override fun onResume() { super.onResume(); model.seen++ }
+    override fun onResume() { super.onResume(); model.wake() }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); take(intent) }
 
     private fun take(i: Intent?) {
+        if (i?.getBooleanExtra("downloads", false) == true) { model.opened = null; toDownloads++ }
         when (i?.action) {
             Intent.ACTION_VIEW -> pending = Server.fromCode(i.dataString ?: "")
             Intent.ACTION_SEND -> {
@@ -91,28 +95,32 @@ class MainActivity : ComponentActivity() {
 fun AppTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = scheme, content = content)
 
 @Composable
-fun App(m: AppModel, pending: Server? = null, setPending: (Server?) -> Unit = {}) {
+fun App(m: AppModel, pending: Server? = null, toDownloads: Int = 0, setPending: (Server?) -> Unit = {}) {
     AppTheme {
         var tab by rememberSaveable { mutableStateOf(0) }
         var server by rememberSaveable { mutableStateOf(false) }
         var net by rememberSaveable { mutableStateOf(false) }
+        LaunchedEffect(toDownloads) { if (toDownloads > 0) { tab = 2; server = false; net = false } }
         var firstSize by remember { mutableIntStateOf(-1) }
         val snack = remember { SnackbarHostState() }
         val msg = m.message
         LaunchedEffect(msg) { if (msg != null) { snack.showSnackbar(msg, duration = SnackbarDuration.Long); if (m.message == msg) m.message = null } }
         val item = m.opened
         LaunchedEffect(m.items.size) { if (firstSize >= 0 && m.items.size > firstSize && m.opened == null) tab = 1; firstSize = m.items.size }
-        BackHandler(net || server || item != null || tab == 1) { if (net) net = false else if (server) server = false else if (item != null) m.opened = null else tab = 0 }
+        BackHandler(net || server || item != null || tab != 0) { if (net) net = false else if (server) server = false else if (item != null) m.opened = null else tab = 0 }
         val nav: @Composable () -> Unit = {
             NavigationBar(containerColor = Panel) {
                 NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Default.Explore, null) }, label = { Text(stringResource(R.string.discover)) })
                 NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null) }, label = { Text(stringResource(R.string.my_list)) })
+                val busy = Downloads.items.count { it.active }
+                NavigationBarItem(tab == 2, { tab = 2 }, { BadgedBox({ if (busy > 0) Badge { Text("$busy") } }) { Icon(Icons.Default.Download, null) } }, label = { Text(stringResource(R.string.downloads)) })
             }
         }
         when {
             net -> NetworkScreen(m, snack) { net = false }
             server -> ServerScreen(m, snack, { setPending(it) }) { server = false }
             item != null -> DetailScreen(m, item, snack) { m.opened = null }
+            tab == 2 -> DownloadsScreen(m, snack, nav)
             tab == 0 -> DiscoverScreen(m, snack, nav, { net = true }) { server = true }
             else -> ListScreen(m, snack, nav, { net = true }, { server = true }) { m.opened = it }
         }
@@ -220,6 +228,7 @@ private fun StatusText(s: Status) {
         Status.NOT_FOUND -> R.string.st_none to Tan
         Status.SENT -> R.string.st_sent to Good
         Status.FAILED -> R.string.st_failed to Bad
+        Status.READY -> R.string.st_ready to Good
     }
     Text(stringResource(id), color = c, style = MaterialTheme.typography.labelMedium)
 }
@@ -317,8 +326,25 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, back: (
         PlayRequest.next = PlayRequest(item, r, p.resolve(r))
         ctx.startActivity(Intent(ctx, PlayerActivity::class.java)); null
     }
+    // First what the person should know, then Android's own questions, then the download.
+    var save by remember { mutableStateOf<Release?>(null) }
+    var asked by remember { mutableStateOf<Release?>(null) }
+    val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { got ->
+        val r = asked; asked = null
+        if (r != null) if (got[Manifest.permission.WRITE_EXTERNAL_STORAGE] == false) m.message = m.text(R.string.dl_allow) else m.download(item, r)
+    }
+    fun begin(r: Release) {
+        asked = r
+        allow.launch(if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else if (Build.VERSION.SDK_INT < 30) arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE) else emptyArray())
+    }
+    save?.let { r -> AlertDialog({ save = null }, text = { Text(listOfNotNull(if (m.metered()) stringResource(R.string.dl_metered, formatSize(r.size)) else null, if (!m.wgOn && !m.noticeSeen) stringResource(R.string.notice) else null).joinToString("\n\n")) },
+        confirmButton = { TextButton({ save = null; m.noticeSeen = true; begin(r) }) { Text(stringResource(R.string.go_on)) } },
+        dismissButton = { TextButton({ save = null }) { Text(stringResource(R.string.cancel)) } }) }
     chosen?.let { r -> ModalBottomSheet({ chosen = null }) {
         Actions(m, item, r, {
+            if (item.series && (item.season == 0 || item.episode == 0)) m.message = m.text(R.string.need_episode)
+            else if (m.metered() || (!m.wgOn && !m.noticeSeen)) save = r else begin(r)
+        }, {
             if (item.series && (item.season == 0 || item.episode == 0)) m.message = m.text(R.string.need_episode)
             else if (m.wgOn && m.netUp != true) m.message = m.text(R.string.net_down)
             else if (m.wgOn || m.noticeSeen) play(r) else watch = r
@@ -330,7 +356,7 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, back: (
 }
 
 @Composable
-fun Actions(m: AppModel, item: MediaItem, r: Release, watch: () -> Unit, close: () -> Unit) {
+fun Actions(m: AppModel, item: MediaItem, r: Release, download: () -> Unit, watch: () -> Unit, close: () -> Unit) {
     val ctx = LocalContext.current
     Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 12.dp)) {
         Text(r.title, Modifier.padding(20.dp, 0.dp, 20.dp, 12.dp), style = MaterialTheme.typography.titleSmall)
@@ -338,6 +364,9 @@ fun Actions(m: AppModel, item: MediaItem, r: Release, watch: () -> Unit, close: 
             { Text(stringResource(t)) }, Modifier.clickable { close(); go() }, supportingContent = sub?.let { { Text(stringResource(it)) } },
             leadingContent = { Icon(icon, null, tint = Tan) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent))
         if (r.torrent) line(Icons.Default.PlayCircle, R.string.watch, R.string.watch_sub, watch)
+        if (r.torrent) line(Icons.Default.Download, R.string.dl, R.string.dl_sub, download)
+        var more by remember { mutableStateOf(!r.torrent) }
+        if (!more) { TextButton({ more = true }, Modifier.padding(horizontal = 12.dp)) { Text(stringResource(R.string.dl_more)) }; return@Column }
         line(Icons.Default.Computer, R.string.grab, R.string.grab_sub) { m.grab(item, r) }
         line(Icons.Default.PhoneAndroid, R.string.open, R.string.open_sub) {
             m.act { p ->

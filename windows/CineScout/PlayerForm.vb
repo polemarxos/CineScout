@@ -12,6 +12,10 @@ Public Class PlayerForm
     Private ReadOnly _set As Settings
     Private ReadOnly _cts As New CancellationTokenSource()
     Private ReadOnly _folder As String = Path.Combine(Settings.DataDir, "stream")
+    Private ReadOnly _local As String
+    Private ReadOnly _own As String()
+    Private _at, _len As Long
+    Private _wasMax As Boolean
     Private _player As MediaPlayer
     Private _closing, _full, _dragging, _started, _showed As Boolean
     Private _subs As List(Of SubtitleTrack)
@@ -34,8 +38,8 @@ Public Class PlayerForm
     Private _menuOpen, _cursorHidden As Boolean
     Private ReadOnly tick As New System.Windows.Forms.Timer With {.Interval = 500}
 
-    Public Sub New(item As MediaItem, rel As Release, target As DownloadTarget, s As Settings)
-        _item = item : _rel = rel : _target = target : _set = s
+    Public Sub New(item As MediaItem, rel As Release, target As DownloadTarget, s As Settings, Optional file As String = "", Optional ownSubs As IEnumerable(Of String) = Nothing)
+        _item = item : _rel = rel : _target = target : _set = s : _local = file : _own = If(ownSubs, Array.Empty(Of String)()).ToArray()
         Ui.Dress(Me)
         Text = item.Display() & " – CineScout"
         BackColor = Color.Black : ClientSize = New Size(1100, 680) : MinimumSize = New Size(960, 520) : StartPosition = FormStartPosition.CenterParent : KeyPreview = True
@@ -80,6 +84,23 @@ Public Class PlayerForm
 
     Protected Overrides Async Sub OnShown(e As EventArgs)
         MyBase.OnShown(e)
+        If _local <> "" Then
+            tick.Start() : hover.Start() : PlaceBars()
+            Try
+                _file = Path.GetFileName(_local)
+                StartPlayer(New System.Uri(_local))
+                ' The last one is the one that shows: Greek when there is one.
+                For Each f In _own.Where(Function(x) File.Exists(x)).OrderBy(Function(x) x.EndsWith(".el.srt", StringComparison.Ordinal))
+                    _player.AddSlave(MediaSlaveType.Subtitle, New System.Uri(f).AbsoluteUri, _set.AutoSubtitles)
+                Next
+                _subs = Await Catalog.SubtitlesAsync(_item, _rel.Title, _cts.Token)
+            Catch ex As Exception When _player IsNot Nothing
+                _subs = New List(Of SubtitleTrack)
+            Catch ex As Exception
+                Fail(Ui.Explain(ex))
+            End Try
+            Return
+        End If
         If _target Is Nothing Then Return
         tick.Start() : hover.Start() : PlaceBars()
         Try
@@ -108,9 +129,10 @@ Public Class PlayerForm
         _player = New MediaPlayer(Vlc()) With {.EnableKeyInput = False, .EnableMouseInput = False}
         view.MediaPlayer = _player
         view.Visible = True : _started = True
-        AddHandler _player.EndReached, Sub() Later(Sub() Close())
+        AddHandler _player.EndReached, Sub() Later(AddressOf Ended)
         AddHandler _player.EncounteredError, Sub() Later(Sub() Fail(L("This video can't be played.", "Αυτό το βίντεο δεν παίζει.")))
         Dim m As New Media(Vlc(), source)
+        If _local <> "" Then m.AddOption(":no-sub-autodetect-file")
         Dim start = 0
         If _set.Positions.TryGetValue(_item.Key(), start) AndAlso start > 60 Then m.AddOption(":start-time=" & Math.Max(0, start - 5))
         _player.Play(m)
@@ -118,6 +140,16 @@ Public Class PlayerForm
         For Each b As Control In New Control() {bPlay, bSub, bAudio, seek}
             b.Enabled = True
         Next
+    End Sub
+
+    ''' <summary>A broken connection also looks like the end of the video, so the position tells which one it is.</summary>
+    Private Sub Ended()
+        If _len > 0 AndAlso _at < _len * 0.9 AndAlso _target IsNot Nothing Then
+            Fail(L("The video stopped coming. Close this and press Watch again: it goes on from the same minute.", "Σταμάτησε να έρχεται το βίντεο. Κλείσε το και πάτησε ξανά «Προβολή»: συνεχίζει από το ίδιο λεπτό."))
+            Return
+        End If
+        _at = _len
+        Close()
     End Sub
 
     Private Sub Later(a As Action)
@@ -136,7 +168,7 @@ Public Class PlayerForm
 
     Private Async Sub OnTick(o As Object, e As EventArgs)
         If _closing Then Return
-        If Not _asking Then
+        If Not _asking AndAlso _local = "" Then
             _asking = True
             Try
                 _stats = Await NetEngine.StatsAsync(_cts.Token)
@@ -151,12 +183,14 @@ Public Class PlayerForm
                 _showed = True : lWait.Visible = False
                 _player.Volume = vol.Value
             Else
-                lWait.Text = If(_file = "", L("Looking for the video…", "Αναζήτηση του βίντεο…"), L("Filling the first part…", "Γεμίζει το πρώτο κομμάτι…") & vbCrLf & _file) & vbCrLf & vbCrLf & net
+                lWait.Text = If(_local <> "", _file, If(_file = "", L("Looking for the video…", "Αναζήτηση του βίντεο…"), L("Filling the first part…", "Γεμίζει το πρώτο κομμάτι…") & vbCrLf & _file) & vbCrLf & vbCrLf & net)
             End If
         End If
-        lInfo.Text = net & If(_file = "", "", " · " & _stats.Percent & "%")
+        lInfo.Text = If(_local <> "", "", net & If(_file = "", "", " · " & _stats.Percent & "%"))
         If _player Is Nothing Then Return
         Dim len = _player.Length
+        If len > 0 AndAlso _player.Time > 0 Then _at = _player.Time : _len = len
+        If _player.IsPlaying Then Ui.StayAwake(True)
         lTime.Text = Clock(_player.Time) & " / " & Clock(len)
         If len > 0 AndAlso Not _dragging Then seek.Value = Math.Clamp(CInt(_player.Time * 1000 \ len), 0, 1000)
         bPlay.Text = If(_player.IsPlaying, L("Pause", "Παύση"), L("Play", "Αναπαραγωγή"))
@@ -211,11 +245,13 @@ Public Class PlayerForm
     Private Sub FullScreen()
         _full = Not _full
         If _full Then
-            _before = Bounds
+            _wasMax = WindowState = FormWindowState.Maximized
+            _before = If(_wasMax, RestoreBounds, Bounds)
             WindowState = FormWindowState.Normal : FormBorderStyle = FormBorderStyle.None
             Bounds = Screen.FromControl(Me).Bounds
         Else
             FormBorderStyle = FormBorderStyle.Sizable : Bounds = _before
+            If _wasMax Then WindowState = FormWindowState.Maximized
         End If
         _lastMove = Date.Now
     End Sub
@@ -292,7 +328,7 @@ Public Class PlayerForm
         tick.Stop() : hover.Stop() : PointerHidden(False) : _cts.Cancel() : Hide()
         Dim p = _player
         If p IsNot Nothing Then
-            Dim t = p.Time, len = p.Length
+            Dim t = _at, len = _len
             If len > 0 AndAlso t > 0 Then
                 If t > len * 0.94 Then _set.Watched.Add(_item.Key())
                 If t > len * 0.94 OrElse t < 60000 Then _set.Positions.Remove(_item.Key()) Else _set.Positions(_item.Key()) = CInt(t \ 1000)
@@ -303,7 +339,7 @@ Public Class PlayerForm
                                p.Dispose()
                            End Sub)
         End If
-        Await NetEngine.StopWatchingAsync()
+        If _target IsNot Nothing Then Await NetEngine.StopWatchingAsync()
         Close()
     End Sub
 

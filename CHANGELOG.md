@@ -1,7 +1,12 @@
-## 1.3.1
+## 1.4.0
 
+- Download keeps the video, with Greek and English subtitles next to it under the same name. Downloads page with progress, pause, continue and play, in both apps. After a crash, a restart or a change of network it goes on from where it was.
+- Android: downloads go on in the background with a notice. Files are in Download/CineScout. The app asks before using mobile data.
+- Windows: fewer buttons. Watch and Download stay in view, the rest is under More….
 - Windows: Save backup… keeps the Prowlarr settings and its API key in one file, and Import settings… can bring the API key back too.
-- Windows: a backup made while a network was chosen no longer brings back a proxy that does not exist.
+- Windows: a lost Prowlarr, a catalogue that did not load and a network engine that ended are tried again by themselves. The computer does not go to sleep during a video or a download. Opening the app twice shows the open window.
+- A connection that breaks is no longer taken for the end of the video.
+- Fixed: big videos on 32-bit phones and a full disk could end the network engine; giving up on a video could stop the one opened after it; an error page from the catalogue could close the Android app; a video watched to its end was not always marked as watched; a backup made with a chosen network could bring back a proxy that does not exist.
 
 ## 1.3.0
 

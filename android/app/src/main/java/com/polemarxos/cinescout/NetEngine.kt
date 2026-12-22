@@ -33,6 +33,8 @@ object NetEngine {
     private val lock = Mutex()
     @Volatile private var process: Process? = null
     @Volatile private var base = ""
+    /** Which video is open, so that closing one can't stop the next. */
+    @Volatile var watching = ""; private set
 
     fun setUp(c: Context) {
         if (program.isEmpty()) program = File(c.applicationInfo.nativeLibraryDir, "libcinescoutnet.so").path
@@ -114,18 +116,33 @@ object NetEngine {
         val b = JSONObject().put("magnet", t.magnet).put("season", season).put("episode", episode).put("free", folder.usableSpace)
         if (t.data != null) b.put("torrent", Base64.getEncoder().encodeToString(t.data))
         val r = call("POST", "/open", b.toString(), 0)
+        watching = r.optString("id")
         return base.substringBeforeLast('/') + r.getString("path") to r.getString("file")
+    }
+
+    /** Starts a download that is kept, or goes on with it. */
+    suspend fun add(d: Download, t: Target, free: Long) {
+        val b = JSONObject().put("id", d.id).put("folder", d.folder).put("name", d.name).put("magnet", t.magnet).put("season", d.item.season).put("episode", d.item.episode).put("free", free)
+        if (t.data != null) b.put("torrent", Base64.getEncoder().encodeToString(t.data))
+        call("POST", "/add", b.toString())
+    }
+
+    suspend fun jobs(): Map<String, JSONObject> = call("GET", "/jobs").getJSONArray("jobs").let { a -> (0 until a.length()).map { a.getJSONObject(it) }.associateBy { it.getString("id") } }
+
+    /** Ends a download. With a folder its parts are deleted too. */
+    suspend fun drop(id: String, folder: String) {
+        if (process?.isAlive == true) call("POST", "/drop?id=$id" + if (folder.isEmpty()) "" else "&delete=1&folder=" + URLEncoder.encode(folder, "UTF-8"), "")
     }
 
     /** Speed in bytes, connections, percent of the video that is here. */
     suspend fun stats(): Triple<Int, Int, Int> = call("GET", "/stats").let { Triple(it.optInt("speed"), it.optInt("peers"), it.optInt("percent")) }
 
     /** Stops the torrent and deletes its files. Blocks: not for the main thread. */
-    fun stopWatching() {
+    fun stopWatching(id: String) {
         if (process?.isAlive != true) return
         try {
-            val c = URL("$base/stop").openConnection() as HttpURLConnection
-            c.requestMethod = "POST"; c.readTimeout = 10_000
+            val c = URL("$base/stop?id=$id").openConnection() as HttpURLConnection
+            c.requestMethod = "POST"; c.connectTimeout = 3000; c.readTimeout = 10_000
             c.responseCode; c.disconnect()
         } catch (_: IOException) { }
     }

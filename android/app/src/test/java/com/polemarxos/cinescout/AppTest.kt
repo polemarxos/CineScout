@@ -116,6 +116,16 @@ class AppTest {
         assertEquals("A1", Catalog.nextEpisode(l, now) { it.season == 1 }!!.title)
     }
 
+    @Test fun downloadsAreRemembered() {
+        assertEquals("Face Off (1997)", Downloads.clean("Face/Off (1997)"))
+        assertEquals("Video", Downloads.clean("../.."))
+        assertEquals("Στέλλα (1955)", Downloads.clean("Στέλλα (1955)"))
+        val d = Download("abc123", MediaItem("Metropolis", year = 1927, imdb = "tt0017136"), "Metropolis.1080p", "", "/a", "Metropolis (1927)", Load.LOADING, size = 1000, have = 995)
+        val back = Downloads.parse(Downloads.text(listOf(d, d.copy(id = "abc124", state = Load.DONE, file = "/a/b.mkv", subs = listOf("/a/b.el.srt"), tries = 6))))
+        assertEquals(d, back[0]); assertEquals(99, back[0].percent); assertEquals(d.item.key, back[1].item.key)
+        assertEquals(listOf("/a/b.el.srt"), back[1].subs); assertEquals(100, back[1].percent); assertFalse(back[1].active)
+    }
+
     @Test fun updates() {
         fun j(v: String, host: String = "https://github.com/polemarxos/CineScout/releases/download/v$v") = """{"tag_name":"v$v","body":"x","assets":[{"name":"CineScout.apk","browser_download_url":"$host/CineScout.apk"},{"name":"SHA256SUMS.txt","browser_download_url":"$host/SHA256SUMS.txt"}]}"""
         assertEquals("1.10.0", Updater.parse(j("1.10.0"), "1.9.2")!!.version)
@@ -181,5 +191,13 @@ class AppTest {
         rule.activity.runOnUiThread { rule.activity.setContentView(androidx.compose.ui.platform.ComposeView(rule.activity).apply { setContent { App(m) } }) }
         rule.onNodeWithText("Η λίστα μου").performClick()
         rule.onNodeWithText("Η λίστα σου είναι άδεια").assertExists(); shot("empty")
+        rule.onNodeWithText("Λήψεις").performClick()
+        rule.onNodeWithText("Τίποτα ακόμα", substring = true).assertExists()
+        fun d(id: String, t: String, y: Int, st: Load, z: Double, p: Double, sp: Double = 0.0, subs: List<String> = emptyList()) = Download(id, MediaItem(t, year = y), t, "", "", t, st, size = (z * 1073741824).toLong(), have = (z * p * 1073741824).toLong(), speed = (sp * 1048576).toLong(), subs = subs, tries = 6)
+        rule.activity.runOnUiThread {
+            Downloads.items += listOf(d("a", "Nosferatu", 1922, Load.WAITING, 0.0, 0.0), d("b", "Metropolis", 1927, Load.LOADING, 9.8, 0.62, 6.4), d("c", "The General", 1926, Load.PAUSED, 4.1, 0.27), d("e", "The Kid", 1921, Load.FAILED, 1.0, 0.0).copy(code = "space"), d("f", "Night of the Living Dead", 1968, Load.DONE, 5.5, 1.0, subs = listOf("x.el.srt", "x.en.srt")))
+        }
+        rule.waitForIdle(); shot("downloads")
+        rule.activity.runOnUiThread { Downloads.items.clear() }
     }
 }

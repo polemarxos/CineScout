@@ -10,7 +10,7 @@ Partial Public Class MainForm
     Private ReadOnly _about As New Dictionary(Of String, CatalogEntry)
     Private _picked As MediaItem
     Private _catalogRun, _skip As Integer
-    Private _catalogBusy, _catalogEnd, _discover, _demo As Boolean
+    Private _catalogBusy, _catalogEnd, _catalogFailed, _discover, _demo As Boolean
 
     Private Shared ReadOnly GreekGenres As String() = {"Δράση", "Περιπέτεια", "Κινούμενα σχέδια", "Βιογραφία", "Κωμωδία", "Αστυνομικό", "Ντοκιμαντέρ", "Δράμα", "Οικογενειακό", "Φαντασίας", "Ιστορικό", "Τρόμου", "Μυστηρίου", "Ρομαντικό", "Επιστ. φαντασία", "Αθλητικό", "Θρίλερ", "Πολεμικό", "Γουέστερν"}
 
@@ -59,7 +59,7 @@ Partial Public Class MainForm
         list.Padding = New Padding(0) : list.Margin = New Padding(0) : pList = list
         Dim s As New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 1, .RowCount = 2, .Padding = New Padding(14, 4, 6, 4)}
         s.RowStyles.Add(New RowStyle(SizeType.AutoSize)) : s.RowStyles.Add(New RowStyle(SizeType.Percent, 100))
-        s.Controls.Add(Ui.Flow(bTabFind, bTabList), 0, 0)
+        s.Controls.Add(Ui.Flow(bTabFind, bTabList, bDowns), 0, 0)
         Dim pages As New Panel With {.Dock = DockStyle.Fill, .Margin = New Padding(0)}
         pages.Controls.Add(pFind) : pages.Controls.Add(pList)
         s.Controls.Add(pages, 0, 1)
@@ -90,13 +90,14 @@ Partial Public Class MainForm
                 If(cGenre.SelectedIndex > 0, Catalog.Genres(cGenre.SelectedIndex - 1), ""), find, _skip, CancellationToken.None)
             If run <> _catalogRun OrElse _closing Then Return
             _skip += r.Raw : _catalogEnd = r.Raw = 0 OrElse find <> ""
+            _catalogFailed = False
             grid.Add(r.Items)
             lGrid.Visible = grid.Items.Count = 0
             lGrid.Text = L("No titles found.", "Δεν βρέθηκαν τίτλοι.")
         Catch ex As Exception When TypeOf ex Is Net.Http.HttpRequestException OrElse TypeOf ex Is OperationCanceledException OrElse TypeOf ex Is Text.Json.JsonException
             If run <> _catalogRun OrElse _closing Then Return
-            _catalogEnd = True
-            lGrid.Text = L("The catalogue did not load. Check the internet connection and pick a list again.", "Ο κατάλογος δεν φορτώθηκε. Έλεγξε τη σύνδεση internet και διάλεξε ξανά λίστα.")
+            _catalogEnd = True : _catalogFailed = grid.Items.Count = 0
+            lGrid.Text = L("The catalogue did not load. It is tried again by itself every half minute.", "Ο κατάλογος δεν φορτώθηκε. Δοκιμάζεται ξανά μόνος του κάθε μισό λεπτό.")
         Finally
             If run = _catalogRun Then _catalogBusy = False
         End Try
@@ -144,12 +145,7 @@ Partial Public Class MainForm
         If Not bWatch.Enabled Then Return
         If it.Kind = MediaKind.Series AndAlso (it.Season = 0 OrElse it.Episode = 0) Then Say(L("Choose an episode first.", "Διάλεξε πρώτα επεισόδιο."), True) : Return
         If _set.Net <> NetMode.Direct AndAlso Not (Await NetEngine.StatusAsync()).Up Then Say(L("The chosen network is down, so nothing is sent. See Network.", "Το δίκτυο που διάλεξες είναι εκτός, οπότε δεν στέλνεται τίποτα. Δες το «Δίκτυο»."), True) : Return
-        If _set.Net = NetMode.Direct AndAlso Not _set.StreamNoticeSeen Then
-            Dim t = L("Watching a torrent connects this computer straight to other people. They can see your IP address, and parts of the video are sent to them. To hide it, choose your VPN or a WireGuard configuration in Network. Watch only what you have the right to.",
-                      "Στην προβολή torrent ο υπολογιστής συνδέεται απευθείας με άλλους. Βλέπουν τη διεύθυνση IP σου και τους στέλνονται κομμάτια του βίντεο. Για να κρύβεται, διάλεξε το VPN σου ή ρύθμιση WireGuard στο «Δίκτυο». Βλέπε μόνο ό,τι έχεις δικαίωμα.")
-            If MessageBox.Show(Me, t & vbCrLf & vbCrLf & L("Continue?", "Συνέχεια;"), "CineScout", MessageBoxButtons.YesNo, MessageBoxIcon.Information) <> DialogResult.Yes Then Return
-            _set.StreamNoticeSeen = True
-        End If
+        If Not Agreed() Then Return
         Dim target As DownloadTarget = Nothing
         Await WithRelease(Async Function(r)
                               target = Await _client.ResolveAsync(r, _cts.Token)

@@ -27,6 +27,33 @@ Public Module Ui
     Private Function SetWindowTheme(h As IntPtr, app As String, ids As String) As Integer
     End Function
 
+    <DllImport("kernel32.dll")>
+    Private Function SetThreadExecutionState(flags As UInteger) As UInteger
+    End Function
+
+    <DllImport("user32.dll")>
+    Private Function ShowWindow(h As IntPtr, cmd As Integer) As Boolean
+    End Function
+
+    <DllImport("user32.dll")>
+    Private Function IsIconic(h As IntPtr) As Boolean
+    End Function
+
+    <DllImport("user32.dll")>
+    Private Function SetForegroundWindow(h As IntPtr) As Boolean
+    End Function
+
+    ''' <summary>Called again and again while something runs, so that the computer (and the screen, for a video) does not go to sleep.</summary>
+    Public Sub StayAwake(screenToo As Boolean)
+        SetThreadExecutionState(If(screenToo, 3UI, 1UI))
+    End Sub
+
+    Public Sub BringUp(h As IntPtr)
+        If h = IntPtr.Zero Then Return
+        If IsIconic(h) Then ShowWindow(h, 9)
+        SetForegroundWindow(h)
+    End Sub
+
     Public Sub DarkBars(c As Control)
         AddHandler c.HandleCreated, Sub() SetWindowTheme(c.Handle, "DarkMode_Explorer", Nothing)
     End Sub
@@ -159,6 +186,8 @@ Public Module Ui
                 Case "wgendpoint" : Return L("The WireGuard server was not found: ", "Δεν βρέθηκε ο διακομιστής WireGuard: ") & x.Message
                 Case "novideo" : Return L("This torrent has no video for this title.", "Αυτό το torrent δεν έχει βίντεο για αυτόν τον τίτλο.")
                 Case "space" : Return L("Not enough free space on this disk.", "Δεν υπάρχει αρκετός ελεύθερος χώρος στον δίσκο.")
+                Case "disk" : Return L("The folder can't be written to, or the disk is full. ", "Δεν γράφει στον φάκελο ή γέμισε ο δίσκος. ") & x.Message
+                Case "folder" : Return L("The download folder can't be used. Choose another one. ", "Ο φάκελος λήψεων δεν χρησιμοποιείται. Διάλεξε άλλον. ") & x.Message
                 Case "torrent" : Return L("This torrent can't be read.", "Αυτό το torrent δεν διαβάζεται.")
                 Case Else : Return L("The network engine did not start. ", "Η μηχανή δικτύου δεν ξεκίνησε. ") & If(x.Message = x.Code, "", x.Message)
             End Select

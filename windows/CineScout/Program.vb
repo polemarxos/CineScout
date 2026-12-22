@@ -28,7 +28,19 @@ Public Module Program
         If args.Length >= 3 AndAlso args(0) = "--finish-update" Then FinishUpdate(args(1), args(2), args.Length < 4) : Return
         Dim mine As Boolean
         Using m As New Mutex(True, "CineScout-" & Convert.ToHexString(Security.Cryptography.SHA256.HashData(Text.Encoding.UTF8.GetBytes(AppContext.BaseDirectory.ToLowerInvariant()))).Substring(0, 16), mine)
-            If Not mine Then Return
+            If Not mine Then
+                ' Already open: show that window instead of doing nothing.
+                Using me2 = Process.GetCurrentProcess()
+                    For Each p In Process.GetProcessesByName(me2.ProcessName)
+                        If p.Id <> me2.Id Then Ui.BringUp(p.MainWindowHandle)
+                        p.Dispose()
+                    Next
+                End Using
+                Return
+            End If
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException)
+            AddHandler Application.ThreadException, Sub(o, e) Unexpected(e.Exception, True)
+            AddHandler AppDomain.CurrentDomain.UnhandledException, Sub(o, e) Unexpected(TryCast(e.ExceptionObject, Exception), False)
             Do
                 Restart = False
                 RemoveUpdate()
@@ -42,6 +54,22 @@ Public Module Program
             If Not NetEngine.Detached OrElse NextExe <> "" Then NetEngine.StopAsync().Wait(8000)
         End Using
         If NextExe <> "" Then Process.Start(New ProcessStartInfo(NextExe) With {.UseShellExecute = False, .Arguments = $"--finish-update ""{AppContext.BaseDirectory.TrimEnd("\"c)}"" {Environment.ProcessId}"})?.Dispose()
+    End Sub
+
+    Private _told As Boolean
+
+    ''' <summary>An error nobody expected is written down, and the app goes on.</summary>
+    Private Sub Unexpected(ex As Exception, tell As Boolean)
+        Dim f = Path.Combine(Settings.DataDir, "error.log")
+        Try
+            Directory.CreateDirectory(Settings.DataDir)
+            If File.Exists(f) AndAlso New FileInfo(f).Length > 500_000 Then File.Delete(f)
+            File.AppendAllText(f, $"{Date.Now:yyyy-MM-dd HH:mm:ss} {Current}{vbCrLf}{ex}{vbCrLf}{vbCrLf}")
+        Catch e2 As Exception When TypeOf e2 Is IOException OrElse TypeOf e2 Is UnauthorizedAccessException
+        End Try
+        If Not tell OrElse _told Then Return
+        _told = True
+        MessageBox.Show(L("Something went wrong, but CineScout goes on. The details are in ", "Κάτι δεν πήγε καλά, αλλά το CineScout συνεχίζει. Οι λεπτομέρειες είναι στο ") & f & vbCrLf & vbCrLf & ex.Message, "CineScout", MessageBoxButtons.OK, MessageBoxIcon.Warning)
     End Sub
 
     ''' <summary>Runs in the new version, from the update folder.</summary>
@@ -151,6 +179,7 @@ Public Module Program
                     hit.Add(New Release With {.Title = x.Item1, .Size = CLng(x.Item2 * 1073741824), .Seeders = x.Item3, .Indexer = "Indexer A", .AgeDays = 90, .Match = Matcher.Score(show, x.Item1)})
                 Next
                 f.DemoMode() : f.Show() : Pump(500) : f.Demo(New Dictionary(Of MediaItem, List(Of Release)) From {{show, hit}}, Conn, Nothing) : f.DemoSeries(show, eps, 2) : Pump(300) : Snap(f, Path.Combine(dir, "series-" & tag & ".png"))
+                f.Size = f.MinimumSize : Pump(300) : Snap(f, Path.Combine(dir, "small-" & tag & ".png"))
             End Using
             Using b As New Bitmap(1280, 720), g = Graphics.FromImage(b), f As New PlayerForm(it, best(0), Nothing, New Settings())
                 g.Clear(Color.FromArgb(24, 34, 46)) : g.DrawImage(Ui.Picture(), 440, 130, 400, 400)
@@ -158,6 +187,9 @@ Public Module Program
             End Using
             Using f As New ServerForm(New Settings(), New PortableServer(Path.Combine(dir, "none")))
                 f.Show() : Pump(300) : f.Demo() : Pump(200) : Snap(f, Path.Combine(dir, "server-" & tag & ".png"))
+            End Using
+            Using f As New DownloadsForm(New Settings(), DemoDownloads(el), Sub(d) Return)
+                f.Show() : Pump(300) : f.Demo() : Pump(200) : Snap(f, Path.Combine(dir, "downloads-" & tag & ".png"))
             End Using
             Using f As New NetworkForm(New Settings(), Function() Task.CompletedTask)
                 f.Show() : Pump(300) : f.Demo() : Pump(200) : Snap(f, Path.Combine(dir, "network-" & tag & ".png"))
@@ -167,6 +199,15 @@ Public Module Program
             End Using
         Next
     End Sub
+
+    Private Function DemoDownloads(el As Boolean) As DownloadManager
+        Dim show = Function(t As String, s As DownloadState, size As Double, part As Double, speed As Double) New DownloadItem With {
+            .Id = "demo" & t.Length, .Item = ListParser.Parse(t)(0), .State = s, .Size = CLng(size * 1073741824), .Have = CLng(size * part * 1073741824), .Speed = CLng(speed * 1048576), .SubtitleTries = 6}
+        Dim l As New List(Of DownloadItem) From {show("Nosferatu (1922)", DownloadState.Waiting, 0, 0, 0), show("The Lone Ranger S01E03", DownloadState.Finding, 0, 0, 0), show("Metropolis (1927)", DownloadState.Loading, 9.8, 0.62, 6.4),
+            show("The General (1926)", DownloadState.Paused, 4.1, 0.27, 0), show("Night of the Living Dead (1968)", DownloadState.Done, 5.5, 1, 0)}
+        l(4).Subtitles.AddRange({"a.el.srt", "a.en.srt"})
+        Return New DownloadManager(l, "")
+    End Function
 
     Private Sub Pump(ms As Integer)
         Dim w = Stopwatch.StartNew()

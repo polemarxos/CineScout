@@ -27,6 +27,7 @@ import (
 	"github.com/anacrolix/torrent/metainfo"
 	"golang.org/x/crypto/curve25519"
 	"golang.org/x/net/dns/dnsmessage"
+	"golang.org/x/time/rate"
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
 	"golang.zx2c4.com/wireguard/tun/netstack"
@@ -78,7 +79,11 @@ type helper struct {
 func start(t *testing.T, cfg Config) (*helper, string) {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "cinescout-net.exe")
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+	build := []string{"build", "-o", bin, "."}
+	if os.Getenv("CINESCOUT_RACE") == "1" {
+		build = []string{"build", "-race", "-o", bin, "."}
+	}
+	if out, err := exec.Command("go", build...).CombinedOutput(); err != nil {
 		t.Fatal(string(out))
 	}
 	cfg.Token = "0123456789abcdef0123"
@@ -88,6 +93,7 @@ func start(t *testing.T, cfg Config) (*helper, string) {
 		args = []string{"strace", "-f", "-o", log, "-e", "trace=connect,sendto,sendmsg,sendmmsg,bind", bin}
 	}
 	h := &helper{cmd: exec.Command(args[0], args[1:]...), token: cfg.Token}
+	h.cmd.Stderr = os.Stderr
 	h.in, _ = h.cmd.StdinPipe()
 	out, _ := h.cmd.StdoutPipe()
 	if err := h.cmd.Start(); err != nil {
@@ -116,6 +122,155 @@ func get(t *testing.T, u string) (int, string) {
 	defer r.Body.Close()
 	b, _ := io.ReadAll(r.Body)
 	return r.StatusCode, string(b)
+}
+
+// TestDownload keeps a video: it is stopped in the middle, goes on after the engine was killed, and gets its name.
+func TestDownload(t *testing.T) {
+	src := t.TempDir()
+	video := make([]byte, 24<<20)
+	rand.Read(video)
+	os.MkdirAll(filepath.Join(src, "pack"), 0o755)
+	os.WriteFile(filepath.Join(src, "pack", "Show.S01E02.mkv"), video, 0o644)
+	os.WriteFile(filepath.Join(src, "pack", "Show.S01E01.mkv"), video[:9<<20], 0o644)
+	info := metainfo.Info{PieceLength: 256 << 10}
+	if err := info.BuildFromFilePath(filepath.Join(src, "pack")); err != nil {
+		t.Fatal(err)
+	}
+	mi := metainfo.MetaInfo{InfoBytes: bencode.MustMarshal(info)}
+	var tor bytes.Buffer
+	mi.Write(&tor)
+	sc := torrent.TestingConfig(t)
+	sc.DataDir, sc.Seed, sc.NoUpload = src, true, false
+	sc.MaxAllocPeerRequestDataPerConn = 1 << 20
+	sc.UploadRateLimiter = rate.NewLimiter(6<<20, 1<<20)
+	seeder, err := torrent.NewClient(sc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer seeder.Close()
+	st, _ := seeder.AddTorrent(&mi)
+	st.VerifyData()
+	folder := t.TempDir()
+	os.WriteFile(filepath.Join(folder, "Show S01E02.mkv"), []byte("mine"), 0o644)
+	type job struct {
+		State, Error, File string
+		Have, Size         int64
+	}
+	post := func(h *helper, path string, v any) int {
+		b, _ := json.Marshal(v)
+		r, err := http.Post(h.base+path, "application/json", bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Body.Close()
+		return r.StatusCode
+	}
+	req := map[string]any{"id": "abc123", "torrent": tor.Bytes(), "season": 1, "episode": 2, "folder": folder, "name": "Show S01E02", "free": int64(1) << 40, "peers": []string{fmt.Sprintf("127.0.0.1:%d", seeder.LocalPort())}}
+	wait := func(h *helper, what string, ok func(job) bool) job {
+		for i := 0; i < 600; i++ {
+			_, b := get(t, h.base+"/jobs")
+			var r struct{ Jobs []job }
+			json.Unmarshal([]byte(b), &r)
+			if len(r.Jobs) == 1 && (ok(r.Jobs[0]) || r.Jobs[0].State == "error") {
+				if r.Jobs[0].State == "error" && what != "error" {
+					t.Fatal(what, b)
+				}
+				return r.Jobs[0]
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Fatal("no ", what)
+		return job{}
+	}
+	h, e := start(t, Config{Mode: "direct"})
+	if e != "" {
+		t.Fatal(e)
+	}
+	for _, bad := range []map[string]any{{"id": "../x", "folder": folder, "name": "a"}, {"id": "abc123", "folder": "rel", "name": "a"}, {"id": "abc123", "folder": folder, "name": "../a"}} {
+		if c := post(h, "/add", bad); c != 400 {
+			t.Fatal("accepted", bad)
+		}
+	}
+	post(h, "/add", req)
+	half := wait(h, "half", func(j job) bool { return j.Have > 15<<20 })
+	if half.State == "done" {
+		t.Fatal("too fast for this test")
+	}
+	h.cmd.Process.Kill() // like a crash
+	h.cmd.Wait()
+
+	ss := st.Stats()
+	before := ss.BytesWrittenData.Int64()
+	h, _ = start(t, Config{Mode: "direct"})
+	req["free"] = 1 // parts are there, so the space was already counted
+	post(h, "/add", req)
+	d := wait(h, "done", func(j job) bool { return j.State == "done" })
+	if d.File != filepath.Join(folder, "Show S01E02 (2).mkv") {
+		t.Fatal(d.File)
+	}
+	if b, _ := os.ReadFile(d.File); !bytes.Equal(b, video) {
+		t.Fatal("video differs")
+	}
+	if b, _ := os.ReadFile(filepath.Join(folder, "Show S01E02.mkv")); string(b) != "mine" {
+		t.Fatal("an older file was replaced")
+	}
+	ss = st.Stats()
+	if sent := ss.BytesWrittenData.Int64() - before; sent > int64(len(video))-8<<20 {
+		t.Fatalf("started again from zero: %d, had %d", sent, half.Have)
+	} else {
+		t.Logf("%d of %d sent after the restart, had %d", sent, len(video), half.Have)
+	}
+	if _, err := os.Stat(filepath.Join(folder, ".cinescout-abc123")); err == nil {
+		t.Fatal("parts were left")
+	}
+	post(h, "/drop?id=abc123", nil)
+	req["id"], req["free"] = "small1", 1000
+	post(h, "/add", req)
+	if j := wait(h, "error", func(j job) bool { return false }); j.Error != "space" {
+		t.Fatal(j)
+	}
+	if small := os.Getenv("CINESCOUT_SMALL_DISK"); small != "" { // a disk with less room than the video
+		full := map[string]any{"id": "full01", "torrent": tor.Bytes(), "season": 1, "episode": 2, "folder": small, "name": "x", "peers": req["peers"]}
+		post(h, "/drop?id=small1", nil)
+		post(h, "/add", full)
+		if j := wait(h, "error", func(j job) bool { return false }); j.Error != "disk" {
+			t.Fatal(j)
+		}
+		post(h, "/drop?delete=1&id=full01&folder="+url.QueryEscape(small), nil)
+	}
+	post(h, "/drop?delete=1&id=small1&folder="+url.QueryEscape(folder), nil)
+	if _, err := os.Stat(filepath.Join(folder, ".cinescout-small1")); err == nil {
+		t.Fatal("parts were left after removing")
+	}
+}
+
+// TestSecondVideoSurvives: giving up on one video must not end the one opened after it.
+func TestSecondVideoSurvives(t *testing.T) {
+	h, _ := start(t, Config{Mode: "direct"})
+	open := func(ctx context.Context, hash string) error {
+		q, _ := http.NewRequestWithContext(ctx, "POST", h.base+"/open", strings.NewReader(`{"magnet":"magnet:?xt=urn:btih:`+strings.Repeat(hash, 40)+`"}`))
+		r, err := http.DefaultClient.Do(q)
+		if err == nil {
+			r.Body.Close()
+			err = fmt.Errorf("answered %d", r.StatusCode)
+		}
+		return err
+	}
+	c1, stop1 := context.WithCancel(context.Background())
+	c2, stop2 := context.WithTimeout(context.Background(), 4*time.Second)
+	defer stop2()
+	go open(c1, "a")
+	time.Sleep(time.Second)
+	res := make(chan error, 1)
+	go func() { res <- open(c2, "b") }()
+	time.Sleep(1500 * time.Millisecond)
+	stop1()
+	if r, err := http.Post(h.base+"/stop?id=w1", "", nil); err != nil || r.StatusCode != 200 {
+		t.Fatal(err)
+	}
+	if err := <-res; !strings.Contains(err.Error(), "deadline") {
+		t.Fatal("the second one was ended: ", err)
+	}
 }
 
 // TestEverythingGoesThroughWireGuard builds a VPN server whose world exists only inside the tunnel:

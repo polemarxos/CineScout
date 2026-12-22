@@ -46,7 +46,7 @@ import java.io.IOException
 import java.util.Locale
 import kotlin.concurrent.thread
 
-class PlayRequest(val item: MediaItem, val release: Release, val target: Target) {
+class PlayRequest(val item: MediaItem, val release: Release, val target: Target?, val file: String = "", val subs: List<String> = emptyList()) {
     companion object { var next: PlayRequest? = null }
 }
 
@@ -62,6 +62,7 @@ class PlayerActivity : ComponentActivity() {
     private var name by mutableStateOf("")
     private var error by mutableStateOf<String?>(null)
     private var subs by mutableStateOf<List<Subtitle>>(emptyList())
+    private var engineId = ""
     private val prefs by lazy { getSharedPreferences("positions", 0) }
     private val folder by lazy { File(cacheDir, "stream") }
 
@@ -83,7 +84,7 @@ class PlayerActivity : ComponentActivity() {
         lifecycleScope.launch {
             while (true) {
                 delay(1000)
-                try { if (name.isNotEmpty() || time <= 0) stats = NetEngine.stats() } catch (_: IOException) { }
+                if (req.target != null) try { if (name.isNotEmpty() || time <= 0) stats = NetEngine.stats() } catch (_: IOException) { }
             }
         }
     }
@@ -91,7 +92,9 @@ class PlayerActivity : ComponentActivity() {
     private suspend fun run() {
         val found = lifecycleScope.async { try { Catalog.subtitles(req.item, req.release.title) } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() } }
         try {
-            val (url, file) = NetEngine.open(req.target, req.item.season, req.item.episode)
+            val t = req.target
+            val (url, file) = if (t == null) Uri.fromFile(File(req.file)).toString() to File(req.file).name else NetEngine.open(t, req.item.season, req.item.episode)
+            engineId = if (t == null) "" else NetEngine.watching
             name = file
             val v = LibVLC(this, arrayListOf("--network-caching=2500", "--subsdec-encoding=UTF-8"))
             vlc = v
@@ -102,18 +105,26 @@ class PlayerActivity : ComponentActivity() {
                     MediaPlayer.Event.LengthChanged -> length = e.lengthChanged
                     MediaPlayer.Event.Playing -> playing = true
                     MediaPlayer.Event.Paused, MediaPlayer.Event.Stopped -> playing = false
-                    MediaPlayer.Event.EndReached -> { time = length; finish() }
+                    MediaPlayer.Event.EndReached -> {
+                        // A broken connection also looks like the end, so the position tells which one it is.
+                        if (req.target != null && length > 0 && time < length * 0.9) error = getString(R.string.play_cut) else { time = length; finish() }
+                    }
                     MediaPlayer.Event.EncounteredError -> error = getString(R.string.play_bad)
                 }
             }
             val m = Media(v, Uri.parse(url))
             m.setHWDecoderEnabled(true, false)
+            if (t == null) m.addOption(":no-sub-autodetect-file")
             val start = prefs.getInt(req.item.key, 0)
             if (start > 60) m.addOption(":start-time=${start - 5}")
             p.media = m; m.release()
             player = p // the video view attaches itself and starts it
+            val auto = prefs.getBoolean("auto", true)
+            // The last one is the one that shows: Greek when there is one.
+            val own = req.subs.map(::File).filter { it.exists() }.sortedBy { it.name.endsWith(".el.srt") }
+            own.forEach { p.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(it), auto) }
             subs = found.await()
-            if (subs.isNotEmpty() && prefs.getBoolean("auto", true)) use(subs[0])
+            if (own.isEmpty() && subs.isNotEmpty() && prefs.getBoolean("auto", true)) use(subs[0])
         } catch (e: CancellationException) { throw e } catch (e: NetException) {
             error = netText(this, e)
         } catch (e: Exception) { error = e.message ?: e.javaClass.simpleName }
@@ -147,9 +158,9 @@ class PlayerActivity : ComponentActivity() {
         super.onDestroy()
         if (!::req.isInitialized) return
         if (length > 0 && time > 0) prefs.edit().apply { if (time > length * 0.94) putBoolean("w:" + req.item.key, true); if (time > length * 0.94 || time < 60_000) remove(req.item.key) else putInt(req.item.key, (time / 1000).toInt()) }.apply()
-        val p = player; val v = vlc
+        val p = player; val v = vlc; val id = engineId
         p?.setEventListener(null); p?.detachViews()
-        thread { p?.stop(); p?.release(); v?.release(); NetEngine.stopWatching() }
+        thread { p?.stop(); p?.release(); v?.release(); if (id.isNotEmpty()) NetEngine.stopWatching(id) }
     }
 
     @Composable
@@ -169,13 +180,13 @@ class PlayerActivity : ComponentActivity() {
             if (error != null || time <= 0) Column(Modifier.align(Alignment.Center).padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (error == null) CircularProgressIndicator()
                 Text(error ?: stringResource(if (name.isEmpty()) R.string.play_looking else R.string.play_filling), Modifier.padding(top = 18.dp), color = Color.White, textAlign = TextAlign.Center)
-                if (error == null) Text(speed(), color = Color.LightGray)
+                if (error == null && req.target != null) Text(speed(), color = Color.LightGray)
             }
             if (shown || time <= 0) {
                 Row(Modifier.align(Alignment.TopStart).fillMaxWidth().background(Color(0x99000000)).displayCutoutPadding().padding(8.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton({ finish() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = Color.White) }
                     Text(req.item.display, Modifier.weight(1f), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(speed() + if (stats.third > 0) " · ${stats.third}%" else "", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                    if (req.target != null) Text(speed() + if (stats.third > 0) " · ${stats.third}%" else "", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                 }
                 if (p != null) Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0x99000000)).displayCutoutPadding().padding(16.dp, 0.dp, 16.dp, 6.dp)) {
                     Slider(drag ?: if (length > 0) (time.toFloat() / length).coerceIn(0f, 1f) else 0f, { drag = it; touched++ }, enabled = length > 0,

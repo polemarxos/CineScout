@@ -19,7 +19,7 @@ Partial Public Class MainForm
     Private ReadOnly nEpisode As New NumericUpDown With {.Maximum = 999, .Width = 66, .BackColor = Ui.Field, .ForeColor = Ui.Fore, .Margin = New Padding(0, 4, 12, 8)}
     Private ReadOnly cQuality As ComboBox
     Private ReadOnly cMatch As CheckBox
-    Private ReadOnly bLoad, bAdd, bRemove, bAll, bServer, bNet, bLang, bSearch, bGrab, bOpen, bCopy, bPage As Button
+    Private ReadOnly bLoad, bAdd, bRemove, bAll, bServer, bNet, bLang, bSearch, bGrab As Button
     Private ReadOnly bar As New ProgressBar With {.Width = 180, .Height = 8, .Visible = False, .Margin = New Padding(8, 12, 0, 0)}
 
     Public Sub New(s As Settings)
@@ -42,10 +42,8 @@ Partial Public Class MainForm
         bNet = Ui.Btn(L("Network…", "Δίκτυο…"), AddressOf NetClick)
         bLang = Ui.Btn(If(Ui.Greek, "English", "Ελληνικά"), AddressOf LangClick)
         bSearch = Ui.Btn(L("Search", "Αναζήτηση"), AddressOf SearchClick, True)
-        bGrab = Ui.Btn(L("Download", "Λήψη"), AddressOf GrabClick)
-        bOpen = Ui.Btn(L("Open here", "Άνοιγμα εδώ"), AddressOf OpenClick)
-        bCopy = Ui.Btn(L("Copy link", "Αντιγραφή συνδέσμου"), AddressOf CopyClick)
-        bPage = Ui.Btn(L("Web page", "Ιστοσελίδα"), AddressOf PageClick)
+        bGrab = Ui.Btn(L("Download", "Λήψη"), AddressOf DownloadClick)
+        MakeDownloads()
         MakeDiscover()
         MakeEpisodes()
         lSeason.Text = L("Season", "Σεζόν") : lEpisode.Text = L("Episode", "Επεισόδιο")
@@ -84,7 +82,7 @@ Partial Public Class MainForm
         host.Controls.Add(lEmpty) : host.Controls.Add(gRes)
         right.Controls.Add(gEp, 0, 3) : pRight = right
         right.Controls.Add(host, 0, 4)
-        right.Controls.Add(Ui.Flow(bWatch, bGrab, bOpen, bCopy, bPage), 0, 5)
+        right.Controls.Add(Ui.Flow(bWatch, bGrab, bMore), 0, 5)
 
         body = New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 2, .RowCount = 1}
         body.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 38)) : body.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 62))
@@ -138,6 +136,7 @@ Partial Public Class MainForm
     Protected Overrides Async Sub OnShown(e As EventArgs)
         MyBase.OnShown(e)
         If _demo Then Return
+        DownTimer.Start()
         Await StartNetAsync(True)
         If _closing Then Return
         Dim shop = LoadCatalog(True)
@@ -146,9 +145,16 @@ Partial Public Class MainForm
         If Not _closing Then Await LookForUpdate(False)
     End Sub
 
-    Private Async Function ConnectAsync() As Task
+    Private _connecting As Boolean
+
+    Private Async Function ConnectAsync(Optional quiet As Boolean = False) As Task
+        If quiet AndAlso _connecting Then Return
+        While _connecting
+            Await Task.Delay(100)
+        End While
+        _connecting = True
         _client?.Dispose() : _client = Nothing
-        lConn.ForeColor = Ui.Dim2
+        If quiet Then Buttons() Else lConn.ForeColor = Ui.Dim2
         Try
             If _set.UsePortable AndAlso _server.IsInstalled Then
                 If _set.StartServer AndAlso Not Await _server.IsRunningAsync() Then
@@ -175,8 +181,10 @@ Partial Public Class MainForm
         Catch ex As Exception
             If _closing Then Return
             lConn.ForeColor = Ui.Bad : lConn.Text = Ui.Explain(ex)
+        Finally
+            _connecting = False
         End Try
-        ShowItem()
+        If Not quiet OrElse _client IsNot Nothing Then ShowItem()
     End Function
 
     Private ReadOnly Property Current As MediaItem
@@ -200,6 +208,7 @@ Partial Public Class MainForm
             Case ItemStatus.Found : Return L("Found", "Βρέθηκε")
             Case ItemStatus.NotFound : Return L("Not found", "Δεν βρέθηκε")
             Case ItemStatus.Sent : Return L("Sent", "Στάλθηκε")
+            Case ItemStatus.Ready : Return L("Downloaded", "Κατέβηκε")
             Case ItemStatus.Failed : Return L("Error", "Σφάλμα")
             Case Else : Return "–"
         End Select
@@ -210,7 +219,7 @@ Partial Public Class MainForm
         r.Cells(0).Value = it.Title & If(it.Kind = MediaKind.Series, "  · " & If(it.Season > 0, it.EpisodeCode(), L("series", "σειρά")), "")
         r.Cells(1).Value = If(it.Year > 0, it.Year.ToString(), "")
         r.Cells(2).Value = StatusText(it.Status)
-        r.Cells(2).Style.ForeColor = If(it.Status = ItemStatus.Found OrElse it.Status = ItemStatus.Sent, Ui.Good, If(it.Status = ItemStatus.Failed, Ui.Bad, Ui.Dim2))
+        r.Cells(2).Style.ForeColor = If(it.Status = ItemStatus.Found OrElse it.Status = ItemStatus.Sent OrElse it.Status = ItemStatus.Ready, Ui.Good, If(it.Status = ItemStatus.Failed, Ui.Bad, Ui.Dim2))
     End Sub
 
     Private Sub FillList(keep As MediaItem)
@@ -288,8 +297,7 @@ Partial Public Class MainForm
         bWatch.Enabled = bGrab.Enabled AndAlso r.Protocol = "torrent"
         bKeep.Visible = _discover AndAlso Current IsNot Nothing
         bKeep.Enabled = bKeep.Visible AndAlso Not _set.Items.Contains(Current)
-        bOpen.Enabled = bGrab.Enabled : bCopy.Enabled = bGrab.Enabled
-        bPage.Enabled = r IsNot Nothing AndAlso r.InfoUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+        bMore.Enabled = bGrab.Enabled
         bSearch.Enabled = Current IsNot Nothing AndAlso _client IsNot Nothing AndAlso Not busy
         bAll.Enabled = busy OrElse (_set.Items.Count > 0 AndAlso _client IsNot Nothing)
         bAll.Text = If(busy, L("Stop", "Διακοπή"), L("Search all", "Αναζήτηση όλων"))
@@ -351,7 +359,7 @@ Partial Public Class MainForm
         Dim key = it.Key()
         Dim list = Await _client.SearchAsync(it, _set.Quality, ct)
         _cache(key) = list
-        If it.Status <> ItemStatus.Sent Then it.Status = If(list.Any(Function(r) r.Match > 0), ItemStatus.Found, ItemStatus.NotFound)
+        If it.Status <> ItemStatus.Sent AndAlso it.Status <> ItemStatus.Ready Then it.Status = If(list.Any(Function(r) r.Match > 0), ItemStatus.Found, ItemStatus.NotFound)
     End Function
 
     Private Async Sub SearchClick(o As Object, e As EventArgs)
@@ -360,7 +368,7 @@ Partial Public Class MainForm
 
     Private Async Sub AllClick(o As Object, e As EventArgs)
         If _cts IsNot Nothing Then _cts.Cancel() : Return
-        Dim todo = _set.Items.Where(Function(i) i.Status <> ItemStatus.Sent AndAlso Not _cache.ContainsKey(i.Key())).ToArray()
+        Dim todo = _set.Items.Where(Function(i) i.Status <> ItemStatus.Sent AndAlso i.Status <> ItemStatus.Ready AndAlso Not _cache.ContainsKey(i.Key())).ToArray()
         If todo.Length = 0 Then Say(L("Everything has been searched. Use Search to repeat one title.", "Όλα έχουν αναζητηθεί. Με το «Αναζήτηση» ψάχνεις ξανά έναν τίτλο.")) : Return
         Await SearchMany(todo)
     End Sub
@@ -378,7 +386,7 @@ Partial Public Class MainForm
                 Try
                     Await SearchOne(it, _cts.Token)
                     errorsInRow = 0
-                    If it.Status = ItemStatus.Found OrElse it.Status = ItemStatus.Sent Then found += 1
+                    If it.Status <> ItemStatus.NotFound Then found += 1
                 Catch ex As Exception When Not _cts.IsCancellationRequested
                     it.Status = ItemStatus.Failed : last = Ui.Explain(ex) : errorsInRow += 1
                 End Try
@@ -414,11 +422,11 @@ Partial Public Class MainForm
         End Try
     End Function
 
-    Private Async Sub GrabClick(o As Object, e As EventArgs)
+    Private Async Sub SendClick(o As Object, e As EventArgs)
         Dim it = Current
         Await WithRelease(Async Function(r)
                               If Await _client.CountAsync("downloadclient", _cts.Token) = 0 Then
-                                  Throw New InvalidOperationException(L("Prowlarr has no download client. Add one in Prowlarr (Settings, Download Clients) or use ""Open here"".", "Το Prowlarr δεν έχει πρόγραμμα λήψης. Πρόσθεσέ το στο Prowlarr (Settings, Download Clients) ή πάτησε «Άνοιγμα εδώ»."))
+                                  Throw New InvalidOperationException(L("Prowlarr has no download client. Add one in Prowlarr (Settings, Download Clients) or choose ""Open in my torrent app"".", "Το Prowlarr δεν έχει πρόγραμμα λήψης. Πρόσθεσέ το στο Prowlarr (Settings, Download Clients) ή διάλεξε «Άνοιγμα στην εφαρμογή torrent μου»."))
                               End If
                               Await _client.GrabAsync(r, _cts.Token)
                               it.Status = ItemStatus.Sent
@@ -451,14 +459,14 @@ Partial Public Class MainForm
     Private Async Sub CopyClick(o As Object, e As EventArgs)
         Await WithRelease(Async Function(r)
                               Dim t = Await _client.ResolveAsync(r, _cts.Token)
-                              If t.Magnet = "" Then Return L("This one is a file, not a link. Use ""Open here"".", "Αυτό είναι αρχείο, όχι σύνδεσμος. Πάτησε «Άνοιγμα εδώ».")
+                              If t.Magnet = "" Then Return L("This one is a file, not a link. Choose ""Open in my torrent app"".", "Αυτό είναι αρχείο, όχι σύνδεσμος. Διάλεξε «Άνοιγμα στην εφαρμογή torrent μου».")
                               Clipboard.SetText(t.Magnet)
                               Return L("Magnet link copied", "Ο σύνδεσμος magnet αντιγράφηκε")
                           End Function)
     End Sub
 
     Private Sub PageClick(o As Object, e As EventArgs)
-        If bPage.Enabled Then Ui.OpenShell(Chosen.InfoUrl)
+        If Chosen IsNot Nothing Then Ui.OpenShell(Chosen.InfoUrl)
     End Sub
 
     Private Async Sub ServerClick(o As Object, e As EventArgs)
@@ -487,14 +495,25 @@ Partial Public Class MainForm
     Protected Overrides Async Sub OnFormClosing(e As FormClosingEventArgs)
         MyBase.OnFormClosing(e)
         If _closing OrElse e.Cancel Then Return
+        If _down.ActiveCount > 0 AndAlso e.CloseReason = CloseReason.UserClosing AndAlso Not Program.Restart AndAlso Program.NextExe = "" AndAlso
+            MessageBox.Show(Me, L("Downloads are not finished. They will go on from the same point the next time you open CineScout." & vbCrLf & vbCrLf & "Close now?", "Οι λήψεις δεν τελείωσαν. Θα συνεχίσουν από το ίδιο σημείο όταν ξανανοίξεις το CineScout." & vbCrLf & vbCrLf & "Να κλείσει τώρα;"), "CineScout", MessageBoxButtons.YesNo, MessageBoxIcon.Question) <> DialogResult.Yes Then
+            e.Cancel = True
+            Return
+        End If
         _closing = True
+        NetTimer.Stop() : DownTimer.Stop()
         _cts?.Cancel()
         SaveNow()
-        If Program.Restart OrElse Program.NextExe <> "" OrElse _set.KeepServer OrElse Not _set.UsePortable OrElse Not _server.IsInstalled OrElse e.CloseReason = CloseReason.WindowsShutDown Then Return
+        If Program.Restart OrElse e.CloseReason = CloseReason.WindowsShutDown Then Return
+        ' An engine that stays on for Prowlarr must not go on downloading unseen.
+        Dim endDowns = NetEngine.Detached AndAlso Program.NextExe = "" AndAlso _down.ActiveCount > 0
+        Dim endServer = Program.NextExe = "" AndAlso Not _set.KeepServer AndAlso _set.UsePortable AndAlso _server.IsInstalled
+        If Not endDowns AndAlso Not endServer Then Return
         e.Cancel = True
-        Enabled = False : lConn.Text = L("Stopping Prowlarr…", "Σταματά το Prowlarr…")
+        Enabled = False : lConn.Text = L("Closing…", "Κλείνει…")
         Try
-            Await _server.StopAsync()
+            If endDowns Then Await _down.StopAsync()
+            If endServer Then Await _server.StopAsync()
         Catch ex As Exception
         End Try
         Close()

@@ -14,7 +14,7 @@ import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.min
 
-enum class Status { WAITING, FOUND, NOT_FOUND, SENT, FAILED }
+enum class Status { WAITING, FOUND, NOT_FOUND, SENT, FAILED, READY }
 
 /** One line of the user's list. */
 data class MediaItem(

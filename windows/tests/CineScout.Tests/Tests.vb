@@ -213,6 +213,7 @@ Public Class CoreTests
             Assert.True((Await NetEngine.StatusAsync()).Up)
             Dim e = Await Assert.ThrowsAsync(Of NetException)(Function() NetEngine.OpenAsync(New DownloadTarget With {.Data = {1, 2, 3}}, 0, 0, 0, Nothing, CancellationToken.None))
             Assert.Equal("torrent", e.Code)
+            Await DownloadsWork(Directory.CreateTempSubdirectory("cs down ").FullName)
             Await NetEngine.StartAsync(NetMode.NetworkCard, lo, "", data, False)
             Assert.True((Await NetEngine.StatusAsync()).Up)
             Using h As New Net.Http.HttpClient(NetEngine.Handler()) With {.Timeout = TimeSpan.FromSeconds(40)}
@@ -232,6 +233,71 @@ Public Class CoreTests
             NetEngine.Mode = NetMode.Direct
         End Try
         Await NetEngine.StopAsync()
+    End Function
+
+    <Fact> Public Sub FileNamesAreSafe()
+        For Each x In {("Face/Off (1997)", "Face Off (1997)"), ("Mission: Impossible?", "Mission Impossible"), ("CON", "Video CON"), ("..", "Video"), ("Στέλλα (1955)", "Στέλλα (1955)"), ("a. ", "a")}
+            Assert.Equal(x.Item2, DownloadManager.CleanName(x.Item1))
+        Next
+        Assert.Equal(120, DownloadManager.CleanName(New String("x"c, 300)).Length)
+    End Sub
+
+    ''' <summary>A download with the real engine: its parts are on the disk, so it needs no other people to finish.</summary>
+    Private Shared Async Function DownloadsWork(root As String) As Task
+        Dim video(700000) As Byte
+        Random.Shared.NextBytes(video)
+        Dim pieces As New List(Of Byte)
+        For at = 0 To video.Length - 1 Step 262144
+            pieces.AddRange(System.Security.Cryptography.SHA1.HashData(video.AsSpan(at, Math.Min(262144, video.Length - at))))
+        Next
+        Dim tor = Text.Encoding.ASCII.GetBytes($"d4:infod6:lengthi{video.Length}e4:name8:film.mkv12:piece lengthi262144e6:pieces{pieces.Count}:").Concat(pieces).Concat(Text.Encoding.ASCII.GetBytes("ee")).ToArray()
+        Dim list As New List(Of DownloadItem), saved = 0, done As DownloadItem = Nothing
+        Dim man As New DownloadManager(list, Path.Combine(root, "torrents"))
+        AddHandler man.Changed, Sub() saved += 1
+        AddHandler man.Finished, Sub(x) done = x
+        Dim film = New MediaItem With {.Title = "Metropolis", .Year = 1927, .ImdbId = "tt0017136"}
+        Dim d = man.Add(film, "Metropolis.1927.1080p.BluRay", New DownloadTarget With {.Data = tor}, Path.Combine(root, "Οι ταινίες μου"))
+        Dim bad = man.Add(New MediaItem With {.Title = "Bad", .Kind = MediaKind.Series, .Season = 1, .Episode = 2}, "Bad", New DownloadTarget With {.Data = {1, 2, 3}}, root)
+        Dim wait1 = man.Add(New MediaItem With {.Title = "Third"}, "Third", New DownloadTarget With {.Magnet = "magnet:?xt=urn:btih:" & New String("a"c, 40)}, root)
+        Dim wait2 = man.Add(New MediaItem With {.Title = "Fourth"}, "Fourth", New DownloadTarget With {.Magnet = "magnet:?xt=urn:btih:" & New String("b"c, 40)}, root)
+        Assert.Equal(Path.Combine(root, "Bad"), bad.Folder) : Assert.Equal("Bad S01E02", bad.Name) : Assert.Same(d, man.Find(film))
+        Directory.CreateDirectory(DownloadManager.Parts(d))
+        File.WriteAllBytes(Path.Combine(DownloadManager.Parts(d), "film.mkv"), video)
+        For i = 1 To 300
+            Await man.TickAsync()
+            If done IsNot Nothing AndAlso bad.State = DownloadState.Failed AndAlso wait1.State = DownloadState.Finding AndAlso wait2.State = DownloadState.Finding Then Exit For
+            Await Task.Delay(100)
+        Next
+        Assert.Same(d, done) : Assert.Equal("torrent", bad.ErrorCode) : Assert.Equal(DownloadState.Finding, wait2.State)
+        Assert.Equal(Path.Combine(root, "Οι ταινίες μου", "Metropolis (1927).mkv"), d.File)
+        Assert.Equal(video, File.ReadAllBytes(d.File))
+        Assert.False(Directory.Exists(DownloadManager.Parts(d)))
+        ' the engine ends and starts again: what is not finished is given to it once more
+        Await NetEngine.StartAsync(NetMode.Direct, "", "", Path.Combine(root, "stream"), False)
+        For i = 1 To 50
+            Await man.TickAsync()
+            If (Await NetEngine.JobsAsync()).Count = 2 Then Exit For
+            Await Task.Delay(100)
+        Next
+        Assert.Equal(2, (Await NetEngine.JobsAsync()).Count)
+        Await man.PauseAsync(wait1) : Await man.TickAsync()
+        Assert.Single(Await NetEngine.JobsAsync()) : Assert.Equal(DownloadState.Paused, wait1.State)
+        Await man.RemoveAsync(wait2, False)
+        Assert.Empty(Await NetEngine.JobsAsync()) : Assert.False(Directory.Exists(DownloadManager.Parts(wait2)))
+        Dim copy = Text.Json.JsonSerializer.Deserialize(Of List(Of DownloadItem))(Text.Json.JsonSerializer.Serialize(list))
+        Assert.Equal(3, copy.Count) : Assert.Equal(DownloadState.Done, copy(2).State) : Assert.Equal(d.File, copy(2).File)
+        Assert.True(saved > 5)
+        If Environment.GetEnvironmentVariable("PROWLARR_LIVE") = "1" Then
+            For i = 1 To 40
+                Await man.TickAsync()
+                If d.SubtitleTries >= 6 Then Exit For
+                Await Task.Delay(1000)
+            Next
+            Assert.Contains(Path.Combine(root, "Οι ταινίες μου", "Metropolis (1927).en.srt"), d.Subtitles)
+            Assert.All(d.Subtitles, Sub(f) Assert.Contains("-->", File.ReadAllText(f)))
+        End If
+        Await man.RemoveAsync(d, True)
+        Assert.False(File.Exists(d.File))
     End Function
 
     ''' <summary>A name that exists nowhere: only a request that goes to the proxy can carry it.</summary>

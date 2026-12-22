@@ -13,6 +13,7 @@ Public Enum ItemStatus
     NotFound
     Sent
     Failed
+    Ready
 End Enum
 
 ''' <summary>One line of the user's list.</summary>

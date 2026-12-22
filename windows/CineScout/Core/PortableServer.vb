@@ -168,6 +168,9 @@ Partial Public Class PortableServer
         End Using
     End Function
 
+    ''' <summary>The user pressed Stop, so the app does not start it again by itself.</summary>
+    Public Property UserStopped As Boolean
+
     Public Shared Function FreePort(first As Integer) As Integer
         For p = first To first + 50
             Try

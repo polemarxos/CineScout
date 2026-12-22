@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -23,11 +22,13 @@ import (
 	"github.com/anacrolix/log"
 	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/metainfo"
+	"github.com/anacrolix/torrent/storage"
 	"golang.org/x/time/rate"
 )
 
 // Watch is one torrent that is being watched. Its files are deleted when it stops.
 type Watch struct {
+	id      string
 	dir     string
 	client  *torrent.Client
 	dht     *dht.Server
@@ -55,10 +56,16 @@ func (d peerDialer) Dial(ctx context.Context, addr string) (net.Conn, error) {
 }
 func (d peerDialer) DialerNetwork() string { return "tcp" }
 
-func newWatch(n Network, dir string) (*Watch, error) {
+func newWatch(n Network, dir string, keep bool) (*Watch, error) {
 	w := &Watch{dir: dir}
 	c := torrent.NewDefaultClientConfig()
 	c.DataDir = dir
+	var files storage.ClientImplCloser
+	if keep {
+		// What is on the disk is checked again at every start, so a power cut can't leave a damaged video.
+		files = storage.NewFileWithCompletion(dir, storage.NewMapPieceCompletion())
+		c.DefaultStorage = files
+	}
 	c.Logger = log.Default.FilterLevel(log.Disabled)
 	c.Slogger = slog.New(slog.DiscardHandler)
 	c.UploadRateLimiter = rate.NewLimiter(512<<10, 1<<20)
@@ -78,9 +85,15 @@ func newWatch(n Network, dir string) (*Watch, error) {
 	}
 	cl, err := torrent.NewClient(c)
 	if err != nil {
+		if files != nil {
+			files.Close()
+		}
 		return nil, err
 	}
 	w.client = cl
+	if files != nil {
+		w.closers = append(w.closers, files)
+	}
 	if !n.Direct() {
 		cl.AddDialer(peerDialer{n})
 		if pc, err := n.ListenPacket("udp4", ""); err == nil {
@@ -100,16 +113,33 @@ func newWatch(n Network, dir string) (*Watch, error) {
 	return w, nil
 }
 
-func (w *Watch) close() {
+// shut ends the torrent and leaves its files.
+func (w *Watch) shut() {
 	if w.dht != nil {
 		w.dht.Close()
 	}
 	w.client.Close()
-	for i := 0; i < 15; i++ {
-		if os.RemoveAll(w.dir) == nil {
-			return
-		}
-		time.Sleep(200 * time.Millisecond)
+	for _, c := range w.closers {
+		c.Close()
+	}
+}
+
+func (w *Watch) close() {
+	w.shut()
+	removeAll(w.dir)
+}
+
+// stopThis ends w only if it is still the one being watched. A viewer that gave up
+// must not end the video that was opened after it.
+func (a *App) stopThis(w *Watch) {
+	a.mu.Lock()
+	mine := a.watch == w
+	if mine {
+		a.watch = nil
+	}
+	a.mu.Unlock()
+	if mine {
+		w.close()
 	}
 }
 
@@ -173,20 +203,25 @@ func (a *App) open(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.stopWatch()
-	w, err := newWatch(a.net, filepath.Join(a.cfg.Data, fmt.Sprintf("w%d", time.Now().UnixNano())))
+	w, err := newWatch(a.net, filepath.Join(a.cfg.Data, fmt.Sprintf("w%d", time.Now().UnixNano())), false)
 	if err != nil {
 		reply(rw, 500, map[string]string{"error": "engine", "detail": err.Error()})
 		return
 	}
+	w.id = filepath.Base(w.dir)
 	a.mu.Lock()
+	before := a.watch
 	a.watch = w
 	a.mu.Unlock()
+	if before != nil { // two opened at the same moment
+		before.close()
+	}
 	bad := func(code string, err error) {
 		d := ""
 		if err != nil {
 			d = err.Error()
 		}
-		a.stopWatch()
+		a.stopThis(w)
 		reply(rw, 422, map[string]string{"error": code, "detail": d})
 	}
 	var t *torrent.Torrent
@@ -212,7 +247,7 @@ func (a *App) open(rw http.ResponseWriter, r *http.Request) {
 		reply(rw, 410, map[string]string{"error": "stopped"})
 		return
 	case <-r.Context().Done():
-		a.stopWatch()
+		a.stopThis(w)
 		return
 	}
 	var list []entry
@@ -231,7 +266,7 @@ func (a *App) open(rw http.ResponseWriter, r *http.Request) {
 	}
 	w.file.Store(f)
 	name := path.Base(f.Path())
-	reply(rw, 200, map[string]any{"file": name, "length": f.Length(), "path": "/" + a.cfg.Token + "/video/v" + strings.ToLower(path.Ext(name))})
+	reply(rw, 200, map[string]any{"id": w.id, "file": name, "length": f.Length(), "path": "/" + a.cfg.Token + "/video/v" + strings.ToLower(path.Ext(name))})
 }
 
 func (a *App) current() *Watch {

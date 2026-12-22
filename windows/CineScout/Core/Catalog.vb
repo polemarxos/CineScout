@@ -168,10 +168,16 @@ Public Module Catalog
     End Function
 
     Public Async Function DownloadSubtitleAsync(s As SubtitleTrack, folder As String, ct As CancellationToken) As Task(Of String)
-        Dim text = ListParser.Decode(Await Http.GetByteArrayAsync(s.Url, ct).ConfigureAwait(False))
         IO.Directory.CreateDirectory(folder)
         Dim f = IO.Path.Combine(folder, "sub-" & Guid.NewGuid().ToString("N").Substring(0, 8) & "." & s.Language & ".srt")
-        Await IO.File.WriteAllTextAsync(f, text, New Text.UTF8Encoding(True), ct).ConfigureAwait(False)
+        Await SaveSubtitleAsync(s, f, ct).ConfigureAwait(False)
         Return f
+    End Function
+
+    ''' <summary>Always UTF-8 with a mark, which old players and televisions need for Greek.</summary>
+    Public Async Function SaveSubtitleAsync(s As SubtitleTrack, target As String, ct As CancellationToken) As Task
+        Dim text = ListParser.Decode(Await Http.GetByteArrayAsync(s.Url, ct).ConfigureAwait(False))
+        If String.IsNullOrWhiteSpace(text) Then Throw New IO.IOException("empty")
+        Await IO.File.WriteAllTextAsync(target, text, New Text.UTF8Encoding(True), ct).ConfigureAwait(False)
     End Function
 End Module
