@@ -112,7 +112,7 @@ Partial Public Class MainForm
         _about(e.Imdb) = e
         _picked = it
         ShowItem()
-        If _client IsNot Nothing AndAlso it.Kind = MediaKind.Movie AndAlso _cts Is Nothing AndAlso Not _cache.ContainsKey(it) AndAlso Not _demo Then SearchClick(Me, EventArgs.Empty)
+        If _client IsNot Nothing AndAlso it.Kind = MediaKind.Movie AndAlso _cts Is Nothing AndAlso Not _cache.ContainsKey(it.Key()) AndAlso Not _demo Then SearchClick(Me, EventArgs.Empty)
     End Sub
 
     Private Async Sub ShowAbout(it As MediaItem)
@@ -142,7 +142,7 @@ Partial Public Class MainForm
     Private Async Sub WatchClick(o As Object, e As EventArgs)
         Dim it = Current, rel = Chosen
         If Not bWatch.Enabled Then Return
-        If it.Kind = MediaKind.Series AndAlso (it.Season = 0 OrElse it.Episode = 0) Then Say(L("Choose season and episode first, then search.", "Διάλεξε πρώτα σεζόν και επεισόδιο και κάνε αναζήτηση."), True) : Return
+        If it.Kind = MediaKind.Series AndAlso (it.Season = 0 OrElse it.Episode = 0) Then Say(L("Choose an episode first.", "Διάλεξε πρώτα επεισόδιο."), True) : Return
         If _set.Net <> NetMode.Direct AndAlso Not (Await NetEngine.StatusAsync()).Up Then Say(L("The chosen network is down, so nothing is sent. See Network.", "Το δίκτυο που διάλεξες είναι εκτός, οπότε δεν στέλνεται τίποτα. Δες το «Δίκτυο»."), True) : Return
         If _set.Net = NetMode.Direct AndAlso Not _set.StreamNoticeSeen Then
             Dim t = L("Watching a torrent connects this computer straight to other people. They can see your IP address, and parts of the video are sent to them. To hide it, choose your VPN or a WireGuard configuration in Network. Watch only what you have the right to.",
@@ -160,13 +160,14 @@ Partial Public Class MainForm
             f.ShowDialog(Me)
         End Using
         SaveNow()
+        MarkEpisodes()
         Say(L("Ready", "Έτοιμο"))
     End Sub
 
     ''' <summary>Demo data for the pictures in the README.</summary>
     Friend Sub Demo(results As Dictionary(Of MediaItem, List(Of Release)), conn As String, posters As List(Of CatalogEntry))
         For Each p In results
-            _cache(p.Key) = p.Value
+            _cache(p.Key.Key()) = p.Value
         Next
         lConn.ForeColor = Ui.Good : lConn.Text = conn
         _client = New ProwlarrClient("127.0.0.1:1", "demo")

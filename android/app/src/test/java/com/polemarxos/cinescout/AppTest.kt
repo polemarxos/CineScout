@@ -108,6 +108,14 @@ class AppTest {
         assertTrue(listOf("1.1.1.1", "172.32.0.1", "example.org").none(NetEngine::isHome))
     }
 
+    @Test fun episodesAreInOrder() {
+        val l = Catalog.parseEpisodes("""{"meta":{"videos":[{"season":0,"number":1,"name":"Extra"},{"season":2,"episode":1,"name":"C","released":"2999-01-01T00:00:00.000Z"},{"season":1,"episode":10,"name":"B"},{"season":1,"episode":2,"name":"A2"},{"season":1,"episode":1,"name":"A1"},{"season":1,"episode":1,"name":"again"},{"season":1,"name":"no number"}]}}""")
+        assertEquals(listOf("1x1 A1", "1x2 A2", "1x10 B", "2x1 C", "0x1 Extra"), l.map { "${it.season}x${it.number} ${it.title}" })
+        val now = java.time.Instant.now()
+        assertEquals("A2", Catalog.nextEpisode(l, now) { it.title == "A1" }!!.title)
+        assertEquals("A1", Catalog.nextEpisode(l, now) { it.season == 1 }!!.title)
+    }
+
     @Test fun updates() {
         fun j(v: String, host: String = "https://github.com/polemarxos/CineScout/releases/download/v$v") = """{"tag_name":"v$v","body":"x","assets":[{"name":"CineScout.apk","browser_download_url":"$host/CineScout.apk"},{"name":"SHA256SUMS.txt","browser_download_url":"$host/SHA256SUMS.txt"}]}"""
         assertEquals("1.10.0", Updater.parse(j("1.10.0"), "1.9.2")!!.version)
@@ -150,9 +158,17 @@ class AppTest {
         rule.onNodeWithText("Metropolis.1927.RESTORED.1080p.BluRay.x264").performClick(); rule.onNodeWithText("Προβολή").assertExists()
         m.opened = null; rule.waitForIdle()
         rule.onNodeWithText("Η λίστα μου").performClick(); shot("list")
-        rule.onNodeWithText("The Lone Ranger").performClick(); shot("series")
+        val show = m.items[4]
+        val names = listOf("Η ενέδρα", "Το άσπρο άλογο", "Ο κρυμμένος θησαυρός", "Οι δύο ξένοι", "Η γέφυρα", "Το παλιό ορυχείο", "Ο σερίφης", "Η επιστροφή")
+        val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("positions", 0)
+        prefs.edit().putBoolean("w:" + show.copy(season = 1, episode = 1).key, true).putBoolean("w:" + show.copy(season = 1, episode = 2).key, true).putInt(show.key, 1390).commit()
+        m.episodes[m.seriesKey(show)] = (1..4).flatMap { s -> names.mapIndexed { i, t -> Episode(s, i + 1, t, java.time.Instant.parse("${1948 + s}-09-15T12:00:00Z").plusSeconds(604800L * i)) } }
+        rule.onNodeWithText("The Lone Ranger").performClick(); shot("episodes")
+        rule.onNodeWithText("Σεζόν 2").performClick(); rule.onNodeWithText("Σεζόν 1").performClick()
+        rule.onNodeWithText("Ο κρυμμένος θησαυρός").performClick(); shot("series")
+        rule.onNodeWithContentDescription("Επόμενο επεισόδιο").performClick(); rule.onNodeWithText("The Lone Ranger S01E04").assertExists()
+        rule.onNodeWithContentDescription("Προηγούμενο επεισόδιο").performClick()
         val before = m.items[4].key
-        rule.onNodeWithText("3").assertExists()
         rule.activity.runOnUiThread { m.setEpisode(m.items[4], 1, 4) }; rule.waitForIdle(); assertNotEquals(before, m.items[4].key); rule.onNodeWithText("The Lone Ranger S01E04").assertExists(); m.opened = null
         rule.activity.runOnUiThread { rule.activity.setContentView(androidx.compose.ui.platform.ComposeView(rule.activity).apply { setContent { App(m) } }) }
         rule.waitForIdle()

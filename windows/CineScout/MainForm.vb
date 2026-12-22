@@ -5,7 +5,7 @@ Partial Public Class MainForm
 
     Private ReadOnly _set As Settings
     Private ReadOnly _server As New PortableServer(Path.Combine(AppContext.BaseDirectory, "tools"))
-    Private ReadOnly _cache As New Dictionary(Of MediaItem, List(Of Release))
+    Private ReadOnly _cache As New Dictionary(Of String, List(Of Release))
     Private _client As ProwlarrClient
     Private _cts As CancellationTokenSource
     Private _closing As Boolean
@@ -47,6 +47,7 @@ Partial Public Class MainForm
         bCopy = Ui.Btn(L("Copy link", "Αντιγραφή συνδέσμου"), AddressOf CopyClick)
         bPage = Ui.Btn(L("Web page", "Ιστοσελίδα"), AddressOf PageClick)
         MakeDiscover()
+        MakeEpisodes()
         lSeason.Text = L("Season", "Σεζόν") : lEpisode.Text = L("Episode", "Επεισόδιο")
         tFilter.PlaceholderText = L("Filter the list", "Φίλτρο λίστας")
         nSeason.AccessibleName = lSeason.Text : nEpisode.AccessibleName = lEpisode.Text
@@ -71,18 +72,19 @@ Partial Public Class MainForm
         tFilter.Dock = DockStyle.Fill : tFilter.Margin = New Padding(0, 0, 0, 8)
         left.Controls.Add(tFilter, 0, 1) : left.Controls.Add(gList, 0, 2)
 
-        Dim right As New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 1, .RowCount = 5, .Padding = New Padding(6, 4, 14, 4)}
-        For Each r In {SizeType.AutoSize, SizeType.AutoSize, SizeType.AutoSize, SizeType.Percent, SizeType.AutoSize}
+        Dim right As New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 1, .RowCount = 6, .Padding = New Padding(6, 4, 14, 4)}
+        For Each r In {SizeType.AutoSize, SizeType.AutoSize, SizeType.AutoSize, SizeType.Percent, SizeType.Percent, SizeType.AutoSize}
             right.RowStyles.Add(New RowStyle(r, 100))
         Next
         right.Controls.Add(lTitle, 0, 0)
-        right.Controls.Add(Ui.Flow(lSeason, nSeason, lEpisode, nEpisode, cQuality, bSearch, bKeep, cMatch), 0, 2)
+        right.Controls.Add(Ui.Flow(lSeason, cSeason, nSeason, lEpisode, nEpisode, cQuality, bSearch, bKeep, cMatch), 0, 2)
         right.Controls.Add(lAbout, 0, 1)
         Dim host As New Panel With {.Dock = DockStyle.Fill, .Margin = New Padding(0, 0, 0, 8), .BackColor = Ui.Panel}
         lEmpty.AutoSize = False : lEmpty.Dock = DockStyle.Fill : lEmpty.TextAlign = ContentAlignment.MiddleCenter : lEmpty.BackColor = Ui.Panel : lEmpty.Padding = New Padding(40)
         host.Controls.Add(lEmpty) : host.Controls.Add(gRes)
-        right.Controls.Add(host, 0, 3)
-        right.Controls.Add(Ui.Flow(bWatch, bGrab, bOpen, bCopy, bPage), 0, 4)
+        right.Controls.Add(gEp, 0, 3) : pRight = right
+        right.Controls.Add(host, 0, 4)
+        right.Controls.Add(Ui.Flow(bWatch, bGrab, bOpen, bCopy, bPage), 0, 5)
 
         body = New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 2, .RowCount = 1}
         body.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 38)) : body.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 62))
@@ -236,9 +238,7 @@ Partial Public Class MainForm
         lTitle.Text = If(it IsNot Nothing, it.Display(), If(_discover, L("What shall we watch?", "Τι θα δούμε;"), L("Your list", "Η λίστα σου")))
         ShowAbout(it)
         Dim tv = it IsNot Nothing AndAlso it.Kind = MediaKind.Series
-        For Each c As Control In New Control() {lSeason, nSeason, lEpisode, nEpisode}
-            c.Visible = tv
-        Next
+        ShowEpisodes(it)
         If tv Then
             _loading = True
             nSeason.Value = Math.Min(99, it.Season) : nEpisode.Value = Math.Min(999, it.Episode)
@@ -252,7 +252,6 @@ Partial Public Class MainForm
         If _loading OrElse it Is Nothing Then Return
         it.Season = CInt(nSeason.Value) : it.Episode = If(it.Season > 0, CInt(nEpisode.Value), 0)
         it.Status = ItemStatus.Waiting
-        _cache.Remove(it)
         lTitle.Text = it.Display() : Repaint(it) : FillResults()
     End Sub
 
@@ -260,7 +259,7 @@ Partial Public Class MainForm
         gRes.Rows.Clear()
         Dim it = Current
         Dim list As List(Of Release) = Nothing
-        Dim have = it IsNot Nothing AndAlso _cache.TryGetValue(it, list)
+        Dim have = it IsNot Nothing AndAlso _cache.TryGetValue(it.Key(), list)
         Dim hidden = 0
         If have Then
             For Each x In list
@@ -295,7 +294,7 @@ Partial Public Class MainForm
         bAll.Enabled = busy OrElse (_set.Items.Count > 0 AndAlso _client IsNot Nothing)
         bAll.Text = If(busy, L("Stop", "Διακοπή"), L("Search all", "Αναζήτηση όλων"))
         bRemove.Enabled = Not _discover AndAlso Current IsNot Nothing AndAlso Not busy
-        For Each c As Control In New Control() {bLoad, bAdd, bServer, bNet, bLang, nSeason, nEpisode, tFilter, bTabFind, bTabList, grid}
+        For Each c As Control In New Control() {bLoad, bAdd, bServer, bNet, bLang, nSeason, nEpisode, cSeason, gEp, tFilter, bTabFind, bTabList, grid}
             c.Enabled = Not busy
         Next
     End Sub
@@ -342,15 +341,16 @@ Partial Public Class MainForm
         If _discover OrElse it Is Nothing OrElse _cts IsNot Nothing Then Return
         Dim i = gList.CurrentRow.Index
         Dim nextRow = If(i + 1 < gList.Rows.Count, gList.Rows(i + 1), If(i > 0, gList.Rows(i - 1), Nothing))
-        _set.Items.Remove(it) : _cache.Remove(it)
+        _set.Items.Remove(it) : _cache.Remove(it.Key())
         SaveNow()
         FillList(TryCast(nextRow?.Tag, MediaItem))
         Say(L("Removed: ", "Αφαιρέθηκε: ") & it.Display())
     End Sub
 
     Private Async Function SearchOne(it As MediaItem, ct As CancellationToken) As Task
+        Dim key = it.Key()
         Dim list = Await _client.SearchAsync(it, _set.Quality, ct)
-        _cache(it) = list
+        _cache(key) = list
         If it.Status <> ItemStatus.Sent Then it.Status = If(list.Any(Function(r) r.Match > 0), ItemStatus.Found, ItemStatus.NotFound)
     End Function
 
@@ -360,7 +360,7 @@ Partial Public Class MainForm
 
     Private Async Sub AllClick(o As Object, e As EventArgs)
         If _cts IsNot Nothing Then _cts.Cancel() : Return
-        Dim todo = _set.Items.Where(Function(i) i.Status <> ItemStatus.Sent AndAlso Not _cache.ContainsKey(i)).ToArray()
+        Dim todo = _set.Items.Where(Function(i) i.Status <> ItemStatus.Sent AndAlso Not _cache.ContainsKey(i.Key())).ToArray()
         If todo.Length = 0 Then Say(L("Everything has been searched. Use Search to repeat one title.", "Όλα έχουν αναζητηθεί. Με το «Αναζήτηση» ψάχνεις ξανά έναν τίτλο.")) : Return
         Await SearchMany(todo)
     End Sub

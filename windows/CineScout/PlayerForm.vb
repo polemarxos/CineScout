@@ -29,13 +29,16 @@ Public Class PlayerForm
     Private ReadOnly lTime As Label = Ui.Lbl("0:00"), lInfo As Label = Ui.Lbl("", Ui.Dim2)
     Private ReadOnly bPlay, bSub, bAudio, bFull As Button
     Private ReadOnly bars As TableLayoutPanel
+    Private ReadOnly _row As FlowLayoutPanel
+    Private ReadOnly hover As New System.Windows.Forms.Timer With {.Interval = 120}
+    Private _menuOpen, _cursorHidden As Boolean
     Private ReadOnly tick As New System.Windows.Forms.Timer With {.Interval = 500}
 
     Public Sub New(item As MediaItem, rel As Release, target As DownloadTarget, s As Settings)
         _item = item : _rel = rel : _target = target : _set = s
         Ui.Dress(Me)
         Text = item.Display() & " – CineScout"
-        BackColor = Color.Black : ClientSize = New Size(1100, 680) : MinimumSize = New Size(700, 420) : StartPosition = FormStartPosition.CenterParent : KeyPreview = True
+        BackColor = Color.Black : ClientSize = New Size(1100, 680) : MinimumSize = New Size(960, 520) : StartPosition = FormStartPosition.CenterParent : KeyPreview = True
         bPlay = Ui.Btn(L("Pause", "Παύση"), Sub() Toggle(), True)
         bSub = Ui.Btn(L("Subtitles", "Υπότιτλοι"), AddressOf SubMenu)
         bAudio = Ui.Btn(L("Audio", "Ήχος"), AddressOf AudioMenu)
@@ -43,11 +46,15 @@ Public Class PlayerForm
         seek.AccessibleName = L("Position", "Θέση") : vol.AccessibleName = L("Volume", "Ένταση")
         Dim row = Ui.Flow(bPlay, lTime, bSub, bAudio, vol, bFull, lInfo)
         lTime.Margin = New Padding(4, 9, 12, 0) : lInfo.Margin = New Padding(8, 9, 0, 0)
-        bars = Ui.Stack(seek, row)
-        bars.Dock = DockStyle.Bottom : bars.BackColor = Ui.Back : bars.Padding = New Padding(10, 6, 10, 2)
+        row.WrapContents = False
+        bars = Ui.Stack(seek, row) : bars.AutoSize = False : _row = row
+        ' It lies over the picture, so the video does not change size when it comes and goes.
+        bars.Dock = DockStyle.None : bars.BackColor = Ui.Back : bars.Padding = New Padding(10, 6, 10, 2)
         view.MediaPlayer = Nothing
         Controls.Add(view) : Controls.Add(lWait) : Controls.Add(bars)
-        lWait.BringToFront() : bars.SendToBack()
+        lWait.BringToFront() : bars.BringToFront()
+        AddHandler Resize, Sub() PlaceBars()
+        AddHandler hover.Tick, AddressOf OnHover
         For Each b As Control In New Control() {bPlay, bSub, bAudio}
             b.Enabled = False
         Next
@@ -74,7 +81,7 @@ Public Class PlayerForm
     Protected Overrides Async Sub OnShown(e As EventArgs)
         MyBase.OnShown(e)
         If _target Is Nothing Then Return
-        tick.Start()
+        tick.Start() : hover.Start() : PlaceBars()
         Try
             Dim subsTask = Catalog.SubtitlesAsync(_item, _rel.Title, _cts.Token)
             Directory.CreateDirectory(_folder)
@@ -84,19 +91,7 @@ Public Class PlayerForm
             Dim url = opened.Url
             _file = opened.File
             If _closing Then Return
-            _player = New MediaPlayer(Vlc()) With {.EnableKeyInput = False, .EnableMouseInput = False}
-            view.MediaPlayer = _player
-            view.Visible = True : _started = True
-            AddHandler _player.EndReached, Sub() Later(Sub() Close())
-            AddHandler _player.EncounteredError, Sub() Later(Sub() Fail(L("This video can't be played.", "Αυτό το βίντεο δεν παίζει.")))
-            Dim m As New Media(Vlc(), New System.Uri(url))
-            Dim start = 0
-            If _set.Positions.TryGetValue(_item.Key(), start) AndAlso start > 60 Then m.AddOption(":start-time=" & Math.Max(0, start - 5))
-            _player.Play(m)
-            m.Dispose()
-            For Each b As Control In New Control() {bPlay, bSub, bAudio, seek}
-                b.Enabled = True
-            Next
+            StartPlayer(New System.Uri(url))
             Try
                 _subs = Await subsTask
                 If _subs.Count > 0 AndAlso _set.AutoSubtitles AndAlso Not _closing Then Await UseSubtitle(_subs(0))
@@ -109,12 +104,28 @@ Public Class PlayerForm
         End Try
     End Sub
 
+    Private Sub StartPlayer(source As System.Uri)
+        _player = New MediaPlayer(Vlc()) With {.EnableKeyInput = False, .EnableMouseInput = False}
+        view.MediaPlayer = _player
+        view.Visible = True : _started = True
+        AddHandler _player.EndReached, Sub() Later(Sub() Close())
+        AddHandler _player.EncounteredError, Sub() Later(Sub() Fail(L("This video can't be played.", "Αυτό το βίντεο δεν παίζει.")))
+        Dim m As New Media(Vlc(), source)
+        Dim start = 0
+        If _set.Positions.TryGetValue(_item.Key(), start) AndAlso start > 60 Then m.AddOption(":start-time=" & Math.Max(0, start - 5))
+        _player.Play(m)
+        m.Dispose()
+        For Each b As Control In New Control() {bPlay, bSub, bAudio, seek}
+            b.Enabled = True
+        Next
+    End Sub
+
     Private Sub Later(a As Action)
         If Not _closing AndAlso IsHandleCreated Then BeginInvoke(a)
     End Sub
 
     Private Sub Fail(t As String)
-        tick.Stop()
+        tick.Stop() : hover.Stop() : PointerHidden(False) : bars.Visible = True
         view.Visible = False : lWait.Visible = True : lWait.Text = t : lWait.ForeColor = Ui.Bad
     End Sub
 
@@ -149,8 +160,43 @@ Public Class PlayerForm
         lTime.Text = Clock(_player.Time) & " / " & Clock(len)
         If len > 0 AndAlso Not _dragging Then seek.Value = Math.Clamp(CInt(_player.Time * 1000 \ len), 0, 1000)
         bPlay.Text = If(_player.IsPlaying, L("Pause", "Παύση"), L("Play", "Αναπαραγωγή"))
-        If Cursor.Position <> _lastPoint Then _lastPoint = Cursor.Position : _lastMove = Date.Now
-        If _full Then bars.Visible = (Date.Now - _lastMove).TotalSeconds < 3 OrElse Not _player.IsPlaying
+    End Sub
+
+    Private Sub PlaceBars()
+        If bars.IsDisposed OrElse ClientSize.Width < 50 Then Return
+        Dim h = seek.Height + seek.Margin.Vertical + _row.PreferredSize.Height + bars.Padding.Vertical
+        bars.SetBounds(0, ClientSize.Height - h, ClientSize.Width, h)
+    End Sub
+
+    ''' <summary>While the video plays, the bar and the mouse pointer go away and come back when the mouse moves.</summary>
+    Private Sub OnHover(o As Object, e As EventArgs)
+        If _closing Then Return
+        Dim p = Cursor.Position
+        If Math.Abs(p.X - _lastPoint.X) + Math.Abs(p.Y - _lastPoint.Y) > 3 Then
+            _lastPoint = p
+            If Bounds.Contains(p) Then _lastMove = Date.Now
+        End If
+        Dim show = Not _showed OrElse _player Is Nothing OrElse Not _player.IsPlaying OrElse _dragging OrElse _menuOpen OrElse (Date.Now - _lastMove).TotalSeconds < 2.5
+        If bars.Visible <> show Then
+            If Not show Then ActiveControl = Nothing
+            bars.Visible = show
+            If show Then PlaceBars() : bars.BringToFront()
+        End If
+        PointerHidden(Not show AndAlso ActiveForm Is Me AndAlso RectangleToScreen(ClientRectangle).Contains(p))
+    End Sub
+
+    ' Windows counts hides and shows, so each hide gets exactly one show.
+    Private Sub PointerHidden(hide As Boolean)
+        If hide = _cursorHidden Then Return
+        _cursorHidden = hide
+        If hide Then Cursor.Hide() Else Cursor.Show()
+    End Sub
+
+    Private Sub KeepOpen(m As ContextMenuStrip)
+        _menuOpen = True
+        AddHandler m.Closed, Sub()
+                                 _menuOpen = False : _lastMove = Date.Now
+                             End Sub
     End Sub
 
     Private Sub Toggle()
@@ -169,13 +215,14 @@ Public Class PlayerForm
             WindowState = FormWindowState.Normal : FormBorderStyle = FormBorderStyle.None
             Bounds = Screen.FromControl(Me).Bounds
         Else
-            FormBorderStyle = FormBorderStyle.Sizable : Bounds = _before : bars.Visible = True
+            FormBorderStyle = FormBorderStyle.Sizable : Bounds = _before
         End If
         _lastMove = Date.Now
     End Sub
 
     ' Here and not in KeyDown, because a focused button or slider would take the arrow keys.
     Protected Overrides Function ProcessCmdKey(ByRef msg As Message, keyData As Keys) As Boolean
+        If keyData <> Keys.Escape AndAlso keyData <> Keys.F AndAlso keyData <> Keys.F11 Then _lastMove = Date.Now
         Select Case keyData
             Case Keys.Space : Toggle()
             Case Keys.F, Keys.F11 : FullScreen()
@@ -225,6 +272,7 @@ Public Class PlayerForm
         m.Items.Add(L("0.5 s later", "0,5 δευτ. αργότερα"), Nothing, Sub() _player.SetSpuDelay(_player.SpuDelay + 500000))
         Dim auto = CType(m.Items.Add(L("Load subtitles by themselves", "Αυτόματη φόρτωση υποτίτλων"), Nothing, Sub() _set.AutoSubtitles = Not _set.AutoSubtitles), ToolStripMenuItem)
         auto.Checked = _set.AutoSubtitles
+        KeepOpen(m)
         m.Show(bSub, 0, -m.PreferredSize.Height)
     End Sub
 
@@ -234,18 +282,19 @@ Public Class PlayerForm
             Dim id = t.Id
             CType(m.Items.Add(t.Name, Nothing, Sub() _player.SetAudioTrack(id)), ToolStripMenuItem).Checked = _player.AudioTrack = id
         Next
-        If m.Items.Count > 0 Then m.Show(bAudio, 0, -m.PreferredSize.Height)
+        If m.Items.Count > 0 Then KeepOpen(m) : m.Show(bAudio, 0, -m.PreferredSize.Height)
     End Sub
 
     Protected Overrides Async Sub OnFormClosing(e As FormClosingEventArgs)
         MyBase.OnFormClosing(e)
         If _closing Then Return
         _closing = True : e.Cancel = True
-        tick.Stop() : _cts.Cancel() : Hide()
+        tick.Stop() : hover.Stop() : PointerHidden(False) : _cts.Cancel() : Hide()
         Dim p = _player
         If p IsNot Nothing Then
             Dim t = p.Time, len = p.Length
             If len > 0 AndAlso t > 0 Then
+                If t > len * 0.94 Then _set.Watched.Add(_item.Key())
                 If t > len * 0.94 OrElse t < 60000 Then _set.Positions.Remove(_item.Key()) Else _set.Positions(_item.Key()) = CInt(t \ 1000)
             End If
             view.MediaPlayer = Nothing
@@ -260,7 +309,7 @@ Public Class PlayerForm
 
     Protected Overrides Sub OnFormClosed(e As FormClosedEventArgs)
         MyBase.OnFormClosed(e)
-        tick.Dispose()
+        tick.Dispose() : hover.Dispose()
     End Sub
 
     ''' <summary>For the README picture, without a video.</summary>
@@ -268,10 +317,20 @@ Public Class PlayerForm
         tick.Stop()
         lWait.Visible = False : view.Visible = False
         Dim p As New PictureBox With {.Dock = DockStyle.Fill, .Image = frame, .SizeMode = PictureBoxSizeMode.Zoom, .BackColor = Color.Black}
-        Controls.Add(p) : p.BringToFront()
+        Controls.Add(p) : p.BringToFront() : PlaceBars() : bars.BringToFront()
         lTime.Text = "0:42:10 / 2:28:00" : lInfo.Text = "4.2 MB/s · 38" & L(" peers", " συνδέσεις") & " · 41%" : seek.Value = 285
         For Each b As Control In New Control() {bPlay, bSub, bAudio, seek}
             b.Enabled = True
         Next
     End Sub
+
+    ''' <summary>For the automatic check: a file instead of a torrent.</summary>
+    Friend Sub PlayFile(path As String)
+        tick.Start() : hover.Start() : PlaceBars()
+        StartPlayer(New System.Uri(path))
+    End Sub
+
+    Friend Function Report() As (Time As Long, Bar As Boolean, BarHeight As Integer, Video As Size, Inside As Size)
+        Return (If(_player Is Nothing, 0, _player.Time), bars.Visible, bars.Height, view.Size, ClientSize)
+    End Function
 End Class

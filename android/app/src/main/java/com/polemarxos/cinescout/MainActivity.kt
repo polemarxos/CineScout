@@ -71,6 +71,8 @@ class MainActivity : ComponentActivity() {
         setContent { App(model, pending) { pending = it } }
     }
 
+    override fun onResume() { super.onResume(); model.seen++ }
+
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); take(intent) }
 
     private fun take(i: Intent?) {
@@ -229,11 +231,21 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, back: (
     val all = m.results[item.key]
     val shown = all?.filter { !m.onlyMatch || it.match > 0 }
     val busy = m.progress != null
+    val eps = if (item.series) m.episodes[m.seriesKey(item)].orEmpty() else emptyList()
+    if (item.series) LaunchedEffect(m.seriesKey(item)) { m.loadEpisodes(item) }
+    // A series opens with its episodes; choosing one goes on to its results.
+    var browsing by rememberSaveable(m.seriesKey(item)) { mutableStateOf(item.series) }
+    if (eps.isNotEmpty() && browsing) {
+        EpisodesScreen(m, item, eps, snack, back) { e -> m.setEpisode(item, e.season, e.number); browsing = false; m.opened?.let { if (it.key !in m.results && m.server != null && !m.offline) m.search(listOf(it)) } }
+        return
+    }
+    if (eps.isNotEmpty()) BackHandler { browsing = true }
+    val now = eps.indexOfFirst { it.season == item.season && it.number == item.episode }
     Scaffold(
         snackbarHost = { SnackbarHost(snack) },
         topBar = {
             TopAppBar(
-                navigationIcon = { IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } },
+                navigationIcon = { IconButton({ if (eps.isNotEmpty()) browsing = true else back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } },
                 title = { Text(item.display, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 actions = {
                     if (m.items.any { it.key == item.key }) IconButton({ m.remove(item); back() }, enabled = !busy) { Icon(Icons.Default.Delete, stringResource(R.string.remove)) }
@@ -255,7 +267,12 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, back: (
             item(key = "controls") {
                 Column {
                     About(m, item)
-                    if (item.series) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    if (eps.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+                        fun go(i: Int) { val e = eps[i]; m.setEpisode(item, e.season, e.number); m.opened?.let { if (it.key !in m.results && m.server != null && !m.offline) m.search(listOf(it)) } }
+                        IconButton({ go(now - 1) }, enabled = !busy && now > 0) { Icon(Icons.Default.SkipPrevious, stringResource(R.string.ep_before)) }
+                        Text(eps.getOrNull(now)?.title ?: "", Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
+                        IconButton({ go(now + 1) }, enabled = !busy && now >= 0 && now < eps.size - 1) { Icon(Icons.Default.SkipNext, stringResource(R.string.ep_next)) }
+                    } else if (item.series) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Stepper(stringResource(R.string.season), item.season, 99, !busy, Modifier.weight(1f)) { m.setEpisode(item, it, item.episode) }
                         Stepper(stringResource(R.string.episode), item.episode, 999, !busy && item.season > 0, Modifier.weight(1f)) { m.setEpisode(item, item.season, it) }
                     }

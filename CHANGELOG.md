@@ -1,3 +1,9 @@
+## 1.3.0
+
+- Series are shown as seasons and episodes in order, with title, date, what was watched and where you stopped. Choosing an episode searches for it.
+- Windows player: the bottom bar and the mouse pointer hide while the video plays, in a window too, and come back when the mouse moves. The bar no longer changes the size of the picture.
+- Windows: import the settings of another Prowlarr (indexers, download clients) from its backup file.
+
 ## 1.2.1
 
 - Windows: Copy buttons next to the Prowlarr user name and password.

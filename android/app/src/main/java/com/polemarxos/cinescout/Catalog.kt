@@ -23,6 +23,8 @@ data class Entry(
     fun toItem() = MediaItem(title, year = year, series = series, imdb = imdb)
 }
 
+data class Episode(val season: Int, val number: Int, val title: String, val aired: Instant?)
+
 data class Subtitle(val lang: String, val name: String, val url: String)
 
 /** Popular titles, posters and subtitles from Stremio's open add-ons. No account and no key. */
@@ -83,6 +85,29 @@ object Catalog {
     suspend fun meta(series: Boolean, imdb: String): Entry? = try {
         JSONObject(String(get("$BASE/meta/${if (series) "series" else "movie"}/$imdb.json"))).optJSONObject("meta")?.let { entry(it, series) }
     } catch (_: JSONException) { null }
+
+    /** All episodes in order: season 1, 2, 3 … and the specials (season 0) last. */
+    suspend fun episodes(it: MediaItem): List<Episode> {
+        val id = findImdb(it)
+        return if (id.isEmpty()) emptyList() else parseEpisodes(String(get("$BASE/meta/series/$id.json")))
+    }
+
+    fun parseEpisodes(json: String): List<Episode> {
+        val a = JSONObject(json).optJSONObject("meta")?.optJSONArray("videos") ?: return emptyList()
+        return (0 until a.length()).mapNotNull { i ->
+            val o = a.optJSONObject(i) ?: return@mapNotNull null
+            fun s(k: String) = if (o.isNull(k)) "" else o.optString(k)
+            val season = s("season").toIntOrNull() ?: return@mapNotNull null
+            val n = s("episode").ifEmpty { s("number") }.toIntOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
+            Episode(season, n, s("name").ifEmpty { s("title") }, try { Instant.parse(s("released").ifEmpty { s("firstAired") }) } catch (_: DateTimeParseException) { null })
+        }.distinctBy { it.season to it.number }.sortedWith(compareBy({ if (it.season == 0) Int.MAX_VALUE else it.season }, { it.number }))
+    }
+
+    /** The first aired episode that was not watched. Specials are never chosen by themselves. */
+    fun nextEpisode(all: List<Episode>, now: Instant, watched: (Episode) -> Boolean): Episode? {
+        val main = all.filter { it.season > 0 && (it.aired == null || it.aired <= now) }
+        return main.firstOrNull { !watched(it) } ?: main.firstOrNull()
+    }
 
     /** Finds the IMDb number of a title that came from a plain text list. Only a sure match counts. */
     private suspend fun findImdb(it: MediaItem): String {

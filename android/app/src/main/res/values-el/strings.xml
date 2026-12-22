@@ -129,4 +129,9 @@
     <string name="up_check">Έλεγχος για νέα έκδοση</string>
     <string name="up_newest">Έχεις τη νεότερη έκδοση.</string>
     <string name="up_failed">Η ενημέρωση δεν έγινε: %1$s</string>
+    <string name="specials">Έξτρα</string>
+    <string name="watched">Το είδα</string>
+    <string name="left_at">σταμάτησες στο %1$dο λεπτό</string>
+    <string name="ep_before">Προηγούμενο επεισόδιο</string>
+    <string name="ep_next">Επόμενο επεισόδιο</string>
 </resources>

@@ -14,6 +14,7 @@ Public Class Settings
     Public Property AutoSubtitles As Boolean = True
     Public Property StreamNoticeSeen As Boolean = False
     Public Property Discover As Boolean = True
+    Public Property Watched As New HashSet(Of String)
     Public Property Positions As New Dictionary(Of String, Integer)
     Public Property Net As NetMode = NetMode.Direct
     Public Property NetCard As String = ""

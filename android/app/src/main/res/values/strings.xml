@@ -129,4 +129,9 @@
     <string name="up_check">Look for a new version</string>
     <string name="up_newest">You have the newest version.</string>
     <string name="up_failed">The update did not work: %1$s</string>
+    <string name="specials">Specials</string>
+    <string name="watched">Watched</string>
+    <string name="left_at">stopped at %1$d min</string>
+    <string name="ep_before">Previous episode</string>
+    <string name="ep_next">Next episode</string>
 </resources>

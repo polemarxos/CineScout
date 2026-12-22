@@ -74,26 +74,33 @@ Public Module Program
 
     ''' <summary>Used by the automatic check: plays a video through the bundled VLC and reports how far it got.</summary>
     Private Function PlaySelfTest(video As String, report As String) As Integer
-        Dim at = 0L, size = "", problem = ""
+        Dim text = "", good = False
         Try
-            Using p As New LibVLCSharp.Shared.MediaPlayer(PlayerForm.Vlc()), m As New LibVLCSharp.Shared.Media(PlayerForm.Vlc(), New Uri(Path.GetFullPath(video))), f As New Form With {.ClientSize = New Size(640, 360)}, v As New LibVLCSharp.WinForms.VideoView With {.Dock = DockStyle.Fill}
-                f.Controls.Add(v) : v.MediaPlayer = p : f.Show()
-                p.Play(m)
-                For i = 1 To 150
+            Using f As New PlayerForm(New MediaItem With {.Title = "Test"}, New Release(), Nothing, New Settings())
+                f.Show() : f.Activate()
+                Cursor.Position = f.PointToScreen(New Point(200, 200))
+                f.PlayFile(Path.GetFullPath(video))
+                For i = 1 To 200
                     Pump(100)
-                    at = Math.Max(at, p.Time)
-                    If at > 1200 Then Exit For
+                    If f.Report().Time > 500 Then Exit For
                 Next
-                Dim w = 0UI, h = 0UI
-                p.Size(0, w, h) : size = w & "x" & h
-                v.MediaPlayer = Nothing
-                Task.Run(Sub() p.Stop()).Wait(5000)
+                Pump(4000)
+                Dim still = f.Report()
+                Snap(f, report & "-hidden.png")
+                Cursor.Position = f.PointToScreen(New Point(260, 260))
+                Pump(500)
+                Dim moved = f.Report()
+                Snap(f, report & "-shown.png")
+                text = $"time={still.Time} hidden={Not still.Bar} back={moved.Bar} bar={moved.BarHeight} video={moved.Video} window={moved.Inside}"
+                good = still.Time > 1200 AndAlso Not still.Bar AndAlso moved.Bar AndAlso moved.BarHeight < 160 AndAlso still.Video = still.Inside AndAlso moved.Video = still.Video
+                f.Close()
+                Pump(3000)
             End Using
         Catch ex As Exception
-            problem = ex.ToString()
+            text &= " " & ex.ToString() : good = False
         End Try
-        File.WriteAllText(report, $"time={at} size={size} {problem}")
-        Return If(at > 1200 AndAlso problem = "", 0, 1)
+        File.WriteAllText(report, text)
+        Return If(good, 0, 1)
     End Function
 
     ''' <summary>Pictures for the README, with invented results of old public-domain films.</summary>
@@ -129,6 +136,21 @@ Public Module Program
             it.ImdbId = ""
             Using f As New MainForm(New Settings With {.Items = s.Items, .Discover = False})
                 f.DemoMode() : f.Show() : Pump(500) : f.Demo(found, Conn, Nothing) : Pump(300) : Snap(f, Path.Combine(dir, "main-" & tag & ".png"))
+            End Using
+            Dim show = s.Items(4)
+            Using f As New MainForm(New Settings With {.Items = s.Items, .Discover = False})
+                Dim eps As New List(Of EpisodeInfo)
+                Dim names = If(el, {"Η ενέδρα", "Το άσπρο άλογο", "Ο κρυμμένος θησαυρός", "Οι δύο ξένοι", "Η γέφυρα", "Το παλιό ορυχείο", "Ο σερίφης", "Η επιστροφή"}, {"The ambush", "The white horse", "The hidden treasure", "Two strangers", "The bridge", "The old mine", "The sheriff", "The return"})
+                For n2 = 1 To 3
+                    For k = 1 To names.Length
+                        eps.Add(New EpisodeInfo With {.Season = n2, .Number = k, .Title = names(k - 1), .Aired = New Date(1948 + n2, 9, 15).AddDays(7 * k)})
+                    Next
+                Next
+                Dim hit As New List(Of Release)
+                For Each x In {("The.Lone.Ranger.S01E03.1080p.Restored", 1.9, 41), ("The.Lone.Ranger.S01E03.DVDRip.x264", 0.4, 63), ("The.Lone.Ranger.S01.COMPLETE.DVDRip", 11.2, 28)}
+                    hit.Add(New Release With {.Title = x.Item1, .Size = CLng(x.Item2 * 1073741824), .Seeders = x.Item3, .Indexer = "Indexer A", .AgeDays = 90, .Match = Matcher.Score(show, x.Item1)})
+                Next
+                f.DemoMode() : f.Show() : Pump(500) : f.Demo(New Dictionary(Of MediaItem, List(Of Release)) From {{show, hit}}, Conn, Nothing) : f.DemoSeries(show, eps, 2) : Pump(300) : Snap(f, Path.Combine(dir, "series-" & tag & ".png"))
             End Using
             Using b As New Bitmap(1280, 720), g = Graphics.FromImage(b), f As New PlayerForm(it, best(0), Nothing, New Settings())
                 g.Clear(Color.FromArgb(24, 34, 46)) : g.DrawImage(Ui.Picture(), 440, 130, 400, 400)

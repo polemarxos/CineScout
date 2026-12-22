@@ -252,6 +252,23 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         try { Catalog.meta(it.series, it.imdb)?.let { e -> about[it.imdb] = e } } catch (_: IOException) { }
     }
 
+    /** By series, see seriesKey. */
+    val episodes = mutableStateMapOf<String, List<Episode>>()
+    private val positions = app.getSharedPreferences("positions", 0)
+    /** Changes when the player closes, so that the ticks are read again. */
+    var seen by mutableStateOf(0)
+
+    fun seriesKey(it: MediaItem) = it.imdb.ifEmpty { normalize(it.title) + "|" + it.year }
+    private fun key(it: MediaItem, e: Episode) = it.copy(season = e.season, episode = e.number).key
+    fun watched(it: MediaItem, e: Episode) = positions.getBoolean("w:" + key(it, e), false)
+    fun leftAt(it: MediaItem, e: Episode) = positions.getInt(key(it, e), 0)
+
+    suspend fun loadEpisodes(it: MediaItem) {
+        val k = seriesKey(it)
+        if (offline || k in episodes) return
+        try { episodes[k] = Catalog.episodes(it) } catch (_: IOException) { } catch (_: JSONException) { }
+    }
+
     fun keep(it: MediaItem) { if (items.none { x -> x.key == it.key }) { items.add(it); save(); message = text(R.string.kept) } }
 
     var noticeSeen: Boolean
@@ -271,7 +288,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun setEpisode(it: MediaItem, season: Int, episode: Int) {
         val n = it.copy(season = season, episode = if (season > 0) episode else 0, status = Status.WAITING)
         if (items.any { x -> x.key == n.key }) { opened = n; return }
-        update(it.key) { n }; opened = n; results.remove(it.key); save()
+        update(it.key) { n }; opened = n; save()
     }
 
     fun searchAll() {

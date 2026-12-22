@@ -114,6 +114,7 @@ Public Class CoreTests
             Dim wrong = Await h.PostAsync(s.LocalUrl & "/login", New Net.Http.FormUrlEncodedContent(New Dictionary(Of String, String) From {{"username", "cinescout"}, {"password", "no"}}))
             Assert.Contains("loginFailed", If(wrong.Headers.Location?.ToString(), ""))
         End Using
+        Await ImportsABackup(s)
         Dim key = s.ApiKey
         Await s.StopAsync()
         Assert.False(Await s.IsRunningAsync())
@@ -301,5 +302,84 @@ Public Class CoreTests
         Assert.Equal({"new", "my list", "my key", "new", "new"}, {read("CineScout.exe"), read("data/cinescout.json"), read("tools/Prowlarr-data/config.xml"), read("tools/cinescout-net.exe"), read("libvlc/a.dll")})
         Assert.Empty(Directory.GetFiles(root, "*.new", SearchOption.AllDirectories))
         Directory.Delete(root, True)
+    End Sub
+
+    ''' <summary>The first server makes a backup by itself; a second, empty one takes it, with a chosen network on.</summary>
+    Private Shared Async Function ImportsABackup(first As PortableServer) As Task
+        Dim zip = ""
+        Using h As New Net.Http.HttpClient()
+            h.DefaultRequestHeaders.Add("X-Api-Key", first.ApiKey)
+            Await h.PostAsync(first.LocalUrl & "/api/v1/command", New Net.Http.StringContent("{""name"":""Backup""}", Text.Encoding.UTF8, "application/json"))
+            For i = 1 To 60
+                zip = If(Directory.Exists(Path.Combine(first.DataDir, "Backups")), Directory.GetFiles(Path.Combine(first.DataDir, "Backups"), "*.zip", SearchOption.AllDirectories).FirstOrDefault(), "")
+                If zip <> "" Then Exit For
+                Await Task.Delay(500)
+            Next
+        End Using
+        Assert.NotEqual("", zip)
+        Await Task.Delay(1500)
+        Dim dir = Directory.CreateTempSubdirectory("cs import ").FullName
+        CopyFolder(first.ProgramDir, Path.Combine(dir, "Prowlarr"))
+        Dim s As New PortableServer(dir)
+        s.WriteFirstConfig(PortableServer.FreePort(9800))
+        Await s.StartAsync(CancellationToken.None)
+        Dim key = s.ApiKey, port = s.Port
+        Using c As New ProwlarrClient(s.LocalUrl, key)
+            Assert.Equal(0, Await c.CountAsync("indexer", CancellationToken.None))
+            File.WriteAllText(Path.Combine(dir, "wrong.zip"), "x")
+            Assert.Equal("notbackup", (Await Assert.ThrowsAsync(Of ImportException)(Function() s.ImportAsync(Path.Combine(dir, "wrong.zip"), 0, "", CancellationToken.None))).Code)
+            Assert.True(Await s.IsRunningAsync())
+            Dim n = Await s.ImportAsync(zip, 45678, "secret", CancellationToken.None)
+            Assert.True(n.Indexers >= 1)
+            Assert.Equal(n.Indexers, Await c.CountAsync("indexer", CancellationToken.None))
+            Assert.Equal(key, s.ApiKey) : Assert.Equal(port, s.Port) : Assert.False(s.LanAllowed)
+            Assert.True(File.Exists(s.DefaultsPath))
+            Using h As New Net.Http.HttpClient()
+                h.DefaultRequestHeaders.Add("X-Api-Key", key)
+                Dim host = Text.Json.Nodes.JsonNode.Parse(Await h.GetStringAsync(s.LocalUrl & "/api/v1/config/host"))
+                Assert.Equal("True|http|127.0.0.1|45678|cinescout|secret|True", String.Join("|", {"proxyEnabled", "proxyType", "proxyHostname", "proxyPort", "proxyUsername", "proxyPassword", "proxyBypassLocalAddresses"}.Select(Function(k) If(host(k).ToString() = "true", "True", host(k).ToString()))))
+            End Using
+            Await c.SetLoginAsync("cinescout", "after-import-1", CancellationToken.None)
+            Using h As New Net.Http.HttpClient(New Net.Http.HttpClientHandler With {.AllowAutoRedirect = False})
+                Dim ok = Await h.PostAsync(s.LocalUrl & "/login", New Net.Http.FormUrlEncodedContent(New Dictionary(Of String, String) From {{"username", "cinescout"}, {"password", "after-import-1"}}))
+                Assert.DoesNotContain("loginFailed", If(ok.Headers.Location?.ToString(), ""))
+            End Using
+            ' settings that Prowlarr can't open: the working ones must come back
+            Dim broken = Path.Combine(dir, "broken")
+            Directory.CreateDirectory(broken)
+            IO.Compression.ZipFile.ExtractToDirectory(zip, broken)
+            Using db As New Microsoft.Data.Sqlite.SqliteConnection("Pooling=False;Data Source=" & Directory.GetFiles(broken, "prowlarr.db", SearchOption.AllDirectories)(0))
+                db.Open()
+                Using q = db.CreateCommand()
+                    q.CommandText = "DROP TABLE ""VersionInfo"""
+                    q.ExecuteNonQuery()
+                End Using
+            End Using
+            IO.Compression.ZipFile.CreateFromDirectory(broken, Path.Combine(dir, "broken.zip"))
+            Assert.Equal("start", (Await Assert.ThrowsAsync(Of ImportException)(Function() s.ImportAsync(Path.Combine(dir, "broken.zip"), 0, "", CancellationToken.None))).Code)
+            Assert.Equal(n.Indexers, Await c.CountAsync("indexer", CancellationToken.None))
+        End Using
+        Await s.StopAsync()
+        Try
+            Directory.Delete(dir, True)
+        Catch ex As IOException
+        End Try
+    End Function
+
+    Private Shared Sub CopyFolder(a As String, b As String)
+        For Each f In Directory.GetFiles(a, "*", SearchOption.AllDirectories)
+            Dim t = Path.Combine(b, Path.GetRelativePath(a, f))
+            Directory.CreateDirectory(Path.GetDirectoryName(t))
+            File.Copy(f, t)
+        Next
+    End Sub
+
+    <Fact>
+    Public Sub EpisodesAreInOrder()
+        Dim l = Catalog.ParseEpisodes("{""meta"":{""videos"":[{""season"":0,""number"":1,""name"":""Extra""},{""season"":2,""episode"":1,""name"":""C"",""released"":""2999-01-01T00:00:00.000Z""},{""season"":1,""episode"":10,""name"":""B""},{""season"":1,""episode"":2,""name"":""A2""},{""season"":1,""episode"":1,""name"":""A1""},{""season"":1,""episode"":1,""name"":""again""},{""season"":1,""name"":""no number""}]}}")
+        Assert.Equal({"1x1 A1", "1x2 A2", "1x10 B", "2x1 C", "0x1 Extra"}, l.Select(Function(x) $"{x.Season}x{x.Number} {x.Title}"))
+        Assert.Equal("A2", Catalog.NextEpisode(l, Function(s, e) s = 1 AndAlso e = 1, Date.UtcNow).Title)
+        Assert.Equal("A1", Catalog.NextEpisode(l, Function(s, e) s = 1, Date.UtcNow).Title)
+        Assert.Empty(Catalog.ParseEpisodes("{""meta"":{}}"))
     End Sub
 End Class

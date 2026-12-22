@@ -28,6 +28,13 @@ Public Class CatalogEntry
     End Function
 End Class
 
+Public Class EpisodeInfo
+    Public Property Season As Integer
+    Public Property Number As Integer
+    Public Property Title As String = ""
+    Public Property Aired As Date?
+End Class
+
 Public Class SubtitleTrack
     Public Property Language As String = ""
     Public Property Name As String = ""
@@ -105,6 +112,33 @@ Public Module Catalog
         Dim t = TextTools.Normalize(it.Title)
         Dim m = found.FirstOrDefault(Function(e) TextTools.Normalize(e.Title) = t AndAlso (it.Year = 0 OrElse Math.Abs(e.Year - it.Year) <= 1))
         Return If(m?.Imdb, "")
+    End Function
+
+    ''' <summary>All episodes in order: season 1, 2, 3 … and the specials (season 0) last.</summary>
+    Public Async Function EpisodesAsync(imdb As String, ct As CancellationToken) As Task(Of List(Of EpisodeInfo))
+        Return ParseEpisodes(Await Http.GetStringAsync($"{Base}/meta/series/{imdb}.json", ct).ConfigureAwait(False))
+    End Function
+
+    Public Function ParseEpisodes(json As String) As List(Of EpisodeInfo)
+        Dim res As New List(Of EpisodeInfo), seen As New HashSet(Of (Integer, Integer))
+        Dim arr = TryCast(JsonNode.Parse(json)?("meta")?("videos"), JsonArray)
+        If arr Is Nothing Then Return res
+        For Each n In arr
+            Dim s = Function(k As String) If(TypeOf n(k) Is JsonValue, n(k).ToString(), "")
+            Dim e As New EpisodeInfo With {.Title = If(s("name") <> "", s("name"), s("title"))}
+            Dim season, number As Integer, d As Date
+            If Not Integer.TryParse(s("season"), season) OrElse Not Integer.TryParse(If(s("episode") <> "", s("episode"), s("number")), number) OrElse number <= 0 OrElse Not seen.Add((season, number)) Then Continue For
+            e.Season = season : e.Number = number
+            If Date.TryParse(If(s("released") <> "", s("released"), s("firstAired")), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, d) Then e.Aired = d
+            res.Add(e)
+        Next
+        Return res.OrderBy(Function(x) If(x.Season = 0, Integer.MaxValue, x.Season)).ThenBy(Function(x) x.Number).ToList()
+    End Function
+
+    ''' <summary>The first aired episode that was not watched. Specials are never chosen by themselves.</summary>
+    Public Function NextEpisode(all As List(Of EpisodeInfo), watched As Func(Of Integer, Integer, Boolean), now As Date) As EpisodeInfo
+        Dim main = all.Where(Function(x) x.Season > 0 AndAlso (Not x.Aired.HasValue OrElse x.Aired.Value <= now)).ToList()
+        Return If(main.FirstOrDefault(Function(x) Not watched(x.Season, x.Number)), main.FirstOrDefault())
     End Function
 
     Public Async Function PosterAsync(url As String, ct As CancellationToken) As Task(Of Byte())

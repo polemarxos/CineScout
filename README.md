@@ -8,14 +8,17 @@
 
 ![Windows](docs/windows-el.png)
 
+![Σειρές](docs/windows-series-el.png)
+
 ![Player](docs/windows-player-el.png)
 
-<p><img src="docs/android-discover.png" width="240" alt="Ανακάλυψη"> <img src="docs/android-list.png" width="240" alt="Λίστα"> <img src="docs/android-results.png" width="240" alt="Αποτελέσματα"> <img src="docs/android-server.png" width="240" alt="Διακομιστής"></p>
+<p><img src="docs/android-discover.png" width="240" alt="Ανακάλυψη"> <img src="docs/android-list.png" width="240" alt="Λίστα"> <img src="docs/android-episodes-el.png" width="240" alt="Επεισόδια"> <img src="docs/android-results.png" width="240" alt="Αποτελέσματα"> <img src="docs/android-server.png" width="240" alt="Διακομιστής"></p>
 
 ## Τι κάνει
 
 - **Ανακάλυψη:** δημοφιλή, νέα της χρονιάς και προτεινόμενα, σε ταινίες και σειρές, ανά είδος και με αναζήτηση. Αφίσα, βαθμολογία IMDb και περίληψη.
 - **Προβολή** όσο κατεβαίνει το torrent, με δικό του player: αλλαγή ήχου, υπότιτλοι, συνέχεια από εκεί που έμεινες. Το βίντεο σβήνεται όταν κλείνεις τον player.
+- **Σειρές** με σεζόν και επεισόδια στη σειρά, τίτλο, ημερομηνία, τι έχεις δει και πού σταμάτησες.
 - **Υπότιτλοι** μόνοι τους, πρώτα ελληνικοί και μετά αγγλικοί, ή από δικό σου αρχείο.
 - **Λίστες:** εξαγωγές από IMDb, Letterboxd και Trakt, οποιοδήποτε CSV με στήλη τίτλου, ή κείμενο με έναν τίτλο ανά γραμμή (`Metropolis (1927)`, `The Lone Ranger S01E03`).
 - **Αναζήτηση** ενός τίτλου ή ολόκληρης της λίστας. Ο σωστός τίτλος μπαίνει πρώτος, μετά μετράνε η ποιότητα που θέλεις και τα seeds.
@@ -29,7 +32,8 @@
 1. Αποσυμπίεσε το `CineScout-win-x64.zip` σε έναν φάκελο όπου μπορείς να γράψεις (όχι στο Program Files) και άνοιξε το `CineScout.exe`.
 2. **Διακομιστής… → Εγκατάσταση Prowlarr.** Κατεβαίνει από την επίσημη σελίδα του, ελέγχεται το SHA-256 και μπαίνει στον φάκελο `tools`. Χωρίς υπηρεσία Windows, χωρίς δικαιώματα διαχειριστή.
 3. Σημείωσε τον κωδικό που εμφανίζεται (έχει κουμπί «Αντιγραφή»), πάτησε **Άνοιγμα Prowlarr** και πρόσθεσε τους indexers σου. Το CineScout δεν περιέχει κανέναν.
-4. Για την «Λήψη», πρόσθεσε το πρόγραμμά σου στο Prowlarr: *Settings → Download Clients*.
+   Έχεις ήδη Prowlarr; Σε εκείνο: *System → Backup → Backup Now* και κατέβασε το zip. Στο CineScout: **Διακομιστής… → Εισαγωγή ρυθμίσεων…**. Το αντίγραφο μένει ως `tools\prowlarr-defaults.zip` και χρησιμοποιείται μόνο του σε νέα εγκατάσταση. Περιέχει τα κλειδιά των indexers σου, οπότε μην το μοιράζεσαι.
+4. Για τη, πρόσθεσε το πρόγραμμά σου στο Prowlarr: *Settings → Download Clients*.
 
 **Κινητό:** τσέκαρε «Να συνδέονται κινητά…», πάτησε **Σύνδεση κινητού…** και σάρωσε τον κωδικό από το CineScout του κινητού. Χρειάζεται το ίδιο Wi-Fi και ο υπολογιστής ανοιχτός.
 
@@ -72,6 +76,7 @@ See what is popular or load your own list, and CineScout looks up every movie an
 
 - **Discover:** popular, new and recommended movies and series, by genre or by search, with posters and IMDb ratings.
 - **Watch** while the torrent downloads, in a built-in player with audio and subtitle choice that remembers where you stopped. The video is removed when the player closes.
+- **Series** as seasons and episodes in order, with titles, dates, what you watched and where you stopped.
 - **Subtitles** load by themselves, Greek first and then English, or from your own file.
 - **Lists:** IMDb, Letterboxd and Trakt exports, any CSV with a title column, or text with one title per line.
 - **Search** one title or the whole list. The right title comes first, then your preferred quality and seeders.
@@ -80,7 +85,7 @@ See what is popular or load your own list, and CineScout looks up every movie an
 - **Updates** from inside the app, checked with SHA-256.
 - **Portable Prowlarr** for Windows with one button: official download, SHA-256 check, no service, no administrator rights.
 
-**Start:** unzip `CineScout-win-x64.zip` to a folder you can write to, open `CineScout.exe`, press **Server… → Install Prowlarr**, write down the password (there is a Copy button), then add your indexers in Prowlarr. CineScout comes with none. For the phone, tick "Allow phones…", press **Connect phone…** and scan the code (same Wi-Fi).
+**Start:** unzip `CineScout-win-x64.zip` to a folder you can write to, open `CineScout.exe`, press **Server… → Install Prowlarr**, write down the password (there is a Copy button), then add your indexers in Prowlarr. CineScout comes with none. To bring them from another Prowlarr, make a backup there (*System → Backup*) and use **Server… → Import settings…**; a copy stays as `tools\prowlarr-defaults.zip` and is used by a new installation. It contains your indexers' keys, so don't share it. For the phone, tick "Allow phones…", press **Connect phone…** and scan the code (same Wi-Fi).
 
 The server starts closed: this computer only, sign-in required. On the home network it uses plain HTTP, so don't open its port to the internet. While watching a torrent, other people can see your IP address and receive parts of the video; use Network to hide your address. Use it only for content you have the right to download.
 

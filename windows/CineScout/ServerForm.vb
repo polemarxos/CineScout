@@ -10,7 +10,7 @@ Public Class ServerForm
     Private _busy As Boolean
 
     Private ReadOnly lState As Label = Ui.Lbl("", Ui.Dim2), lMsg As Label = Ui.Lbl("", Ui.Dim2), lTest As Label = Ui.Lbl("", Ui.Dim2)
-    Private ReadOnly bInstall, bStart, bOpen, bPhone, bFire, bPass As Button
+    Private ReadOnly bInstall, bStart, bOpen, bPhone, bFire, bPass, bImport As Button
     Private ReadOnly cLan, cStart, cKeep As CheckBox
     Private ReadOnly tUrl As TextBox = Ui.Txt(300), tKey As TextBox = Ui.Txt(300)
     Private ReadOnly tUser As TextBox = Ui.Txt(220), tPass As TextBox = Ui.Txt(220)
@@ -30,6 +30,7 @@ Public Class ServerForm
         bOpen = Ui.Btn(L("Open Prowlarr", "Άνοιγμα Prowlarr"), Sub() Ui.OpenShell(_srv.LocalUrl))
         bPhone = Ui.Btn(L("Connect phone…", "Σύνδεση κινητού…"), AddressOf PhoneClick)
         bPass = Ui.Btn(L("New password", "Νέος κωδικός"), AddressOf PassClick)
+        bImport = Ui.Btn(L("Import settings…", "Εισαγωγή ρυθμίσεων…"), AddressOf ImportClick)
         bFire = Ui.Btn(L("Allow in firewall", "Άδεια στο τείχος προστασίας"), AddressOf FireClick)
         cLan = Ui.Chk(L("Allow phones and other devices in my home network", "Να συνδέονται κινητά και άλλες συσκευές του σπιτιού"), srv.IsInstalled AndAlso srv.LanAllowed)
         cStart = Ui.Chk(L("Start Prowlarr together with CineScout", "Εκκίνηση του Prowlarr μαζί με το CineScout"), s.StartServer)
@@ -51,7 +52,7 @@ Public Class ServerForm
         Dim line As New Panel With {.Height = 1, .Width = 580, .BackColor = Ui.Line, .Margin = New Padding(0, 8, 0, 10)}
         Dim t = Ui.Stack(
             Ui.Lbl(L("Portable Prowlarr on this computer", "Portable Prowlarr σε αυτόν τον υπολογιστή"), size:=12, bold:=True), intro, lState,
-            Ui.Flow(bInstall, bStart, bOpen, bPhone), bar, cLan, cStart, cKeep, Ui.Flow(bPass, bFire), lMsg, pLogin, line,
+            Ui.Flow(bInstall, bStart, bOpen, bPhone), bar, cLan, cStart, cKeep, Ui.Flow(bImport, bPass, bFire), lMsg, pLogin, line,
             Ui.Lbl(L("Or a Prowlarr that already runs", "Ή ένα Prowlarr που ήδη τρέχει"), size:=12, bold:=True),
             Ui.Flow(Ui.Lbl(L("Address", "Διεύθυνση")), tUrl), Ui.Flow(Ui.Lbl(L("API key", "Κλειδί API")), tKey),
             Ui.Flow(Ui.Btn(L("Test and use", "Δοκιμή και χρήση"), AddressOf TestClick), Ui.Btn(L("Close", "Κλείσιμο"), Sub() Close())), lTest)
@@ -85,6 +86,7 @@ Public Class ServerForm
         For Each c As Control In New Control() {bOpen, bPass}
             c.Enabled = _running AndAlso Not _busy
         Next
+        bImport.Enabled = i AndAlso Not _busy
         bPhone.Enabled = _running AndAlso _srv.LanAllowed AndAlso Not _busy
         bFire.Enabled = i AndAlso _srv.LanAllowed AndAlso Not _busy
     End Sub
@@ -112,6 +114,8 @@ Public Class ServerForm
 
     Private Async Sub InstallClick(o As Object, e As EventArgs)
         Dim first = Not _srv.IsInstalled
+        Dim found As (Indexers As Integer, Clients As Integer) = (0, 0)
+        Dim defaults = first AndAlso File.Exists(_srv.DefaultsPath)
         Dim pass = PortableServer.NewPassword()
         bar.Value = 0 : bar.Visible = True
         Dim p As New Progress(Of Double)(Sub(v) If Not IsDisposed Then bar.Value = Math.Min(100, CInt(v * 100)))
@@ -120,7 +124,11 @@ Public Class ServerForm
                 Await _srv.StopAsync()
                 Await _srv.InstallAsync(p, CancellationToken.None)
                 Say(L("Starting Prowlarr…", "Ξεκινά το Prowlarr…"))
-                Await _srv.StartAsync(CancellationToken.None)
+                If defaults Then
+                    found = Await _srv.ImportAsync(_srv.DefaultsPath, ProxyPort(), NetEngine.Token, CancellationToken.None)
+                Else
+                    Await _srv.StartAsync(CancellationToken.None)
+                End If
                 If first Then
                     Using c As New ProwlarrClient(_srv.LocalUrl, _srv.ApiKey)
                         Await c.SetLoginAsync("cinescout", pass, CancellationToken.None)
@@ -129,11 +137,12 @@ Public Class ServerForm
             End Function)
         If Not ok Then Return
         _set.UsePortable = True : _set.Url = _srv.LocalUrl : _set.ApiKey = _srv.ApiKey
-        If first Then ShowLogin(pass) Else Say(L("Prowlarr is up to date.", "Το Prowlarr είναι ενημερωμένο."), Ui.Good)
+        If defaults Then _set.ProxySet = _set.Net <> NetMode.Direct
+        If first Then ShowLogin(pass, If(defaults, Imported(found), "")) Else Say(L("Prowlarr is up to date.", "Το Prowlarr είναι ενημερωμένο."), Ui.Good)
     End Sub
 
-    Private Sub ShowLogin(pass As String)
-        Say(L("Done. Sign in to Prowlarr with:", "Έτοιμο. Σύνδεση στο Prowlarr με:"), Ui.Good)
+    Private Sub ShowLogin(pass As String, Optional before As String = "")
+        Say(before & L("Done. Sign in to Prowlarr with:", "Έτοιμο. Σύνδεση στο Prowlarr με:"), Ui.Good)
         tUser.Text = "cinescout" : tPass.Text = pass
         pLogin.Visible = True
     End Sub
@@ -162,6 +171,40 @@ Public Class ServerForm
         f.WrapContents = False
         Return f
     End Function
+
+    Private Function ProxyPort() As Integer
+        Return If(_set.Net = NetMode.Direct, 0, If(NetEngine.ProxyPort > 0, NetEngine.ProxyPort, 9))
+    End Function
+
+    Private Shared Function Imported(n As (Indexers As Integer, Clients As Integer)) As String
+        Return L($"Imported: {n.Indexers} indexers, {n.Clients} download clients.", $"Εισαγωγή: {n.Indexers} indexers, {n.Clients} προγράμματα λήψης.") & vbCrLf
+    End Function
+
+    ''' <summary>Takes the backup file of another Prowlarr. The portable one gets a new password.</summary>
+    Private Async Sub ImportClick(o As Object, e As EventArgs)
+        Dim name As String
+        Using d As New OpenFileDialog With {.Filter = "Prowlarr backup|*.zip", .Title = L("Backup of the other Prowlarr (System, Backup)", "Αντίγραφο του άλλου Prowlarr (System, Backup)")}
+            Dim usual = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Prowlarr", "Backups")
+            If Directory.Exists(usual) Then d.InitialDirectory = usual
+            If d.ShowDialog(Me) <> DialogResult.OK Then Return
+            name = d.FileName
+        End Using
+        If MessageBox.Show(Me, L("The indexers, download clients and other settings of the portable Prowlarr will be replaced by those in the backup. Links to Sonarr, Radarr and similar apps are imported switched off, so that two Prowlarrs don't change them." & vbCrLf & vbCrLf & "Continue?",
+                                 "Οι indexers, τα προγράμματα λήψης και οι άλλες ρυθμίσεις του portable Prowlarr θα αντικατασταθούν από αυτά του αντιγράφου. Οι συνδέσεις με Sonarr, Radarr και παρόμοια μπαίνουν απενεργοποιημένες, για να μην τα αλλάζουν δύο Prowlarr." & vbCrLf & vbCrLf & "Συνέχεια;"),
+                           "CineScout", MessageBoxButtons.YesNo, MessageBoxIcon.Question) <> DialogResult.Yes Then Return
+        Dim pass = PortableServer.NewPassword()
+        Dim found As (Indexers As Integer, Clients As Integer) = (0, 0)
+        If Not Await Work(L("Importing the settings…", "Εισαγωγή ρυθμίσεων…"),
+            Async Function()
+                found = Await _srv.ImportAsync(name, ProxyPort(), NetEngine.Token, CancellationToken.None)
+                Using c As New ProwlarrClient(_srv.LocalUrl, _srv.ApiKey)
+                    Await c.SetLoginAsync("cinescout", pass, CancellationToken.None)
+                End Using
+            End Function) Then Return
+        _set.UsePortable = True : _set.Url = _srv.LocalUrl : _set.ApiKey = _srv.ApiKey
+        _set.ProxySet = _set.Net <> NetMode.Direct
+        ShowLogin(pass, Imported(found))
+    End Sub
 
     Private Async Sub PassClick(o As Object, e As EventArgs)
         Dim pass = PortableServer.NewPassword()
@@ -235,7 +278,7 @@ Public Class ServerForm
     Friend Sub Demo()
         lState.Text = L("Running at ", "Τρέχει στο ") & "http://127.0.0.1:9696" : lState.ForeColor = Ui.Good
         bInstall.Text = L("Update Prowlarr", "Ενημέρωση Prowlarr") : bStart.Text = L("Stop", "Διακοπή") : cLan.Checked = True
-        For Each c As Control In New Control() {bInstall, bStart, bOpen, bPhone, bPass, bFire, cLan, cStart, cKeep}
+        For Each c As Control In New Control() {bInstall, bStart, bOpen, bPhone, bPass, bImport, bFire, cLan, cStart, cKeep}
             c.Enabled = True
         Next
         ShowLogin("example-only")

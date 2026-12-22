@@ -163,6 +163,11 @@ Public Module Ui
                 Case Else : Return L("The network engine did not start. ", "Η μηχανή δικτύου δεν ξεκίνησε. ") & If(x.Message = x.Code, "", x.Message)
             End Select
         End If
+        Dim m = TryCast(ex, ImportException)
+        If m IsNot Nothing Then
+            Return If(m.Code = "notbackup", L("This is not a Prowlarr backup. In the other Prowlarr open System, Backup, press Backup Now and download the zip file.", "Αυτό δεν είναι αντίγραφο του Prowlarr. Στο άλλο Prowlarr άνοιξε System, Backup, πάτησε Backup Now και κατέβασε το αρχείο zip."),
+                L("Prowlarr did not start with these settings, so the old ones are back. If the other Prowlarr is newer, press Update Prowlarr first. ", "Το Prowlarr δεν ξεκίνησε με αυτές τις ρυθμίσεις, οπότε γύρισαν οι παλιές. Αν το άλλο Prowlarr είναι νεότερο, πάτησε πρώτα «Ενημέρωση Prowlarr». ") & m.Message)
+        End If
         If TypeOf ex Is HttpRequestException Then Return L("Can't reach the server. Is Prowlarr running?", "Δεν υπάρχει σύνδεση με τον διακομιστή. Τρέχει το Prowlarr;")
         If TypeOf ex Is TaskCanceledException Then Return L("The server took too long to answer.", "Ο διακομιστής άργησε πολύ να απαντήσει.")
         Return ex.Message

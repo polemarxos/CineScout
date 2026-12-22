@@ -146,7 +146,7 @@ class PlayerActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         if (!::req.isInitialized) return
-        if (length > 0 && time > 0) prefs.edit().apply { if (time > length * 0.94 || time < 60_000) remove(req.item.key) else putInt(req.item.key, (time / 1000).toInt()) }.apply()
+        if (length > 0 && time > 0) prefs.edit().apply { if (time > length * 0.94) putBoolean("w:" + req.item.key, true); if (time > length * 0.94 || time < 60_000) remove(req.item.key) else putInt(req.item.key, (time / 1000).toInt()) }.apply()
         val p = player; val v = vlc
         p?.setEventListener(null); p?.detachViews()
         thread { p?.stop(); p?.release(); v?.release(); NetEngine.stopWatching() }

@@ -17,7 +17,7 @@ Imports System.Xml.Linq
 ''' A portable Prowlarr: program and data live in the "tools" folder next to the app.
 ''' No Windows service and no administrator rights; copy the folder and it moves with you.
 ''' </summary>
-Public Class PortableServer
+Partial Public Class PortableServer
     Public ReadOnly Property ProgramDir As String
     Public ReadOnly Property DataDir As String
     Private ReadOnly _tools As String
