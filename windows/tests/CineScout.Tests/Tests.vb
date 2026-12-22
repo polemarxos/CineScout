@@ -96,7 +96,7 @@ Public Class CoreTests
         Dim dir = Directory.CreateTempSubdirectory("cinescout test ").FullName
         Dim s As New PortableServer(dir)
         Await s.InstallAsync(Nothing, CancellationToken.None)
-        Assert.True(s.IsInstalled) : Assert.False(s.LanAllowed)
+        Assert.True(s.IsInstalled) : Assert.True(s.LanAllowed)
         Await s.StartAsync(CancellationToken.None)
         Using c As New ProwlarrClient(s.LocalUrl, s.ApiKey)
             Assert.StartsWith("3.", Await c.VersionAsync(CancellationToken.None))
@@ -114,13 +114,30 @@ Public Class CoreTests
             Dim wrong = Await h.PostAsync(s.LocalUrl & "/login", New Net.Http.FormUrlEncodedContent(New Dictionary(Of String, String) From {{"username", "cinescout"}, {"password", "no"}}))
             Assert.Contains("loginFailed", If(wrong.Headers.Location?.ToString(), ""))
         End Using
+        ' open to the home by itself: it answers on the address of this computer, but only with the key
+        Dim ip = Home.Address()
+        If OperatingSystem.IsWindows() Then Assert.NotEqual("", ip)
+        If ip = "" Then ip = Net.Dns.GetHostAddresses(Net.Dns.GetHostName()).First(Function(x) x.AddressFamily = Net.Sockets.AddressFamily.InterNetwork AndAlso Not Net.IPAddress.IsLoopback(x)).ToString() ' a computer without a home network
+        Assert.Equal($"http://{ip}:{s.Port}", s.LanUrl(ip))
+        Using c As New ProwlarrClient(s.LanUrl(ip), s.ApiKey), bad As New ProwlarrClient(s.LanUrl(ip), New String("0"c, 32))
+            Assert.StartsWith("3.", Await c.VersionAsync(CancellationToken.None))
+            Assert.Equal(401, (Await Assert.ThrowsAsync(Of ProwlarrException)(Function() bad.VersionAsync(CancellationToken.None))).Code)
+        End Using
+        Assert.Contains(s.LogFiles(), Function(f) Path.GetFileName(f).StartsWith("prowlarr.debug", StringComparison.Ordinal))
         Await ImportsABackup(s)
         Dim key = s.ApiKey
         Await s.StopAsync()
         Assert.False(Await s.IsRunningAsync())
-        s.SetLan(True) : Assert.True(s.LanAllowed)
+        ' an older copy that was closed and not talkative: it is settled at the next start, and while it runs
+        s.WantLan = False : s.WantDebug = False : Assert.False(s.Settled)
         Await s.StartAsync(CancellationToken.None)
-        Assert.Equal(key, s.ApiKey) : Assert.True(s.LanAllowed)
+        Assert.Equal(key, s.ApiKey) : Assert.False(s.LanAllowed) : Assert.True(s.Settled)
+        Using c As New ProwlarrClient($"http://{ip}:{s.Port}", s.ApiKey)
+            Await Assert.ThrowsAsync(Of Net.Http.HttpRequestException)(Function() c.VersionAsync(CancellationToken.None))
+        End Using
+        s.WantLan = True : s.WantDebug = True
+        Await s.SettleAsync()
+        Assert.True(s.LanAllowed) : Assert.True(Await s.IsRunningAsync()) : Assert.Equal(key, s.ApiKey)
         Await s.StopAsync()
         Directory.Delete(dir, True)
     End Function
@@ -301,7 +318,7 @@ Public Class CoreTests
     <Fact> Public Async Function SyncWithThePhoneApp() As Task
         Dim f = Environment.GetEnvironmentVariable("CINESCOUT_SYNC_CODE")
         If f = "" Then Return
-        Dim l = Lib1(""), items As New List(Of MediaItem) From {New MediaItem With {.Title = "Στέλλα", .Year = 1955}, New MediaItem With {.Title = "From the computer"}}, t As New SyncTable, asked = 0
+        Dim l = Lib1(""), items As New List(Of MediaItem) From {New MediaItem With {.Title = "Στέλλα", .Year = 1955}, New MediaItem With {.Title = "From the computer"}}, t As New SyncTable, asked = 0, paired = False
         l.Watched.Add(New MediaItem With {.Title = "Seen", .Year = 2000}.Key())
         Dim key = SyncCrypt.NewKey()
         Using s As New SyncServer(key, 9870, Function(json)
@@ -309,16 +326,183 @@ Public Class CoreTests
                                                  If t.Merge(SyncTable.FromJson(json), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) Then l.Apply(t, items)
                                                  asked += 1
                                                  Return Task.FromResult(t.ToJson())
-                                             End Function)
+                                             End Function) With {.Find = Function(x) Home.Answer(x, key, "PC", 9696, 9870), .Pair = Function(name, code, ip)
+                                                                                                                        paired = True
+                                                                                                                        Return Task.FromResult("cinescout://pair?u=http%3A%2F%2F127.0.0.1%3A9696&k=" & code)
+                                                                                                                    End Function}, beacon As New HomeBeacon(Function(x) Home.Answer(x, key, "PC", 9696, s.Port))
             File.WriteAllText(f, Pairing.Create("", "", "127.0.0.1:" & s.Port, key))
             For i = 1 To 400
-                If asked >= 2 Then Exit For
+                If asked >= 2 AndAlso paired Then Exit For
                 Await Task.Delay(500)
             Next
             Await Task.Delay(3000)
         End Using
         Assert.Equal({"From the computer", "From the phone", "Στέλλα"}, items.Select(Function(x) x.Title).Order(StringComparer.Ordinal))
         Assert.Equal(777, l.Entries.Single().At) : Assert.Equal("tt0017136", l.Entries(0).Item.ImdbId)
+    End Function
+
+    <Fact> Public Sub TheLogHasNoSecrets()
+        DebugLog.Hide("my secret word")
+        For Each x In {
+            ("GET http://1.2.3.4:9696/1/download?apikey=abc123&link=xyz&file=a", "GET http://1.2.3.4:9696/1/download?apikey=***&link=xyz&file=a"),
+            ("X-Api-Key: 0123abcd", "X-Api-Key: ***"),
+            ("PrivateKey = aGVsbG8=", "PrivateKey = ***"),
+            ("magnet:?xt=urn:btih:ABCDEF0123456789ABCDEF0123456789ABCDEF01&tr=x", "magnet:***ABCDEF"),
+            ("http://127.0.0.1:5/0123456789abcdef0123456789abcdef01234567/stats", "http://127.0.0.1:5/0123***/stats"),
+            ("C:\Users\Maria\Videos\a.mkv", "C:\Users\***\Videos\a.mkv"),
+            ("it is my secret word here", "it is *** here"),
+            ("Searching 3/9: The Kid (1921)", "Searching 3/9: The Kid (1921)")}
+            Assert.Equal(x.Item2, DebugLog.Clean(x.Item1))
+        Next
+        Dim root = Directory.CreateTempSubdirectory("cs log ").FullName, old = DebugLog.Folder
+        Try
+            DebugLog.Folder = Path.Combine(root, "logs")
+            DebugLog.Write("test", "hello token=abcdef")
+            File.WriteAllText(Path.Combine(root, "prowlarr.debug.txt"), "url?passkey=zzz9")
+            Dim zip = Path.Combine(root, "x.zip")
+            DebugLog.Save(zip, "about apikey=abc", {Path.Combine(root, "prowlarr.debug.txt"), Path.Combine(root, "missing.txt")})
+            Using z = IO.Compression.ZipFile.OpenRead(zip)
+                Assert.Equal(3, z.Entries.Count)
+                For Each e In z.Entries
+                    Using t As New StreamReader(e.Open())
+                        Dim all = t.ReadToEnd()
+                        Assert.Contains("***", all) : Assert.DoesNotContain("abc", all) : Assert.DoesNotContain("zzz9", all)
+                    End Using
+                Next
+            End Using
+            DebugLog.Folder = Path.Combine(root, "many")
+            For i = 1 To 1200
+                DebugLog.Write("test", New String("x"c, 5000))
+            Next
+            Assert.Equal(3, Directory.GetFiles(DebugLog.Folder).Length)
+            Assert.True(Directory.GetFiles(DebugLog.Folder).Sum(Function(f) New FileInfo(f).Length) < 7_000_000)
+        Finally
+            DebugLog.Folder = old
+            Directory.Delete(root, True)
+        End Try
+    End Sub
+
+    <Fact> Public Sub TheHomeAddressIsTheRealOne()
+        Dim eth = Net.NetworkInformation.NetworkInterfaceType.Ethernet, s = Function(ip As String, router As Boolean, name As String) Home.Score(Net.IPAddress.Parse(ip), router, eth, name)
+        Dim real = s("192.168.1.20", True, "Intel(R) Wi-Fi 6E")
+        For Each other In {s("172.25.0.1", False, "Hyper-V Virtual Ethernet Adapter vEthernet (WSL)"), s("10.8.0.2", True, "TAP-Windows Adapter V9"), s("192.168.56.1", False, "VirtualBox Host-Only"), s("169.254.3.3", False, "x"), s("93.184.216.34", True, "PPP")}
+            Assert.True(real > other)
+        Next
+        Assert.True(s("192.168.1.20", True, "Hyper-V Virtual Ethernet Adapter") > s("10.8.0.2", False, "TAP-Windows")) ' the only way out may be a virtual card
+        Assert.Equal(-1, s("169.254.3.3", False, "x"))
+        ' the phone app has the same numbers in its test
+        Dim key = New String("0"c, 62) & "ff"
+        Assert.Contains("ce1250c1f3ce88e781f057888cf11fdaa7c5184e87921ec1a4ad3d5599663bcf", Home.Answer("abcdefgh", key, "PC", 9696, 9797))
+        Assert.Equal("827750", PhonePairing.Digits({1, 2}, {3}))
+        Assert.Equal("", Home.Nonce("{""cinescout"":""find"",""x"":""short""}")) : Assert.Equal("", Home.Nonce("nonsense")) : Assert.Equal("", Home.Nonce("[]")) : Assert.Equal("12345678", Home.Nonce("{""cinescout"":""find"",""x"":""12345678""}"))
+    End Sub
+
+    <Fact> Public Async Function APhoneIsFoundAndAllowed() As Task
+        Using b As New HomeBeacon(Function(x) "me " & x, 9799), u As New Net.Sockets.UdpClient(0, Net.Sockets.AddressFamily.InterNetwork)
+            Await u.SendAsync(Text.Encoding.UTF8.GetBytes("nonsense"), New Net.IPEndPoint(Net.IPAddress.Loopback, 9799))
+            Await u.SendAsync(Text.Encoding.UTF8.GetBytes("{""cinescout"":""find"",""x"":""12345678""}"), New Net.IPEndPoint(Net.IPAddress.Loopback, 9799))
+            Dim r = Await u.ReceiveAsync().WaitAsync(TimeSpan.FromSeconds(10))
+            Assert.Equal("me 12345678", Text.Encoding.UTF8.GetString(r.Buffer))
+        End Using
+        Dim shown = "", allow = True
+        Using s As New SyncServer(SyncCrypt.NewKey(), 9895, Function(t) Task.FromResult(t)) With {.Find = Function(x) "found " & x, .Pair = Function(name, code, ip)
+                                                                                                                                                                      shown = name & "|" & code & "|" & ip
+                                                                                                                                                                      Return Task.FromResult(If(allow, "cinescout://pair?x", ""))
+                                                                                                                                                                  End Function}, h As New Net.Http.HttpClient()
+            Dim post = Async Function(path As String, body As String) Await h.PostAsync($"http://127.0.0.1:{s.Port}{path}", New Net.Http.StringContent(body))
+            Assert.Equal("found 12345678", Await (Await post("/find", "{""cinescout"":""find"",""x"":""12345678""}")).Content.ReadAsStringAsync())
+            Dim start = Async Function() As Task(Of (Net.Http.HttpResponseMessage, String, System.Security.Cryptography.ECDiffieHellman, Byte()))
+                            Dim mine = System.Security.Cryptography.ECDiffieHellman.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256), salt = System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)
+                            Dim promise = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(mine.ExportSubjectPublicKeyInfo().Concat(salt).ToArray()))
+                            Dim a = Await post("/pair1", New Text.Json.Nodes.JsonObject From {{"n", "Κινητό"}, {"c", promise}}.ToJsonString())
+                            Return (a, Await a.Content.ReadAsStringAsync(), mine, salt)
+                        End Function
+            Dim one = Await start()
+            Assert.Equal(200, CInt(one.Item1.StatusCode))
+            Assert.Equal(429, CInt((Await start()).Item1.StatusCode)) ' one at a time
+            Dim n = Text.Json.Nodes.JsonNode.Parse(one.Item2), pc = Convert.FromBase64String(n("p").ToString()), my = one.Item3.ExportSubjectPublicKeyInfo()
+            Dim b2 = Await post("/pair2", New Text.Json.Nodes.JsonObject From {{"id", n("id").ToString()}, {"p", Convert.ToBase64String(my)}, {"r", Convert.ToHexString(one.Item4)}}.ToJsonString())
+            Assert.Equal(200, CInt(b2.StatusCode))
+            Assert.Equal("Κινητό|" & PhonePairing.Digits(my, pc) & "|127.0.0.1", shown)
+            Using p = System.Security.Cryptography.ECDiffieHellman.Create()
+                Dim used As Integer
+                p.ImportSubjectPublicKeyInfo(pc, used)
+                Dim key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(one.Item3.DeriveRawSecretAgreement(p.PublicKey).Concat(Text.Encoding.ASCII.GetBytes(PhonePairing.Purpose)).ToArray()))
+                Assert.Equal("cinescout://pair?x", SyncCrypt.Open(key, Await b2.Content.ReadAsByteArrayAsync(), PhonePairing.Purpose))
+            End Using
+            ' another key than the promised one is refused without a question, and then there is a pause
+            shown = ""
+            Dim two = Await start(), n2 = Text.Json.Nodes.JsonNode.Parse(two.Item2)
+            Dim c2 = Await post("/pair2", New Text.Json.Nodes.JsonObject From {{"id", n2("id").ToString()}, {"p", Convert.ToBase64String(my)}, {"r", Convert.ToHexString(two.Item4)}}.ToJsonString())
+            Assert.Equal(403, CInt(c2.StatusCode)) : Assert.Equal("", shown)
+            Assert.Equal(429, CInt((Await start()).Item1.StatusCode))
+            Assert.Equal(404, CInt((Await post("/pair2", "{""id"":""x"",""p"":"""",""r"":""""}")).StatusCode))
+            Assert.Equal(400, CInt((Await post("/pair1", "nonsense")).StatusCode))
+        End Using
+    End Function
+
+    <Fact> Public Sub TheAddressFromOutside()
+        Assert.Equal(("", "", True), Home.Outside(" ", 9696, "", 9797))
+        Assert.Equal(("http://100.101.102.103:9696", "http://100.101.102.103:9797/sync", True), Home.Outside("100.101.102.103", 9696, "", 9797))
+        Assert.Equal(("http://pc.tail1.ts.net:9696/p", "", True), Home.Outside("pc.tail1.ts.net", 9696, "/p", 0))
+        Assert.Equal(("https://a.example.com", "https://a.example.com/sync", True), Home.Outside("https://a.example.com/", 9696, "", 9797))
+        Assert.False(Home.Outside("http://a.example.com:9696", 9696, "", 9797).Safe)
+        Assert.False(Home.Outside("203.0.113.7", 9696, "", 9797).Safe)
+        Assert.Equal("", Home.Outside("not an address", 9696, "", 9797).Server)
+        Assert.True(NetEngine.IsHome("100.64.0.1")) : Assert.False(NetEngine.IsHome("100.128.0.1"))
+        Dim code = Pairing.Create("http://192.168.1.10:9696", "k", "192.168.1.10:9797", "s", "https://a.example.com", "https://a.example.com/sync")
+        Assert.EndsWith("&o=https%3A%2F%2Fa.example.com&os=https%3A%2F%2Fa.example.com%2Fsync", code)
+    End Sub
+
+    ''' <summary>With a chosen network, not even the first request of a fresh Prowlarr may go another way.</summary>
+    <Fact> Public Async Function LiveFirstRequestUsesTheChosenNetwork() As Task
+        If Environment.GetEnvironmentVariable("PROWLARR_LIVE") <> "1" Then Return
+        Dim dir = Directory.CreateTempSubdirectory("cs first ").FullName, srv As New PortableServer(Path.Combine(dir, "tools")), seen As New Concurrent.ConcurrentQueue(Of String)
+        Dim l As New Net.Sockets.TcpListener(Net.IPAddress.Loopback, 0)
+        l.Start()
+        Dim t = Task.Run(Async Function()
+                             While True
+                                 Using c = Await l.AcceptTcpClientAsync()
+                                     Dim r As New StreamReader(c.GetStream()), head = "", row As String
+                                     Do
+                                         row = Await r.ReadLineAsync()
+                                         head &= row & vbLf
+                                     Loop Until String.IsNullOrEmpty(row)
+                                     seen.Enqueue(head)
+                                     Await c.GetStream().WriteAsync(Text.Encoding.ASCII.GetBytes(If(head.Contains("Proxy-Authorization"), "HTTP/1.1 502 No", "HTTP/1.1 407 Who" & vbCrLf & "Proxy-Authenticate: Basic realm=""x""") & vbCrLf & "Content-Length: 0" & vbCrLf & "Connection: close" & vbCrLf & vbCrLf))
+                                 End Using
+                             End While
+                         End Function)
+        Try
+            Await srv.InstallAsync(Nothing, CancellationToken.None)
+            ServerNet.Own = True : ServerNet.Mode = NetMode.NetworkCard : ServerNet.ProxyPort = CType(l.LocalEndpoint, Net.IPEndPoint).Port
+            NetEngine.Token = NetEngine.NewToken()
+            Await srv.StartAsync(CancellationToken.None)
+            For i = 1 To 120
+                If seen.Any(Function(x) x.Contains("Proxy-Authorization")) Then Exit For
+                Await Task.Delay(500)
+            Next
+            Assert.Contains(seen, Function(x) x.StartsWith("CONNECT ") AndAlso x.Contains("Proxy-Authorization"))
+            Assert.True(srv.Settled)
+            ' the package for another computer has the program, the settings and the key, but nothing private of this one
+            Dim zip = Path.Combine(dir, "x.zip")
+            Directory.CreateDirectory(Path.Combine(dir, "data")) : File.WriteAllText(Path.Combine(dir, "data", "cinescout.json"), "mine")
+            ServerPackage.Save(zip, dir, srv, "{""ServerOnly"":true}", "how", Nothing)
+            Using z = IO.Compression.ZipFile.OpenRead(zip)
+                Dim names = z.Entries.Select(Function(e) e.FullName).ToList()
+                Assert.Contains("CineScout-Server/tools/Prowlarr/" & PortableServer.ExeName, names) : Assert.Contains("CineScout-Server/tools/Prowlarr-data/prowlarr.db", names)
+                Assert.DoesNotContain(names, Function(x) x.Contains("logs") OrElse x.EndsWith(".zip"))
+                Using r As New StreamReader(z.GetEntry("CineScout-Server/data/cinescout.json").Open()), k As New StreamReader(z.GetEntry("CineScout-Server/tools/Prowlarr-data/config.xml").Open())
+                    Assert.Equal("{""ServerOnly"":true}", r.ReadToEnd()) : Assert.Contains(srv.ApiKey, k.ReadToEnd())
+                End Using
+            End Using
+            ServerNet.Own = False
+            Assert.False(srv.Settled) ' another way: it has to start again
+        Finally
+            ServerNet.Own = False : ServerNet.ProxyPort = 0 : ServerNet.Mode = NetMode.Direct
+        End Try
+        Await srv.StopAsync()
+        l.Stop()
     End Function
 
     <Fact> Public Async Function SyncServerNeedsTheKey() As Task
@@ -507,7 +691,7 @@ Public Class CoreTests
         Dim dir = Directory.CreateTempSubdirectory("cs import ").FullName
         CopyFolder(first.ProgramDir, Path.Combine(dir, "Prowlarr"))
         Dim s As New PortableServer(dir)
-        s.WriteFirstConfig(PortableServer.FreePort(9800))
+        s.WantLan = False : s.WriteFirstConfig(PortableServer.FreePort(9800))
         Await s.StartAsync(CancellationToken.None)
         Dim key = s.ApiKey, port = s.Port
         Using c As New ProwlarrClient(s.LocalUrl, key)

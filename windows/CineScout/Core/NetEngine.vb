@@ -95,17 +95,18 @@ Public Module NetEngine
         End Function
     End Class
 
-    Public Function Handler(Optional redirects As Boolean = True) As HttpClientHandler
-        Return New HttpClientHandler With {.AllowAutoRedirect = redirects, .UseProxy = True, .Proxy = New Route()}
+    Public Function Handler(Optional redirects As Boolean = True) As HttpMessageHandler
+        Return New DebugLog.HttpNotes(New HttpClientHandler With {.AllowAutoRedirect = redirects, .UseProxy = True, .Proxy = New Route()})
     End Function
 
     Public Function IsHome(host As String) As Boolean
         Dim h = host.Trim("["c, "]"c), ip As IPAddress = Nothing
-        If Not IPAddress.TryParse(h, ip) Then Return Not h.Contains("."c) OrElse h.EndsWith(".local", StringComparison.OrdinalIgnoreCase)
+        If Not IPAddress.TryParse(h, ip) Then Return Not h.Contains("."c) OrElse h.EndsWith(".local", StringComparison.OrdinalIgnoreCase) OrElse h.EndsWith(".ts.net", StringComparison.OrdinalIgnoreCase)
         If ip.IsIPv4MappedToIPv6 Then ip = ip.MapToIPv4()
         If IPAddress.IsLoopback(ip) OrElse ip.IsIPv6LinkLocal OrElse ip.IsIPv6UniqueLocal Then Return True
         If ip.AddressFamily <> AddressFamily.InterNetwork Then Return False
         Dim b = ip.GetAddressBytes()
+        If b(0) = 100 AndAlso b(1) >= 64 AndAlso b(1) <= 127 Then Return True
         Return b(0) = 10 OrElse (b(0) = 172 AndAlso b(1) >= 16 AndAlso b(1) <= 31) OrElse (b(0) = 192 AndAlso b(1) = 168) OrElse (b(0) = 169 AndAlso b(1) = 254)
     End Function
 
@@ -141,12 +142,21 @@ Public Module NetEngine
     Public Async Function StartAsync(newMode As NetMode, card As String, wireGuard As String, dataDir As String, detach As Boolean) As Task
         Await StopAsync().ConfigureAwait(False)
         Mode = newMode
+        Dim r = Await LaunchAsync(newMode, card, wireGuard, dataDir, detach, ProxyPort, "engine").ConfigureAwait(False)
+        ProxyPort = r.ProxyPort : ControlUrl = r.Url
+        _process = r.Program : _detached = detach
+    End Function
+
+    ''' <summary>Starts one engine. The app has one; the portable Prowlarr gets its own when it has its own network.</summary>
+    Friend Async Function LaunchAsync(newMode As NetMode, card As String, wireGuard As String, dataDir As String, detach As Boolean, port As Integer, log As String) As Task(Of (Program As Process, ProxyPort As Integer, Url As String))
         If Token = "" Then Token = NewToken()
         If Not File.Exists(ExePath) Then Throw New NetException("missing", ExePath)
         Dim psi As New ProcessStartInfo(ExePath) With {.UseShellExecute = False, .CreateNoWindow = True, .RedirectStandardInput = True, .RedirectStandardOutput = True, .StandardInputEncoding = New UTF8Encoding(False)}
         Dim cfg As New JsonObject From {
             {"token", Token}, {"data", dataDir}, {"mode", {"direct", "interface", "wireguard"}(CInt(newMode))}, {"interface", card}, {"dns", DnsOf(card)},
-            {"wireguard", If(newMode = NetMode.WireGuard, wireGuard, "")}, {"proxyPort", ProxyPort}, {"detach", detach}}
+            {"wireguard", If(newMode = NetMode.WireGuard, wireGuard, "")}, {"proxyPort", port}, {"detach", detach}, {"log", If(DebugLog.Enabled AndAlso DebugLog.Folder <> "", Path.Combine(DebugLog.Folder, log & ".log"), "")}}
+        DebugLog.Hide(Token)
+        DebugLog.Write(log, $"start, mode {newMode}, card {card}, detached {detach}")
         Dim p As Process
         Try
             p = Process.Start(psi)
@@ -160,10 +170,10 @@ Public Module NetEngine
             Dim r = If(String.IsNullOrEmpty(line), Nothing, JsonNode.Parse(line))
             If r Is Nothing Then Throw New NetException("start", "")
             If r("error") IsNot Nothing Then Throw New NetException(r("error").ToString(), If(r("detail")?.ToString(), ""))
-            ProxyPort = r("proxyPort").GetValue(Of Integer)()
-            ControlUrl = $"http://127.0.0.1:{r("port")}/{Token}"
-            _process = p : _detached = detach
+            DebugLog.Write(log, "runs, process " & p.Id)
+            Return (p, r("proxyPort").GetValue(Of Integer)(), $"http://127.0.0.1:{r("port")}/{Token}")
         Catch ex As Exception
+            DebugLog.Write(log, "did not start: " & DebugLog.Short1(ex))
             If Not p.HasExited Then p.Kill()
             p.Dispose()
             If TypeOf ex Is NetException Then Throw
@@ -200,9 +210,13 @@ Public Module NetEngine
         End Get
     End Property
 
-    Private Async Function CallAsync(method As HttpMethod, path As String, body As JsonNode, ct As CancellationToken) As Task(Of JsonNode)
+    Private Function CallAsync(method As HttpMethod, path As String, body As JsonNode, ct As CancellationToken) As Task(Of JsonNode)
         If Not Running Then Throw New NetException("start", "")
-        Using req As New HttpRequestMessage(method, ControlUrl & path)
+        Return AskAsync(ControlUrl, method, path, body, ct)
+    End Function
+
+    Friend Async Function AskAsync(engine As String, method As HttpMethod, path As String, body As JsonNode, ct As CancellationToken) As Task(Of JsonNode)
+        Using req As New HttpRequestMessage(method, engine & path)
             If body IsNot Nothing Then req.Content = New StringContent(body.ToJsonString(), Encoding.UTF8, "application/json")
             Using resp = Await Local.SendAsync(req, ct).ConfigureAwait(False)
                 Dim n = JsonNode.Parse(Await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(False))
@@ -214,9 +228,13 @@ Public Module NetEngine
 
     Public Async Function StatusAsync() As Task(Of (Up As Boolean, Detail As String))
         If Not Running Then Return (False, "")
+        Return Await StatusOf(ControlUrl).ConfigureAwait(False)
+    End Function
+
+    Friend Async Function StatusOf(engine As String) As Task(Of (Up As Boolean, Detail As String))
         Try
             Using cts As New CancellationTokenSource(3000)
-                Dim n = Await CallAsync(HttpMethod.Get, "/status", Nothing, cts.Token).ConfigureAwait(False)
+                Dim n = Await AskAsync(engine, HttpMethod.Get, "/status", Nothing, cts.Token).ConfigureAwait(False)
                 Return (n("up").GetValue(Of Boolean)(), n("detail").ToString())
             End Using
         Catch ex As Exception When TypeOf ex Is HttpRequestException OrElse TypeOf ex Is OperationCanceledException OrElse TypeOf ex Is NetException
@@ -225,9 +243,14 @@ Public Module NetEngine
     End Function
 
     ''' <summary>The address and country that the world sees.</summary>
-    Public Async Function CheckAsync() As Task(Of String)
+    Public Function CheckAsync() As Task(Of String)
+        If Not Running Then Throw New NetException("start", "")
+        Return CheckOf(ControlUrl)
+    End Function
+
+    Friend Async Function CheckOf(engine As String) As Task(Of String)
         Using cts As New CancellationTokenSource(30000)
-            Dim n = Await CallAsync(HttpMethod.Get, "/check", Nothing, cts.Token).ConfigureAwait(False)
+            Dim n = Await AskAsync(engine, HttpMethod.Get, "/check", Nothing, cts.Token).ConfigureAwait(False)
             Return n("ip")?.ToString() & " (" & n("loc")?.ToString() & ")"
         End Using
     End Function
@@ -293,5 +316,77 @@ Public Module NetEngine
             End Using
         Catch ex As Exception When TypeOf ex Is HttpRequestException OrElse TypeOf ex Is OperationCanceledException OrElse TypeOf ex Is NetException
         End Try
+    End Function
+End Module
+
+''' <summary>
+''' The way out of the portable Prowlarr. Normally the same as the app's; with an own choice it gets an engine of its own.
+''' If that is down, Prowlarr's proxy address answers nobody and nothing goes out.
+''' </summary>
+Public Module ServerNet
+    ''' <summary>False = the same as the app.</summary>
+    Public Property Own As Boolean
+    Public Property Mode As NetMode = NetMode.Direct
+    Public Property ProxyPort As Integer
+    Public Property ControlUrl As String = ""
+    Private _process As Process
+    Private _detached As Boolean
+
+    Public ReadOnly Property Running As Boolean
+        Get
+            Return _process IsNot Nothing AndAlso Not _process.HasExited
+        End Get
+    End Property
+
+    Public ReadOnly Property Detached As Boolean
+        Get
+            Return Running AndAlso _detached
+        End Get
+    End Property
+
+    ''' <summary>Prowlarr has to go through an engine.</summary>
+    Public ReadOnly Property Wanted As Boolean
+        Get
+            Return If(Own, Mode, NetEngine.Mode) <> NetMode.Direct
+        End Get
+    End Property
+
+    ''' <summary>Port 9 answers nobody.</summary>
+    Public ReadOnly Property Port As Integer
+        Get
+            Dim p = If(Own, ProxyPort, NetEngine.ProxyPort)
+            Return If(p > 0, p, 9)
+        End Get
+    End Property
+
+    Public Async Function StartAsync(newMode As NetMode, card As String, wireGuard As String, dataDir As String, detach As Boolean) As Task
+        Await StopAsync().ConfigureAwait(False)
+        Own = True : Mode = newMode
+        If newMode = NetMode.Direct Then Return
+        Dim r = Await NetEngine.LaunchAsync(newMode, card, wireGuard, dataDir, detach, ProxyPort, "engine-prowlarr").ConfigureAwait(False)
+        ProxyPort = r.ProxyPort : ControlUrl = r.Url : _process = r.Program : _detached = detach
+    End Function
+
+    Public Async Function StopAsync() As Task
+        Dim p = _process
+        _process = Nothing
+        If p Is Nothing Then Return
+        If Not p.HasExited Then
+            Await NetEngine.StopOldAsync(ControlUrl).ConfigureAwait(False)
+            If Not p.WaitForExit(4000) Then p.Kill()
+        End If
+        p.Dispose()
+    End Function
+
+    Public Async Function StatusAsync() As Task(Of (Up As Boolean, Detail As String))
+        If Not Running Then Return (False, "")
+        Return Await NetEngine.StatusOf(ControlUrl).ConfigureAwait(False)
+    End Function
+
+    ''' <summary>The address and country that Prowlarr shows to the world.</summary>
+    Public Function CheckAsync() As Task(Of String)
+        If Not Own OrElse Mode = NetMode.Direct Then Return NetEngine.CheckAsync()
+        If Not Running Then Throw New NetException("start", "")
+        Return NetEngine.CheckOf(ControlUrl)
     End Function
 End Module

@@ -170,12 +170,8 @@ Partial Public Class MainForm
         For Each it In _set.Items
             Repaint(it)
         Next
-        If _tray Is Nothing Then
-            _tray = New NotifyIcon With {.Icon = Icon, .Text = "CineScout"}
-            AddHandler _tray.BalloonTipClicked, Sub() OpenNews()
-            AddHandler _tray.Click, Sub() OpenNews()
-            AddHandler _tray.BalloonTipClosed, Sub() _tray.Visible = False
-        End If
+        MakeTray()
+        If _tray Is Nothing Then Return
         _trayItem = Library.Copy(found(0).Item, found(0).Ep.Season, found(0).Ep.Number)
         _tray.Visible = True
         _tray.ShowBalloonTip(15000, If(found.Count = 1, L("New episode", "Νέο επεισόδιο"), L("New episodes", "Νέα επεισόδια")),
@@ -184,13 +180,13 @@ Partial Public Class MainForm
     End Function
 
     Private Sub OpenNews()
-        _tray.Visible = False
-        If WindowState = FormWindowState.Minimized Then WindowState = FormWindowState.Normal
-        Activate()
+        If Not StaysOn() Then _tray.Visible = False
+        ShowMe()
         If _trayItem Is Nothing OrElse _cts IsNot Nothing OrElse Not CanFocus Then Return
         ShowTab(True)
         _picked = _trayItem : ShowItem()
         If _client IsNot Nothing AndAlso Not _cache.ContainsKey(_trayItem.Key()) Then SearchClick(Me, EventArgs.Empty)
+        _trayItem = Nothing
     End Sub
 
     ' ---- settings and sync
@@ -198,10 +194,12 @@ Partial Public Class MainForm
     Private Sub SettingsClick(o As Object, e As EventArgs)
         Dim lang = Ui.Greek
         Dim f As SettingsForm = Nothing
-        f = New SettingsForm(_set, Sub() ConnectPhone(f))
+        f = New SettingsForm(_set, Sub() ConnectPhone(f), Function() SaveLogAsync(f))
         f.ShowDialog(Me) : f.Dispose()
         Catalog.SubtitleLanguages = _set.Languages()
+        DebugLog.Enabled = _set.DebugLog
         SaveNow() : StartSync()
+        If _server.WantDebug <> _set.DebugLog Then Dim t = ConnectAsync()
         If _set.Alerts Then _nextAlerts = Date.Now
         If (_set.Language = "el") <> lang AndAlso _set.Language <> "" Then Program.Restart = True : Close()
     End Sub
@@ -210,35 +208,15 @@ Partial Public Class MainForm
     Public Sub ConnectPhone(owner As Form)
         _set.SyncOn = True
         StartSync()
-        Dim ip = PortableServer.LanAddress()
+        Dim ip = Home.Address()
         If ip = "" Then
             MessageBox.Show(owner, L("This computer has no home network connection.", "Ο υπολογιστής δεν έχει σύνδεση στο δίκτυο του σπιτιού."), "CineScout", MessageBoxButtons.OK, MessageBoxIcon.Information)
             Return
         End If
-        Dim portable = _set.UsePortable AndAlso _server.IsInstalled
-        Dim url = If(portable, If(_server.LanAllowed, _server.LanUrl(), ""), If(_set.UsePortable, "", _set.Url)), key = If(portable, _server.ApiKey, _set.ApiKey)
-        If url <> "" AndAlso New Uri(url).IsLoopback Then url = ""
-        Dim ports As New List(Of Integer)
-        If portable AndAlso _server.LanAllowed Then ports.Add(_server.Port)
-        If _sync IsNot Nothing Then ports.Add(_sync.Port)
-        Using f As New PhoneForm(Pairing.Create(url, key, If(_sync Is Nothing, "", ip & ":" & _sync.Port), _set.SyncKey), ip, url <> "", ports)
+        Dim text = PairText(ip)
+        Using f As New PhoneForm(text, ip, text.Contains("&k="))
             f.ShowDialog(owner)
         End Using
-    End Sub
-
-    Private Sub StartSync()
-        If _demo Then Return
-        If Not _set.SyncOn Then _sync?.Dispose() : _sync = Nothing : Return
-        If _sync IsNot Nothing Then Return
-        If _set.SyncKey = "" Then _set.SyncKey = SyncCrypt.NewKey()
-        Try
-            LoadTable()
-            _sync = New SyncServer(_set.SyncKey, If(_set.SyncPort > 0, _set.SyncPort, 9797), AddressOf MergeAsync)
-            _set.SyncPort = _sync.Port
-            SaveNow()
-        Catch ex As IOException
-            Say(L("The sync did not start: ", "Ο συγχρονισμός δεν ξεκίνησε: ") & ex.Message, True)
-        End Try
     End Sub
 
     Private Shared ReadOnly Property TableFile As String
@@ -275,7 +253,7 @@ Partial Public Class MainForm
     Private Function MergeAsync(json As String) As Task(Of String)
         Dim other = SyncTable.FromJson(json)
         Dim done As New TaskCompletionSource(Of String)(TaskCreationOptions.RunContinuationsAsynchronously)
-        If _closing OrElse Not IsHandleCreated Then Throw New InvalidOperationException()
+        If _closing OrElse Not IsHandleCreated OrElse Not _set.SyncOn Then Throw New InvalidOperationException()
         BeginInvoke(Sub()
                         Try
                             TrackChanges()

@@ -4,7 +4,7 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <RootNamespace>CineScout</RootNamespace>
     <AssemblyName>CineScout</AssemblyName>
-    <Version>1.5.0</Version>
+    <Version>1.6.0</Version>
     <Authors>polemarxos</Authors>
     <Product>CineScout</Product>
     <UseWindowsForms>true</UseWindowsForms>
@@ -28,10 +28,12 @@
     <Import Include="System.Diagnostics" />
     <Import Include="CineScout.Ui" />
     <Import Include="System.Linq" />
+    <Import Include="System.Xml.Linq" />
     <Import Include="System.Threading" />
     <Import Include="System.Threading.Tasks" />
     <Import Include="System.Collections.Generic" />
     <None Include="tools\cinescout-net.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="CineScout-Server.cmd" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="Assets\cinescout.ico" LogicalName="icon.ico" />
     <EmbeddedResource Include="Assets\icon.png" LogicalName="icon.png" />
     <PackageReference Include="LibVLCSharp.WinForms" Version="3.10.2" />

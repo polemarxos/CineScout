@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +30,7 @@ type Config struct {
 	DNS       []string `json:"dns"`       // name servers of that interface
 	WireGuard string   `json:"wireguard"` // text of a WireGuard .conf file
 	ProxyPort int      `json:"proxyPort"` // 0 picks a free port
+	Log       string   `json:"log"`       // file for the debug log, "" = none
 	Detach    bool     `json:"detach"`    // keep running when the app closes
 }
 
@@ -57,8 +59,11 @@ func main() {
 	if err != nil || json.Unmarshal(line, &cfg) != nil || len(cfg.Token) < 16 {
 		fail("config", fmt.Errorf("bad start message"))
 	}
+	openLog(cfg.Log)
+	logf("start: mode %q, interface %q, %s/%s, detached %v", cfg.Mode, cfg.Interface, runtime.GOOS, runtime.GOARCH, cfg.Detach)
 	n, code, err := NewNetwork(cfg)
 	if err != nil {
+		logf("network did not start: %s: %v", code, err)
 		fail(code, err)
 	}
 	a := &App{cfg: cfg, net: n, jobs: map[string]*Job{}}
@@ -85,6 +90,7 @@ func main() {
 		go func() { io.Copy(io.Discard, in); end <- os.Interrupt }()
 	}
 	<-end
+	logf("end")
 	a.quit()
 }
 
@@ -97,8 +103,17 @@ func (a *App) quit() {
 
 func port(l net.Listener) int { return l.Addr().(*net.TCPAddr).Port }
 
+// dial notes the addresses that can't be reached.
+func (a *App) dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	c, err := a.net.Dial(ctx, network, addr)
+	if err != nil {
+		logSome(addr, "no connection to %s: %v", addr, err)
+	}
+	return c, err
+}
+
 func (a *App) transport() *http.Transport {
-	return &http.Transport{Proxy: nil, DialContext: a.net.Dial, ForceAttemptHTTP2: true, MaxIdleConnsPerHost: 6,
+	return &http.Transport{Proxy: nil, DialContext: a.dial, ForceAttemptHTTP2: true, MaxIdleConnsPerHost: 6,
 		IdleConnTimeout: time.Minute, TLSHandshakeTimeout: 15 * time.Second, ResponseHeaderTimeout: 150 * time.Second}
 }
 
@@ -218,7 +233,7 @@ func (a *App) proxy(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodConnect {
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-		up, err := a.net.Dial(ctx, "tcp", r.Host)
+		up, err := a.dial(ctx, "tcp", r.Host)
 		cancel()
 		if err != nil {
 			http.Error(w, err.Error(), 502)

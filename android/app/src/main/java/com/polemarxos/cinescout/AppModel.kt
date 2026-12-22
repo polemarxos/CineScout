@@ -41,7 +41,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var onlyMatch by mutableStateOf(prefs.getBoolean("only", true)); private set
     var progress by mutableStateOf<Pair<Int, Int>?>(null)
     var progressText by mutableStateOf("")
-    var message by mutableStateOf<String?>(null)
+    private var msg by mutableStateOf<String?>(null)
+    var message: String?
+        get() = msg
+        set(v) { if (v != null) DebugLog.write("told", v); msg = v }
     var working by mutableStateOf(false)
     /** The title whose page is open. It may or may not be in the list. */
     var opened by mutableStateOf<MediaItem?>(null)
@@ -131,8 +134,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         seen++; awake = true
         if (offline) return
         syncSoon(300)
+        if (server == null && !offered && Lan.home()) { offered = true; look(true) }
         EpisodeWorker.plan(getApplication(), choices.alerts)
-        if (link == Link.ERROR) connect()
+        if (link == Link.ERROR) connect() else moved(0)
         if (wallError && wall.isEmpty()) loadWall(true)
         Downloads.start()
     }
@@ -155,8 +159,99 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---- the computer in the home network
+    val computers = mutableStateListOf<Computer>()
+    var finding by mutableStateOf(false)
+    var searched by mutableStateOf(false)
+    /** Asks "is this your computer?" once, when one was found by itself. */
+    var offer by mutableStateOf<Computer?>(null)
+    /** The six digits while the computer waits for an answer; "" = still connecting. */
+    var digits by mutableStateOf<String?>(null)
+    private var pairJob: Job? = null
+    @Volatile private var pairTurn = 0
+    private var followed = 0L
+    private var offered = false
+
+    fun look(quiet: Boolean = false) {
+        if (finding || offline) return
+        finding = true
+        viewModelScope.launch {
+            try {
+                val l = Finder.find(peer?.key ?: "")
+                computers.clear(); computers.addAll(l)
+                if (quiet && server == null) offer = l.firstOrNull { it.sync > 0 }
+            } finally { finding = false; searched = true }
+        }
+    }
+
+    private var moving: Job? = null
+
+    /** Wi-Fi went away or came back: home address or the one from outside? */
+    fun moved(wait: Long = 1500) {
+        if (offline || !awake || (server?.out.isNullOrEmpty() && peer?.out.isNullOrEmpty())) return
+        moving?.cancel()
+        moving = viewModelScope.launch {
+            delay(wait)
+            val other = Way.decide(server, peer)
+            if (other || link == Link.ERROR) { connect(); syncSoon(300) }
+        }
+    }
+
+    /** The router can give the computer another address. Only one that proves it has our key is followed by itself. */
+    private fun follow() {
+        val p = peer
+        if (finding || offline || !awake || !Lan.home() || System.currentTimeMillis() - followed < 45_000) return
+        followed = System.currentTimeMillis(); finding = true
+        viewModelScope.launch {
+            try {
+                val l = Finder.find(p?.key ?: ""); computers.clear(); computers.addAll(l)
+                val c = l.firstOrNull { it.trusted }
+                val host = server?.let { runCatching { java.net.URI(it.url).host }.getOrNull() } ?: ""
+                if (c != null && p != null) {
+                    if (c.sync > 0 && p.address != "${c.address}:${c.sync}") { DebugLog.write("home", "the computer is now at ${c.address}"); pair(p.copy(address = "${c.address}:${c.sync}")) }
+                    // the server moves along only when it was on that same computer
+                    val s = server
+                    if (s != null && c.server > 0 && host == p.address.substringBefore(':') && (host != c.address || link == Link.ERROR)) {
+                        val path = runCatching { java.net.URI(s.url).path }.getOrNull() ?: ""
+                        val fresh = s.copy(url = "http://${c.address}:${c.server}$path")
+                        if (fresh != s) connect(fresh)
+                    }
+                } else if (server != null && link == Link.ERROR && NetEngine.isHome(host) && !offered) {
+                    l.firstOrNull { it.server > 0 && it.address != host }?.let { offered = true; offer = it }
+                }
+            } finally { finding = false; searched = true }
+        }
+    }
+
+    /** With CineScout on the computer: six digits and a yes there. With a bare Prowlarr: the key that we already have. */
+    fun join(c: Computer) {
+        offer = null
+        if (c.sync == 0) { server?.let { connect(it.copy(url = "http://${c.address}:${c.server}")) }; return }
+        digits = ""
+        val turn = ++pairTurn
+        pairJob?.cancel()
+        pairJob = viewModelScope.launch {
+            try {
+                val t = Finder.pair(c) { if (turn == pairTurn) digits = it }
+                if (t == null) message = text(R.string.fi_no)
+                else {
+                    val srv = Server.fromCode(t); val p = Peer.fromCode(t)
+                    DebugLog.hide(srv?.key ?: ""); DebugLog.hide(p?.key ?: "")
+                    if (p != null) pair(p)
+                    if (srv != null) connect(srv)
+                    message = text(R.string.fi_yes, c.name)
+                }
+            } catch (e: CancellationException) { throw e } catch (_: PairBusy) { message = text(R.string.fi_busy) } catch (e: IOException) { DebugLog.error("home", "connecting to ${c.address}", e); message = text(R.string.fi_failed) } finally { if (turn == pairTurn) digits = null }
+        }
+    }
+
+    fun stopJoin() { pairTurn++; pairJob?.cancel(); digits = null }
+
+    fun about() = listOf("server ${server?.url ?: "none"} · outside ${server?.out} · away ${Way.away} · $linkText", "sync ${peer?.address ?: "none"} · $syncText", "WireGuard $wgOn up $netUp · VPN on the phone ${Lan.vpn()} · home network ${Lan.home()}",
+        "list ${items.size} · continue ${Library.entries.size} · downloads " + Downloads.items.joinToString { "${it.state} ${it.percent}% ${it.code} ${it.detail}" }, "found: " + computers.joinToString { "${it.name} ${it.address}" }).joinToString("\n")
+
     // ---- sync with the computer
-    var peer by mutableStateOf(prefs.getString("peer", "")!!.let { if (it.isEmpty()) null else Peer(it, prefs.getString("peerKey", "")!!) }); private set
+    var peer by mutableStateOf(prefs.getString("peer", "")!!.let { if (it.isEmpty()) null else Peer(it, prefs.getString("peerKey", "")!!, prefs.getString("peerOut", "")!!) }); private set
     var syncText by mutableStateOf("")
     var syncGood by mutableStateOf(false)
     private var syncLoop: Job? = null
@@ -164,7 +259,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun pair(p: Peer?) {
         peer = p; syncText = ""
-        prefs.edit().putString("peer", p?.address ?: "").putString("peerKey", p?.key ?: "").apply()
+        prefs.edit().putString("peer", p?.address ?: "").putString("peerKey", p?.key ?: "").putString("peerOut", p?.out ?: "").apply()
         if (p != null) syncSoon(0)
     }
 
@@ -181,7 +276,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         try {
             if (Sync.trade(p, items)) { seen++; writeList() }
             syncGood = true; syncText = text(R.string.sy_done, java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)))
-        } catch (_: SyncRefused) { syncGood = false; syncText = text(R.string.sy_refused) } catch (_: IOException) { syncGood = false; syncText = text(R.string.sy_away) } finally { syncing = false }
+        } catch (_: SyncRefused) { DebugLog.write("sync", "refused"); syncGood = false; syncText = text(R.string.sy_refused) } catch (e: IOException) { DebugLog.error("sync", "no answer from ${p.address}", e); syncGood = false; syncText = text(R.string.sy_away); if (p.out.isEmpty()) follow() else moved(0) } finally { syncing = false }
     }
 
     private var awake = false
@@ -198,11 +293,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             val t = withContext(Dispatchers.IO) { Library.target(e) }
             if (t != null && wgOn && netUp != true) message = text(R.string.net_down)
             else if (t != null) start(PlayRequest(e.item, Release("", 0, "", e.release, 0, 0, 0), t, following = next))
-            else { opened = items.firstOrNull { it.key == e.item.key } ?: e.item; openedAt++; if (server != null && e.item.key !in results) search(listOf(opened!!)) }
+            else { opened = items.firstOrNull { it.key == e.item.key } ?: e.item; direct(opened!!); if (server != null && e.item.key !in results) search(listOf(opened!!)) }
         }
     }
-    /** Counts the openings that go straight to the results of an episode. */
-    var openedAt by mutableStateOf(0)
+    /** The series whose page opens at the results of one episode and not at the list of episodes. */
+    var directFor = ""; private set
+    var directCount by mutableStateOf(0); private set
+    fun direct(it: MediaItem) { directFor = seriesKey(it); directCount++ }
+    fun closeTitle() { opened = null; directFor = "" }
 
     suspend fun following(it: MediaItem): MediaItem? {
         if (!it.series) return null
@@ -242,9 +340,18 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         text(R.string.se_started, x.parts.size - bad) + if (bad > 0) " " + text(R.string.se_bad, bad) else ""
     }
 
+    private val watcher = object : android.net.ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(n: android.net.Network) { viewModelScope.launch { moved() } }
+        override fun onLost(n: android.net.Network) { viewModelScope.launch { moved() } }
+    }
+    override fun onCleared() { getApplication<Application>().getSystemService(android.net.ConnectivityManager::class.java).unregisterNetworkCallback(watcher) }
+
     init {
         NetEngine.setUp(app)
+        listOf(prefs.getString("key", ""), prefs.getString("peerKey", "")).forEach { DebugLog.hide(it ?: "") }
+        Regex("(?im)^\\s*(?:PrivateKey|PresharedKey|PublicKey)\\s*=\\s*(\\S+)").findAll(wgText).forEach { DebugLog.hide(it.groupValues[1]) }
         Downloads.setUp(app)
+        app.getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(watcher)
         Library.setUp(app); Sync.setUp(app)
         Catalog.languages = choices.languages
         Library.changed = { seen++; Sync.track(items); syncSoon() }
@@ -261,7 +368,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             }
         } catch (_: JSONException) { } catch (_: IOException) { }
         val u = prefs.getString("url", "") ?: ""
-        if (u.isNotEmpty()) { server = Server(u, prefs.getString("key", "") ?: ""); connect() }
+        if (u.isNotEmpty()) { server = Server(u, prefs.getString("key", "") ?: "", prefs.getString("out", "") ?: ""); connect() }
     }
 
     private fun save() { writeList(); Sync.track(items); syncSoon() }
@@ -294,15 +401,19 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         link = Link.BUSY; linkText = text(R.string.connecting)
         linkJob = viewModelScope.launch {
             try {
+                if (s.out.isNotEmpty()) Way.decide(s, peer)
                 val p = Prowlarr(s)
                 val v = p.version(); val n = p.count("indexer")
                 server = s
-                prefs.edit().putString("url", s.url).putString("key", s.key).apply()
+                prefs.edit().putString("url", s.url).putString("key", s.key).putString("out", s.out).apply()
                 link = if (n == 0) Link.WARN else Link.OK
                 linkText = if (n == 0) text(R.string.no_indexers, v) else text(R.string.connected, v, n)
+                if (Way.away && s.out.isNotEmpty()) linkText += " · " + text(R.string.out_now)
                 done(true)
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                DebugLog.error("prowlarr", "not connected", e)
                 link = Link.ERROR; linkText = explain(e); done(false)
+                if (e is IOException && e !is NetException) follow()
             }
         }
     }
@@ -362,6 +473,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         about[e.imdb] = e
         val n = e.toItem()
         val it = items.firstOrNull { x -> x.key == n.key } ?: n
+        directFor = ""
         opened = it
         if (!it.series && server != null && it.key !in results && !offline) search(listOf(it))
     }

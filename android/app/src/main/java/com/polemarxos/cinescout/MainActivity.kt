@@ -81,7 +81,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); take(intent) }
 
     private fun take(i: Intent?) {
-        i?.getStringExtra("title")?.let(Library::unpack)?.let { t -> i.removeExtra("title"); model.opened = t; model.openedAt++; if (model.server != null) model.search(listOf(t)) }
+        i?.getStringExtra("title")?.let(Library::unpack)?.let { t -> i.removeExtra("title"); model.opened = t; model.direct(t); if (model.server != null) model.search(listOf(t)) }
         if (i?.getBooleanExtra("downloads", false) == true) { model.opened = null; toDownloads++ }
         when (i?.action) {
             Intent.ACTION_VIEW -> pending = i.dataString
@@ -111,7 +111,7 @@ fun App(m: AppModel, pending: String? = null, toDownloads: Int = 0, setPending: 
         LaunchedEffect(msg) { if (msg != null) { snack.showSnackbar(msg, duration = SnackbarDuration.Long); if (m.message == msg) m.message = null } }
         val item = m.opened
         LaunchedEffect(m.items.size) { if (firstSize >= 0 && m.items.size > firstSize && m.opened == null) tab = 1; firstSize = m.items.size }
-        BackHandler(net || server || settings || item != null || tab != 0) { if (net) net = false else if (server) server = false else if (settings) settings = false else if (item != null) m.opened = null else tab = 0 }
+        BackHandler(net || server || settings || item != null || tab != 0) { if (net) net = false else if (server) server = false else if (settings) settings = false else if (item != null) m.closeTitle() else tab = 0 }
         val nav: @Composable () -> Unit = {
             NavigationBar(containerColor = Panel) {
                 NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Default.Explore, null) }, label = { Text(stringResource(R.string.discover)) })
@@ -124,7 +124,7 @@ fun App(m: AppModel, pending: String? = null, toDownloads: Int = 0, setPending: 
             net -> NetworkScreen(m, snack) { net = false }
             server -> ServerScreen(m, snack, { setPending(it) }) { server = false }
             settings -> SettingsScreen(m, snack, { setPending(it) }, { server = true }, { net = true }) { settings = false }
-            item != null -> DetailScreen(m, item, snack) { m.opened = null }
+            item != null -> DetailScreen(m, item, snack) { m.closeTitle() }
             tab == 2 -> DownloadsScreen(m, snack, nav)
             tab == 0 -> DiscoverScreen(m, snack, nav, { net = true }) { settings = true }
             else -> ListScreen(m, snack, nav, { net = true }, { server = true }, { settings = true }) { m.opened = it }
@@ -140,6 +140,11 @@ fun App(m: AppModel, pending: String? = null, toDownloads: Int = 0, setPending: 
                 dismissButton = { TextButton({ setPending(null) }) { Text(stringResource(R.string.cancel)) } },
             )
         }
+        m.offer?.let { c -> if (pending == null) AlertDialog({ m.offer = null }, title = { Text(stringResource(if (c.sync > 0) R.string.fi_offer else R.string.fi_moved)) }, text = { Text(if (c.sync > 0) stringResource(R.string.fi_offer_text, c.name, c.address) else stringResource(R.string.fi_moved_text, c.address)) },
+            confirmButton = { TextButton({ m.join(c) }) { Text(stringResource(R.string.connect)) } }, dismissButton = { TextButton({ m.offer = null }) { Text(stringResource(R.string.not_now)) } }) }
+        m.digits?.let { d -> AlertDialog({ }, title = { Text(if (d.isEmpty()) stringResource(R.string.connecting) else d.take(3) + " " + d.drop(3), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.displaySmall) }, text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) { Text(stringResource(R.string.fi_digits)); LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 16.dp)) }
+        }, confirmButton = { }, dismissButton = { TextButton({ m.stopJoin() }) { Text(stringResource(R.string.cancel)) } }) }
         // Android asks once whether the notices about new episodes may be shown.
         if (Build.VERSION.SDK_INT >= 33 && !m.offline && m.items.any { it.series }) {
             val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -258,8 +263,7 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, back: (
     val eps = if (item.series) m.episodes[m.seriesKey(item)].orEmpty() else emptyList()
     if (item.series) LaunchedEffect(m.seriesKey(item)) { m.loadEpisodes(item) }
     // A series opens with its episodes; choosing one goes on to its results.
-    var browsing by rememberSaveable(m.seriesKey(item), m.openedAt) { mutableStateOf(item.series && m.openedAt == 0) }
-    LaunchedEffect(m.openedAt) { m.openedAt = 0 }
+    var browsing by rememberSaveable(m.seriesKey(item), m.directCount) { mutableStateOf(item.series && m.directFor != m.seriesKey(item)) }
     if (eps.isNotEmpty() && browsing) {
         EpisodesScreen(m, item, eps, snack, back) { e -> m.setEpisode(item, e.season, e.number); browsing = false; m.opened?.let { if (it.key !in m.results && m.server != null && !m.offline) m.search(listOf(it)) } }
         return
@@ -416,11 +420,30 @@ private fun Stepper(label: String, value: Int, max: Int, enabled: Boolean, modif
     }
 }
 
+/** Searches the home by itself while there is no connection. */
+@Composable
+fun FindComputer(m: AppModel) {
+    LaunchedEffect(Unit) { if (m.link != Link.OK && m.link != Link.WARN && !m.offline) m.look() }
+    Button({ m.look() }, Modifier.fillMaxWidth(), enabled = !m.finding) {
+        Icon(Icons.Default.Computer, null); Spacer(Modifier.width(8.dp)); Text(stringResource(if (m.finding) R.string.fi_looking else R.string.fi_find))
+    }
+    if (m.finding) LinearProgressIndicator(Modifier.fillMaxWidth())
+    m.computers.forEach { c ->
+        ListItem({ Text(c.name) }, Modifier.clip(RoundedCornerShape(12.dp)).clickable(enabled = c.sync > 0 || m.server != null) { m.join(c) },
+            supportingContent = { Text(c.address + if (c.sync == 0) "\n" + stringResource(R.string.fi_bare, c.server) else if (c.trusted) " · " + stringResource(R.string.fi_ours) else "") },
+            leadingContent = { Icon(if (c.sync > 0) Icons.Default.Computer else Icons.Default.Dns, null, tint = if (c.trusted) Good else Tan) },
+            trailingContent = if (c.sync > 0) ({ Text(stringResource(R.string.connect), color = MaterialTheme.colorScheme.primary) }) else null, colors = ListItemDefaults.colors(containerColor = Panel))
+    }
+    if (m.searched && !m.finding && m.computers.isEmpty()) Text(stringResource(R.string.fi_none), color = Tan)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ServerScreen(m: AppModel, snack: SnackbarHostState, ask: (String) -> Unit, back: () -> Unit) {
     var url by rememberSaveable { mutableStateOf(m.server?.url ?: "") }
     var key by rememberSaveable { mutableStateOf(m.server?.key ?: "") }
+    var out by rememberSaveable { mutableStateOf(m.server?.out ?: "") }
+    LaunchedEffect(m.computers.size) { if (url.isEmpty()) m.computers.firstOrNull { it.sync == 0 }?.let { url = "http://${it.address}:${it.server}" } }
     val scan = rememberLauncherForActivityResult(ScanContract()) { r ->
         r.contents?.let(ask)
     }
@@ -428,15 +451,17 @@ fun ServerScreen(m: AppModel, snack: SnackbarHostState, ask: (String) -> Unit, b
         TopAppBar(navigationIcon = { IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } }, title = { Text(stringResource(R.string.server)) })
     }) { pad ->
         Column(Modifier.padding(pad).imePadding().verticalScroll(rememberScrollState()).padding(20.dp, 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            FindComputer(m)
             Text(stringResource(R.string.server_how), color = Dim)
-            Button({ scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false).setOrientationLocked(false).setPrompt("")) }, Modifier.fillMaxWidth()) {
+            OutlinedButton({ scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false).setOrientationLocked(false).setPrompt("")) }, Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.QrCodeScanner, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.scan))
             }
             HorizontalDivider(Modifier.padding(vertical = 6.dp))
             Text(stringResource(R.string.or_type), style = MaterialTheme.typography.titleMedium)
-            OutlinedTextField(url, { v -> Server.fromCode(v)?.let { url = it.url; key = it.key } ?: run { url = v } }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.address)) }, placeholder = { Text("http://192.168.1.10:9696") }, singleLine = true)
+            OutlinedTextField(url, { v -> Server.fromCode(v)?.let { url = it.url; key = it.key; out = it.out } ?: run { url = v } }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.address)) }, placeholder = { Text("http://192.168.1.10:9696") }, singleLine = true)
             OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.api_key)) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-            Button({ m.connect(Server(Server.clean(url), key.trim())) }, Modifier.fillMaxWidth(), enabled = url.isNotBlank() && key.isNotBlank() && m.link != Link.BUSY) { Text(stringResource(R.string.test_save)) }
+            OutlinedTextField(out, { out = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.out_label)) }, placeholder = { Text("https://") }, supportingText = { Text(stringResource(R.string.out_hint)) }, singleLine = true)
+            Button({ m.connect(Server(Server.clean(url), key.trim(), Server.clean(out).takeIf(Server::good) ?: "")) }, Modifier.fillMaxWidth(), enabled = url.isNotBlank() && key.isNotBlank() && m.link != Link.BUSY) { Text(stringResource(R.string.test_save)) }
             if (m.link != Link.NONE) Text(m.linkText, color = m.link.color)
         }
     }

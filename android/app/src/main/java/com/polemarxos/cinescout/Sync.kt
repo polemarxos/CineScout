@@ -21,22 +21,20 @@ import org.json.JSONArray
 import org.json.JSONException
 import java.io.File
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLDecoder
 import java.security.GeneralSecurityException
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 /** The computer to sync with. It comes from the same QR code as the server. */
-data class Peer(val address: String, val key: String) {
+data class Peer(val address: String, val key: String, val out: String = "") {
     companion object {
         fun fromCode(code: String): Peer? {
             if (!code.trim().startsWith("cinescout://pair?")) return null
             val q = code.trim().substringAfter('?').split('&').associate { it.substringBefore('=') to runCatching { URLDecoder.decode(it.substringAfter('=', ""), "UTF-8") }.getOrDefault("") }
             val a = q["s"] ?: ""; val k = q["sk"] ?: ""
             // only an address inside the home
-            return if (!Regex("[0-9.]+:\\d{2,5}").matches(a) || !NetEngine.isHome(a.substringBefore(':')) || !Regex("[0-9a-f]{64}").matches(k)) null else Peer(a, k)
+            return if (!Regex("[0-9.]+:\\d{2,5}").matches(a) || !NetEngine.isHome(a.substringBefore(':')) || !Regex("[0-9a-f]{64}").matches(k)) null else Peer(a, k, (q["os"] ?: "").takeIf(Server::good) ?: "")
         }
     }
 }
@@ -64,10 +62,9 @@ object Sync {
         track(items)
         val mine = table.toJson()
         val theirs = runInterruptible(Dispatchers.IO) {
-            val c = URL("http://${p.address}/sync").openConnection() as HttpURLConnection
+            val b = SyncCrypt.seal(p.key, mine, SyncCrypt.ASK)
+            val c = Lan.open(Way.sync(p), 4000) { requestMethod = "POST"; readTimeout = 20_000; doOutput = true; setFixedLengthStreamingMode(b.size) }
             try {
-                val b = SyncCrypt.seal(p.key, mine, SyncCrypt.ASK)
-                c.requestMethod = "POST"; c.connectTimeout = 4000; c.readTimeout = 20_000; c.doOutput = true; c.setFixedLengthStreamingMode(b.size)
                 c.outputStream.use { it.write(b) }
                 if (c.responseCode == 403) throw SyncRefused()
                 if (c.responseCode != 200) throw IOException("${c.responseCode}")

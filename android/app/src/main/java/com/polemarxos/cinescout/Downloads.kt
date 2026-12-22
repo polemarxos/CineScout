@@ -185,7 +185,7 @@ object Downloads {
                 withContext(Dispatchers.IO) { if (now.state == Load.DONE) torrent(d.id).delete() }
                 if (now.state == Load.DONE) { MediaScannerConnection.scanFile(app, arrayOf(now.file), null, null); finished(now) }
             } else room--
-            if (now.state != before) save()
+            if (now.state != before) { DebugLog.write("download", "${now.id} ${now.name}: ${now.state} ${now.code} ${now.detail}, ${formatSize(now.have)} of ${formatSize(now.size)}"); save() }
         }
     }
 
@@ -208,6 +208,7 @@ object Downloads {
             }
             true
         } catch (_: IOException) { false } catch (_: JSONException) { false }
+        DebugLog.write("download", "${d.id}: ${got.size} subtitles, looked up $ok")
         set(d.id) { it.copy(subs = got, tries = if (ok) 6 else it.tries + 1, nextTry = System.currentTimeMillis() + 20_000L * (it.tries + 1)) }
         save()
     }

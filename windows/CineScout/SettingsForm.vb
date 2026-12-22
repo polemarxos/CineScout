@@ -4,12 +4,12 @@ Public Class SettingsForm
 
     Private ReadOnly _set As Settings
     Private ReadOnly cLang, cFirst, cSecond, cSize, cColor As ComboBox
-    Private ReadOnly cBox, cAlerts, cSync As CheckBox
+    Private ReadOnly cBox, cAlerts, cSync, cLog As CheckBox
     Private ReadOnly lSync As Label = Ui.Lbl("", Ui.Dim2)
     Private ReadOnly sample As New Panel With {.Size = New Size(560, 84), .Margin = New Padding(0, 4, 0, 10)}
     Private ReadOnly _timer As New System.Windows.Forms.Timer With {.Interval = 1500}
 
-    Public Sub New(s As Settings, phone As Action)
+    Public Sub New(s As Settings, phone As Action, saveLog As Func(Of Task))
         _set = s
         Ui.Dress(Me)
         Text = L("Settings", "Ρυθμίσεις")
@@ -24,6 +24,7 @@ Public Class SettingsForm
         cBox = Ui.Chk(L("Dark box behind the letters", "Σκούρο πλαίσιο πίσω από τα γράμματα"), s.SubBox)
         cAlerts = Ui.Chk(L("Tell me about new episodes of my series, while CineScout is open", "Να ενημερώνομαι για νέα επεισόδια των σειρών μου, όσο είναι ανοιχτό το CineScout"), s.Alerts)
         cSync = Ui.Chk(L("Keep my list and what I watched the same on my phone", "Η λίστα και όσα είδα να είναι ίδια και στο κινητό"), s.SyncOn)
+        cLog = Ui.Chk(L("Keep a debug log, also in Prowlarr", "Να κρατιέται αρχείο σφαλμάτων (debug log), και στο Prowlarr"), s.DebugLog)
         lSync.MaximumSize = New Size(560, 0)
         AddHandler cSize.SelectedIndexChanged, Sub() sample.Invalidate()
         AddHandler cColor.SelectedIndexChanged, Sub() sample.Invalidate()
@@ -32,11 +33,14 @@ Public Class SettingsForm
         Dim t = Ui.Stack(
             Row(L("Language", "Γλώσσα"), cLang),
             Head(L("Subtitles", "Υπότιτλοι")), Row(L("First choice", "Πρώτη επιλογή"), cFirst), Row(L("Second choice", "Δεύτερη επιλογή"), cSecond), Row(L("Size", "Μέγεθος"), cSize), Row(L("Colour", "Χρώμα"), cColor), cBox, sample,
-            Head(L("Series and phone", "Σειρές και κινητό")), cAlerts, cSync, lSync,
+            Head(L("Series and phone", "Σειρές και κινητό")), cAlerts, cSync, lSync, cLog,
             Ui.Flow(Ui.Btn(L("Close", "Κλείσιμο"), Sub() Close(), True), Ui.Btn(L("Connect phone…", "Σύνδεση κινητού…"), Sub()
                                                                                                                       cSync.Checked = True
                                                                                                                       Take() : phone() : ShowSync()
-                                                                                                                  End Sub)))
+                                                                                                                  End Sub),
+                Ui.Btn(L("Save debug log…", "Αποθήκευση debug log…"), Async Sub()
+                                                                         Take() : Await saveLog()
+                                                                     End Sub)))
         t.Padding = New Padding(18, 14, 18, 10)
         Controls.Add(t)
         Ui.Fit(Me, t)
@@ -89,7 +93,7 @@ Public Class SettingsForm
         _set.SubFirst = Languages.All(cFirst.SelectedIndex).Code
         _set.SubSecond = If(cSecond.SelectedIndex = 0, "", Languages.All(cSecond.SelectedIndex - 1).Code)
         _set.SubSize = cSize.SelectedIndex : _set.SubColor = cColor.SelectedIndex : _set.SubBox = cBox.Checked
-        _set.Alerts = cAlerts.Checked : _set.SyncOn = cSync.Checked
+        _set.Alerts = cAlerts.Checked : _set.SyncOn = cSync.Checked : _set.DebugLog = cLog.Checked
     End Sub
 
     Protected Overrides Sub OnFormClosed(e As FormClosedEventArgs)

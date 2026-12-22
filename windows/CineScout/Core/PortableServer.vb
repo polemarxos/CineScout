@@ -89,27 +89,14 @@ Partial Public Class PortableServer
         End Get
     End Property
 
-    Public Function LanUrl() As String
-        Dim ip = LanAddress()
+    Public Function LanUrl(Optional ip As String = "") As String
+        If ip = "" Then ip = Home.Address()
         Return If(ip = "", "", "http://" & ip & ":" & Port & BasePath())
     End Function
 
     Private Function BasePath() As String
         Dim b = ReadConfig("UrlBase", "").Trim("/"c)
         Return If(b = "", "", "/" & b)
-    End Function
-
-    ''' <summary>The address of this computer in the home network (the card that has a gateway).</summary>
-    Public Shared Function LanAddress() As String
-        For Each n In NetworkInterface.GetAllNetworkInterfaces().
-            Where(Function(x) x.OperationalStatus = OperationalStatus.Up AndAlso
-                (x.NetworkInterfaceType = NetworkInterfaceType.Ethernet OrElse x.NetworkInterfaceType = NetworkInterfaceType.Wireless80211 OrElse x.NetworkInterfaceType = NetworkInterfaceType.GigabitEthernet))
-            Dim p = n.GetIPProperties()
-            If Not p.GatewayAddresses.Any(Function(g) g.Address.AddressFamily = AddressFamily.InterNetwork AndAlso Not g.Address.Equals(IPAddress.Any)) Then Continue For
-            Dim a = p.UnicastAddresses.FirstOrDefault(Function(u) u.Address.AddressFamily = AddressFamily.InterNetwork)
-            If a IsNot Nothing Then Return a.Address.ToString()
-        Next
-        Return ""
     End Function
 
     ''' <summary>Downloads the newest stable Prowlarr, checks its SHA-256 and unpacks it. Data is never touched.</summary>
@@ -183,24 +170,60 @@ Partial Public Class PortableServer
         Return first
     End Function
 
-    ''' <summary>Starts closed: only this computer, sign-in required, random API key.</summary>
+    ''' <summary>Open to the home network when WantLan is on. Signing in is always required, and the API key is random.</summary>
     Public Sub WriteFirstConfig(port As Integer)
         Directory.CreateDirectory(DataDir)
         Dim x As New XDocument(New XElement("Config",
-            New XElement("BindAddress", "127.0.0.1"), New XElement("Port", port), New XElement("EnableSsl", "False"),
+            New XElement("BindAddress", If(WantLan, "*", "127.0.0.1")), New XElement("Port", port), New XElement("EnableSsl", "False"),
             New XElement("LaunchBrowser", "False"), New XElement("ApiKey", Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant()),
             New XElement("AuthenticationMethod", "Forms"), New XElement("AuthenticationRequired", "Enabled"),
-            New XElement("Branch", "master"), New XElement("LogLevel", "info"), New XElement("AnalyticsEnabled", "False"),
+            New XElement("Branch", "master"), New XElement("LogLevel", If(WantDebug, "debug", "info")), New XElement("AnalyticsEnabled", "False"),
             New XElement("UrlBase", ""), New XElement("InstanceName", "Prowlarr")))
         x.Save(ConfigPath)
     End Sub
 
-    ''' <summary>Only while Prowlarr is stopped, otherwise it writes its own file over it.</summary>
-    Public Sub SetLan(allow As Boolean)
+    ''' <summary>"*" is every address of this computer. It keeps working when the router gives another one.</summary>
+    Public Property WantLan As Boolean = True
+    ''' <summary>Prowlarr then writes logs\prowlarr.debug.txt.</summary>
+    Public Property WantDebug As Boolean = True
+
+    Public ReadOnly Property Settled As Boolean
+        Get
+            If _way IsNot Nothing AndAlso _way <> Way() Then Return False
+            Return LanAllowed = WantLan AndAlso (ReadConfig("LogLevel", "info") = "debug") = WantDebug
+        End Get
+    End Property
+
+    ' The proxy that the running Prowlarr was started with, Nothing when it was not started here.
+    Private _way As String
+
+    Private Shared Function Way() As String
+        Return If(ServerNet.Wanted, $"http://cinescout:{NetEngine.Token}@127.0.0.1:{ServerNet.Port}", "")
+    End Function
+
+    ' Only while Prowlarr is stopped, otherwise it writes its own file over it.
+    Private Sub Settle()
+        If Not File.Exists(ConfigPath) Then Return
         Dim x = XDocument.Load(ConfigPath)
-        x.Root.SetElementValue("BindAddress", If(allow, "*", "127.0.0.1"))
+        x.Root.SetElementValue("BindAddress", If(WantLan, "*", "127.0.0.1"))
+        x.Root.SetElementValue("LogLevel", If(WantDebug, "debug", "info"))
         x.Save(ConfigPath)
     End Sub
+
+    ''' <summary>Starts it again when it runs with other choices.</summary>
+    Public Async Function SettleAsync() As Task
+        If Settled OrElse Not Await IsRunningAsync().ConfigureAwait(False) Then Return
+        DebugLog.Write("prowlarr", $"starting again: home network {WantLan}, debug {WantDebug}")
+        Await StopAsync().ConfigureAwait(False)
+        Await StartAsync(CancellationToken.None).ConfigureAwait(False)
+    End Function
+
+    ''' <summary>The newest logs of Prowlarr itself.</summary>
+    Public Function LogFiles() As IEnumerable(Of String)
+        Dim d = Path.Combine(DataDir, "logs")
+        If Not Directory.Exists(d) Then Return Array.Empty(Of String)()
+        Return Directory.GetFiles(d, "*.txt").OrderByDescending(Function(f) File.GetLastWriteTimeUtc(f)).Take(8)
+    End Function
 
     ''' <summary>A small file to start the server by double click, without the app.</summary>
     Private Sub WriteStarter()
@@ -222,14 +245,27 @@ Partial Public Class PortableServer
 
     Public Async Function StartAsync(ct As CancellationToken) As Task
         If Await IsRunningAsync().ConfigureAwait(False) Then Return
+        Settle()
+        DebugLog.Write("prowlarr", "start on port " & Port & ", open to the home network: " & LanAllowed)
         Dim psi As New ProcessStartInfo(ExePath) With {.UseShellExecute = False, .CreateNoWindow = True, .WorkingDirectory = ProgramDir}
         psi.ArgumentList.Add("-nobrowser")
         psi.ArgumentList.Add("-data=" & DataDir)
+        ' From its very first request, before its own proxy setting can be written.
+        Dim w = Way()
+        If w <> "" Then
+            For Each v In {"http_proxy", "https_proxy", "all_proxy"}
+                psi.Environment.Remove(v.ToUpperInvariant()) : psi.Environment(v) = w
+            Next
+            psi.Environment.Remove("NO_PROXY") : psi.Environment("no_proxy") = "localhost,127.0.0.1"
+        End If
         Dim p = Process.Start(psi)
+        _way = w
+        _process = p
         Dim clock = Stopwatch.StartNew()
+        DebugLog.Hide(ApiKey)
         Do While clock.Elapsed.TotalSeconds < 120
             Await Task.Delay(500, ct).ConfigureAwait(False)
-            If Await IsRunningAsync().ConfigureAwait(False) Then Return
+            If Await IsRunningAsync().ConfigureAwait(False) Then DebugLog.Write("prowlarr", $"answers after {clock.ElapsedMilliseconds} ms") : Return
             If p.HasExited Then Throw New InvalidOperationException("Prowlarr stopped (exit code " & p.ExitCode & "). See " & Path.Combine(DataDir, "logs"))
         Loop
         ' On Windows a Prowlarr that failed to start stays open and keeps its files locked. Only the one started here is closed.
@@ -240,16 +276,53 @@ Partial Public Class PortableServer
         Throw New TimeoutException("Prowlarr did not answer within two minutes")
     End Function
 
-    Public Async Function StopAsync() As Task
-        If Not Await IsRunningAsync().ConfigureAwait(False) Then Return
-        Using c As New ProwlarrClient(LocalUrl, ApiKey), cts As New CancellationTokenSource(10000)
-            Await c.ShutdownAsync(cts.Token).ConfigureAwait(False)
+    Private _process As Process
+
+    ''' <summary>Something holds the port, even when it is too busy to answer.</summary>
+    Private Async Function ListensAsync() As Task(Of Boolean)
+        Using c As New TcpClient(), cts As New CancellationTokenSource(3000)
+            Try
+                Await c.ConnectAsync(IPAddress.Loopback, Port, cts.Token).ConfigureAwait(False)
+                Return True
+            Catch ex As SocketException
+                Return False
+            Catch ex As OperationCanceledException
+                Return False
+            End Try
         End Using
-        For i = 1 To 40
-            Await Task.Delay(250).ConfigureAwait(False)
-            If Not Await IsRunningAsync().ConfigureAwait(False) Then Exit For
+    End Function
+
+    Public Async Function StopAsync() As Task
+        If ApiKey = "" OrElse Not Await ListensAsync().ConfigureAwait(False) Then Return
+        For i = 1 To 3
+            Try
+                Using c As New ProwlarrClient(LocalUrl, ApiKey), cts As New CancellationTokenSource(15000)
+                    Await c.ShutdownAsync(cts.Token).ConfigureAwait(False)
+                End Using
+                Exit For
+            Catch ex As ProwlarrException
+                Return ' another program, or a Prowlarr that is not this one
+            Catch ex As HttpRequestException
+                Exit For ' it closed before it answered
+            Catch ex As OperationCanceledException
+                DebugLog.Write("prowlarr", "too busy to stop, try " & i)
+            End Try
         Next
-        Await Task.Delay(1200).ConfigureAwait(False)
+        For i = 1 To 80
+            If Not Await ListensAsync().ConfigureAwait(False) Then Exit For
+            Await Task.Delay(250).ConfigureAwait(False)
+        Next
+        ' It answers nobody any more, but its files are free only when the program has ended.
+        Dim p = _process
+        If p IsNot Nothing Then
+            Try
+                If Not p.WaitForExit(15000) Then p.Kill(True) : p.WaitForExit(5000)
+            Catch ex As Exception When TypeOf ex Is InvalidOperationException OrElse TypeOf ex Is ComponentModel.Win32Exception
+            End Try
+            _process = Nothing
+        Else
+            Await Task.Delay(1200).ConfigureAwait(False)
+        End If
     End Function
 
     Public Shared Function NewPassword() As String
@@ -259,7 +332,7 @@ End Class
 
 ''' <summary>The code in the QR picture: cinescout://pair?u=address&amp;k=key</summary>
 Public Module Pairing
-    Public Function Create(url As String, key As String, Optional sync As String = "", Optional syncKey As String = "") As String
-        Return "cinescout://pair?" & String.Join("&", {("u", url), ("k", If(url = "", "", key)), ("s", sync), ("sk", If(sync = "", "", syncKey))}.Where(Function(x) x.Item2 <> "").Select(Function(x) x.Item1 & "=" & Uri.EscapeDataString(x.Item2)))
+    Public Function Create(url As String, key As String, Optional sync As String = "", Optional syncKey As String = "", Optional outside As String = "", Optional outSync As String = "") As String
+        Return "cinescout://pair?" & String.Join("&", {("u", url), ("k", If(url = "", "", key)), ("s", sync), ("sk", If(sync = "", "", syncKey)), ("o", If(url = "", "", outside)), ("os", If(sync = "", "", outSync))}.Where(Function(x) x.Item2 <> "").Select(Function(x) x.Item1 & "=" & Uri.EscapeDataString(x.Item2)))
     End Function
 End Module

@@ -55,7 +55,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           $p = Start-Process out/CineScout/CineScout.exe -ArgumentList '--screenshots','shots' -PassThru
           if (-not $p.WaitForExit(120000)) { $p.Kill(); throw 'The app did not finish' }
-          if ($p.ExitCode -ne 0 -or (Get-ChildItem shots/*.png).Count -ne 20) { throw "Screenshots failed ($($p.ExitCode))" }
+          if ($p.ExitCode -ne 0 -or (Get-ChildItem shots/*.png).Count -ne 26) { throw "Screenshots failed ($($p.ExitCode))" }
           $q = Start-Process out/CineScout/CineScout.exe -ArgumentList '--play-selftest','windows/tests/data/sample.mp4','play.txt' -PassThru
           if (-not $q.WaitForExit(90000)) { $q.Kill(); throw 'The player did not finish' }
           Get-Content play.txt
@@ -79,6 +79,39 @@ jobs:
           if (-not $u.WaitForExit(90000) -or $u.ExitCode -ne 0) { throw 'The update did not finish' }
           if ((Get-FileHash "$old\CineScout.exe").Hash -ne (Get-FileHash out/CineScout/CineScout.exe).Hash) { throw 'The program was not replaced' }
           foreach ($f in 'data\cinescout.json', 'tools\Prowlarr-data\config.xml') { if ((Get-Content "$old\$f") -ne 'mine') { throw "$f was changed" } }
+          # Only a server: Windows starts it without anyone signed in, and a real Prowlarr answers the home network.
+          $srv = "$env:RUNNER_TEMP\My Server"
+          Copy-Item -Recurse out/CineScout $srv
+          Remove-Item -Recurse -Force "$srv\data", "$srv\libvlc" -ErrorAction SilentlyContinue
+          $from = Get-ChildItem $env:TEMP -Directory -Filter 'cs first*' | Select-Object -First 1
+          Copy-Item -Recurse "$($from.FullName)\tools\Prowlarr", "$($from.FullName)\tools\Prowlarr-data" "$srv\tools"
+          New-Item -ItemType Directory "$srv\data" | Out-Null
+          '{"ServerOnly":true,"UsePortable":true,"FirewallAsked":true,"WithWindows":2}' > "$srv\data\cinescout.json"
+          $p = Start-Process "$srv\CineScout.exe" -ArgumentList '--start-selftest','2','0' -PassThru -Wait
+          if ($p.ExitCode) { throw 'The task for starting with Windows was not made' }
+          $task = Get-ScheduledTask | Where-Object TaskName -like 'CineScout *'
+          $task | Format-List TaskName, State; $task.Principal | Format-List UserId, LogonType, RunLevel
+          $task | Start-ScheduledTask
+          $port = ([xml](Get-Content "$srv\tools\Prowlarr-data\config.xml")).Config.Port
+          $ip = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.PrefixOrigin -eq 'Dhcp' } | Select-Object -First 1).IPAddress
+          $ok = $false
+          foreach ($i in 1..60) {
+            Start-Sleep 3
+            try {
+              $a = Invoke-RestMethod -Method Post "http://${ip}:9797/find" -Body '{"cinescout":"find","x":"12345678"}' -TimeoutSec 5
+              $b = Invoke-WebRequest "http://${ip}:$port/ping" -TimeoutSec 5
+              if ($a -and $b.StatusCode -eq 200) { $ok = $true; break }
+            } catch { }
+          }
+          Get-Process CineScout, Prowlarr*, cinescout-net -ErrorAction SilentlyContinue | Format-Table Name, Id, SessionId
+          Get-Content "$srv\data\logs\cinescout.log" | Select-Object -Last 40
+          if (-not $ok) { throw 'The server did not answer' }
+          # A second start by Windows ends at once; opening it by hand shows the window or takes over.
+          $p = Start-Process "$srv\CineScout.exe" -ArgumentList '--boot' -PassThru
+          if (-not $p.WaitForExit(20000)) { throw 'Two copies run' }
+          Start-Process "$srv\CineScout.exe" -ArgumentList '--start-selftest','0','2' -Wait
+          if (Get-ScheduledTask | Where-Object TaskName -like 'CineScout *') { throw 'The task is still there' }
+          Get-Process CineScout, Prowlarr*, cinescout-net -ErrorAction SilentlyContinue | Stop-Process -Force
           Remove-Item -Recurse -Force out/CineScout/data -ErrorAction SilentlyContinue
           Compress-Archive out/CineScout CineScout-win-x64.zip
       - uses: actions/upload-artifact@v4

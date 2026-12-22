@@ -42,7 +42,7 @@ object Catalog {
             c.connectTimeout = 10_000; c.readTimeout = 25_000
             if (c.responseCode != 200) throw IOException("HTTP ${c.responseCode}")
             c.inputStream.use { it.readBytes() }
-        } finally { c.disconnect() }
+        } catch (e: IOException) { DebugLog.error("http", url, e); throw e } finally { c.disconnect() }
     } }
 
     fun listUrl(series: Boolean, list: Int, genre: String, search: String, skip: Int): String {

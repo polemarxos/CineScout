@@ -575,3 +575,20 @@ func TestFindsTVs(t *testing.T) {
 		t.Fatal("a stranger from the internet was taken for a TV")
 	}
 }
+
+func TestLogHasNoSecrets(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "engine.log")
+	h, _ := start(t, Config{Mode: "direct", Log: f})
+	get(t, h.base+"/fetch?url="+url.QueryEscape("http://127.0.0.1:1/x?apikey=verysecret"))
+	http.Post(h.base+"/open", "application/json", strings.NewReader(`{"torrent":"AAAA"}`))
+	get(t, h.base+"/tvs?ips=127.0.0.1")
+	b, _ := os.ReadFile(f)
+	for _, want := range []string{"start: mode", "no connection to 127.0.0.1:1", "watch: torrent", "TVs: "} {
+		if !bytes.Contains(b, []byte(want)) {
+			t.Errorf("%q is missing in\n%s", want, b)
+		}
+	}
+	if bytes.Contains(b, []byte("verysecret")) || bytes.Contains(b, []byte(h.token)) {
+		t.Fatal("a secret is in the log")
+	}
+}

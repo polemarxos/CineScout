@@ -8,6 +8,7 @@ import org.json.JSONException
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
@@ -20,9 +21,12 @@ class ProwlarrException(val code: Int, message: String = "") : Exception(message
 
 data class Target(val magnet: String = "", val data: ByteArray? = null)
 
-data class Server(val url: String, val key: String) {
+/** out = the address from outside the home, "" when there is none. */
+data class Server(val url: String, val key: String, val out: String = "") {
     companion object {
         fun clean(u: String): String = u.trim().trimEnd('/').let { if (it.isNotEmpty() && "://" !in it) "http://$it" else it }
+
+        fun good(u: String) = runCatching { java.net.URI(u).let { (it.scheme == "http" || it.scheme == "https") && !it.host.isNullOrEmpty() } }.getOrDefault(false)
 
         /** cinescout://pair?u=address&k=key, the code shown by the Windows app. */
         fun fromCode(code: String): Server? {
@@ -31,7 +35,7 @@ data class Server(val url: String, val key: String) {
                 it.substringBefore('=') to runCatching { URLDecoder.decode(it.substringAfter('=', "").replace("+", "%2B"), "UTF-8") }.getOrDefault("")
             }
             val u = q["u"] ?: ""; val k = q["k"] ?: ""
-            return if (k.isEmpty() || !(u.startsWith("http://") || u.startsWith("https://"))) null else Server(clean(u), k)
+            return if (k.isEmpty() || !(u.startsWith("http://") || u.startsWith("https://"))) null else Server(clean(u), k, clean(q["o"] ?: "").takeIf(::good) ?: "")
         }
     }
 }
@@ -40,19 +44,21 @@ class Prowlarr(private val server: Server) {
     private class Reply(val code: Int, val location: String?, val body: ByteArray)
 
     private suspend fun call(method: String, url: String, body: String? = null, withKey: Boolean = true): Reply = NetEngine.route(url, false).let { u -> runInterruptible(Dispatchers.IO) {
-        val c = URL(u).openConnection() as HttpURLConnection
+        val began = System.nanoTime()
+        fun ms() = (System.nanoTime() - began) / 1_000_000
+        val c = try { Lan.open(u, 10_000) {
+            requestMethod = method
+            instanceFollowRedirects = false
+            readTimeout = 150_000
+            if (withKey) setRequestProperty("X-Api-Key", server.key)
+            if (body != null) { doOutput = true; setRequestProperty("Content-Type", "application/json") }
+        } } catch (e: IOException) { DebugLog.error("prowlarr", "$method $url failed after ${ms()} ms", e); throw e }
         try {
-            c.requestMethod = method
-            c.instanceFollowRedirects = false
-            c.connectTimeout = 10_000
-            c.readTimeout = 150_000
-            if (withKey) c.setRequestProperty("X-Api-Key", server.key)
             if (body != null) {
-                c.doOutput = true
-                c.setRequestProperty("Content-Type", "application/json")
                 c.outputStream.use { it.write(body.toByteArray()) }
             }
             val code = c.responseCode
+            DebugLog.write("prowlarr", "$method $url -> $code in ${ms()} ms")
             val bytes = (if (code >= 400) c.errorStream else c.inputStream)?.use { s ->
                 val out = ByteArrayOutputStream(); val buf = ByteArray(16384)
                 while (true) {
@@ -63,13 +69,15 @@ class Prowlarr(private val server: Server) {
                 out.toByteArray()
             } ?: ByteArray(0)
             Reply(code, c.getHeaderField("Location"), bytes)
+        } catch (e: IOException) {
+            DebugLog.error("prowlarr", "$method $url broke after ${ms()} ms", e); throw e
         } finally {
             c.disconnect()
         }
     } }
 
     private suspend fun api(method: String, path: String, body: String? = null): String {
-        val r = call(method, server.url + path, body)
+        val r = call(method, Way.base(server) + path, body)
         if (r.code !in 200..299) throw ProwlarrException(r.code, errorText(String(r.body)))
         return String(r.body)
     }
@@ -110,11 +118,11 @@ class Prowlarr(private val server: Server) {
 
     /** Follows Prowlarr's link by hand, because it often ends in a magnet: address. */
     suspend fun resolve(r: Release): Target {
-        var u = r.magnetUrl.ifEmpty { r.downloadUrl }
+        var u = Way.link(server, r.magnetUrl.ifEmpty { r.downloadUrl })
         repeat(7) {
             if (u.startsWith("magnet:", true)) return Target(magnet = u)
             if (!u.startsWith("http://", true) && !u.startsWith("https://", true)) throw ProwlarrException(0)
-            val a = call("GET", u, withKey = u.startsWith(server.url + "/", true))
+            val a = call("GET", u, withKey = u.startsWith(Way.base(server) + "/", true))
             if (a.code in 300..399 && a.location != null) {
                 u = if (a.location.startsWith("magnet:", true)) a.location else URI(u).resolve(a.location).toString()
             } else if (a.code !in 200..299) throw ProwlarrException(a.code)

@@ -210,4 +210,25 @@
     <string name="se_missing">Δεν βρέθηκαν %1$d.</string>
     <string name="se_started">Κατεβαίνουν %1$d επεισόδια, μαζί με υπότιτλους.</string>
     <string name="se_bad">%1$d σύνδεσμοι δεν άνοιξαν.</string>
+    <string name="fi_find">Βρες τον υπολογιστή μου</string>
+    <string name="fi_looking">Αναζήτηση στο δίκτυο του σπιτιού…</string>
+    <string name="fi_none">Δεν βρέθηκε τίποτα. Είναι ανοιχτό το CineScout στον υπολογιστή, στο ίδιο Wi-Fi; Στον υπολογιστή, το «Διακομιστής» δείχνει αν το τείχος προστασίας κρατά έξω το κινητό.</string>
+    <string name="fi_bare">Prowlarr χωρίς CineScout, θύρα %1$d. Χρειάζεται το κλειδί API του πιο κάτω.</string>
+    <string name="fi_ours">ο υπολογιστής σου</string>
+    <string name="fi_offer">Είναι αυτός ο υπολογιστής σου;</string>
+    <string name="fi_offer_text">Βρέθηκε το CineScout στον υπολογιστή %1$s (%2$s). Σύνδεση για αναζητήσεις και συγχρονισμό;</string>
+    <string name="fi_moved">Νέα διεύθυνση;</string>
+    <string name="fi_moved_text">Το Prowlarr σου δεν απαντά, αλλά υπάρχει ένα στη διεύθυνση %1$s. Θα του σταλεί το κλειδί σου. Να χρησιμοποιηθεί;</string>
+    <string name="fi_digits">Κοίτα τον υπολογιστή. Αν δείχνει τον ίδιο αριθμό, πάτησε εκεί «Επιτρέπεται».</string>
+    <string name="fi_no">Ο υπολογιστής δεν το επέτρεψε.</string>
+    <string name="fi_yes">Συνδέθηκε με %1$s</string>
+    <string name="fi_busy">Ο υπολογιστής είναι απασχολημένος με άλλη προσπάθεια. Περίμενε μισό λεπτό.</string>
+    <string name="fi_failed">Ο υπολογιστής δεν απάντησε. Δοκίμασε ξανά.</string>
+    <string name="not_now">Όχι τώρα</string>
+    <string name="log_on">Να κρατιέται αρχείο σφαλμάτων (debug log)</string>
+    <string name="log_share">Κοινοποίηση debug log</string>
+    <string name="log_note">Κλειδιά και κωδικοί έχουν σβηστεί. Περιέχει τίτλους, αναζητήσεις και διευθύνσεις του σπιτιού, οπότε στείλ\'το μόνο σε όποιον εμπιστεύεσαι.</string>
+    <string name="out_label">Διεύθυνση από έξω (προαιρετικά)</string>
+    <string name="out_hint">Χρησιμοποιείται μόνη της όταν δεν είσαι στο σπίτι. Τη συμπληρώνει το QR, αν έχει οριστεί στον υπολογιστή.</string>
+    <string name="out_now">από έξω</string>
 </resources>

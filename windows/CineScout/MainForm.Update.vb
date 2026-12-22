@@ -3,6 +3,7 @@ Partial Public Class MainForm
     Private ReadOnly lVersion As New LinkLabel With {.AutoSize = True, .LinkColor = Ui.Dim2, .ActiveLinkColor = Ui.Fore, .LinkBehavior = LinkBehavior.HoverUnderline, .Margin = New Padding(12, 4, 0, 0), .Text = "CineScout " & Program.Current.ToString(3)}
     Private bUpdate As Button
     Private _update As UpdateInfo
+    Private _told As String = ""
 
     Private Async Function LookForUpdate(asked As Boolean) As Task
         Try
@@ -12,6 +13,15 @@ Partial Public Class MainForm
             If _closing Then Return
             bUpdate.Visible = _update IsNot Nothing
             If _update IsNot Nothing Then bUpdate.Text = L("New version ", "Νέα έκδοση ") & _update.Version.ToString()
+            If _update IsNot Nothing AndAlso Not asked AndAlso Not Visible AndAlso _tray IsNot Nothing AndAlso _told <> _update.Version.ToString() Then
+                _told = _update.Version.ToString()
+                If _tray.ContextMenuStrip.Items(0).Name <> "update" Then
+                    Dim i As New ToolStripMenuItem("", Nothing, AddressOf UpdateClick) With {.Name = "update"}
+                    _tray.ContextMenuStrip.Items.Insert(0, i)
+                End If
+                _tray.ContextMenuStrip.Items(0).Text = bUpdate.Text
+                _tray.ShowBalloonTip(9000, "CineScout", bUpdate.Text, ToolTipIcon.Info)
+            End If
             If asked Then Say(If(_update Is Nothing, L("You have the newest version.", "Έχεις τη νεότερη έκδοση."), bUpdate.Text))
         Catch ex As Exception When TypeOf ex Is Net.Http.HttpRequestException OrElse TypeOf ex Is OperationCanceledException OrElse TypeOf ex Is Text.Json.JsonException
             If asked AndAlso Not _closing Then Say(L("The check for a new version did not work: ", "Ο έλεγχος για νέα έκδοση δεν έγινε: ") & ex.Message, True)
@@ -27,7 +37,7 @@ Partial Public Class MainForm
         If _update Is Nothing OrElse _cts IsNot Nothing Then Return
         Dim notes = _update.Notes.Trim()
         If notes.Length > 900 Then notes = notes.Substring(0, 900) & "…"
-        If MessageBox.Show(Me, bUpdate.Text & vbCrLf & vbCrLf & notes & vbCrLf & vbCrLf & L("Install it now? CineScout will restart. Your list, settings and Prowlarr stay.", "Να εγκατασταθεί τώρα; Το CineScout θα ξεκινήσει ξανά. Η λίστα, οι ρυθμίσεις και το Prowlarr μένουν."),
+        If MessageBox.Show(If(Visible, Me, Nothing), bUpdate.Text & vbCrLf & vbCrLf & notes & vbCrLf & vbCrLf & L("Install it now? CineScout will restart. Your list, settings and Prowlarr stay.", "Να εγκατασταθεί τώρα; Το CineScout θα ξεκινήσει ξανά. Η λίστα, οι ρυθμίσεις και το Prowlarr μένουν."),
                            "CineScout", MessageBoxButtons.YesNo, MessageBoxIcon.Question) <> DialogResult.Yes Then Return
         _cts = New CancellationTokenSource()
         bar.Style = ProgressBarStyle.Blocks : bar.Value = 0 : bar.Maximum = 100 : bar.Visible = True

@@ -20,6 +20,10 @@ Partial Public Class PlayerForm
         _look = look
         _vlc = New LibVLC("--no-video-title-show", "--network-caching=2500", "--subsdec-encoding=UTF-8", "--no-snapshot-preview", "--sout-chromecast-show-perf-warning=0",
             "--freetype-rel-fontsize=" & {20, 16, 13, 10}(Math.Clamp(s.SubSize, 0, 3)), "--freetype-color=" & (c.R * 65536 + c.G * 256 + c.B), "--freetype-background-opacity=" & If(s.SubBox, 170, 0))
+        Dim left = 3000
+        AddHandler _vlc.Log, Sub(o, a)
+                                 If a.Level >= LogLevel.Warning AndAlso left > 0 Then left -= 1 : DebugLog.Write("vlc", a.Level.ToString() & " " & a.Module & ": " & a.Message)
+                             End Sub
         Return _vlc
     End Function
 
@@ -70,6 +74,7 @@ Partial Public Class PlayerForm
             For i = 1 To 10
                 If _closing OrElse _tvMenu Is Nothing OrElse _tvMenu.IsDisposed OrElse Not _tvMenu.Visible Then Exit For
                 For Each t In Await NetEngine.TvsAsync(_cts.Token)
+                    If Not _tvs.Any(Function(x) x.Name = t.Name) Then DebugLog.Write("tv", $"found {t.Name} at {t.Address}:{t.Port}")
                     Found(t)
                 Next
             Next
@@ -94,6 +99,7 @@ Partial Public Class PlayerForm
 
     Private Async Function UseTvAsync(r As TvInfo) As Task
         If If(r?.Name, "") = If(_tv?.Name, "") Then Return
+        DebugLog.Write("tv", "send to " & If(r Is Nothing, "this computer", $"{r.Name} at {r.Address}:{r.Port}"))
         Await AgainAsync(Sub() _tv = r)
     End Function
 

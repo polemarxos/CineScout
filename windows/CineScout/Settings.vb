@@ -23,6 +23,19 @@ Public Class Settings
     Public Property NetProxyPort As Integer
     Public Property NetLeft As String = ""
     Public Property ProxySet As Boolean
+    ''' <summary>Prowlarr's own network: -1 = the same as the app, otherwise a NetMode.</summary>
+    Public Property SrvNet As Integer = -1
+    Public Property SrvCard As String = ""
+    Public Property SrvWireGuard As String = ""
+    Public Property SrvProxyPort As Integer
+    Public Property SrvLeft As String = ""
+    ''' <summary>0 = no, 1 = after signing in to Windows, 2 = when the computer turns on.</summary>
+    Public Property WithWindows As Integer
+    ''' <summary>No main window, only Prowlarr and what the phone needs.</summary>
+    Public Property ServerOnly As Boolean
+    Public Property TraySeen As Boolean
+    ''' <summary>The address of this computer from outside the home, as typed. Empty = Tailscale, when it is there.</summary>
+    Public Property Outside As String = ""
     Public Property DownloadFolder As String = ""
     Public Property Downloads As New List(Of DownloadItem)
     Public Property Continues As New List(Of ContinueEntry)
@@ -37,6 +50,9 @@ Public Class Settings
     Public Property SyncKey As String = ""
     Public Property SyncPort As Integer
     Public Property LastSync As Date
+    Public Property LanOn As Boolean = True
+    Public Property FirewallAsked As Boolean = False
+    Public Property DebugLog As Boolean = True
     Public Property Items As New List(Of MediaItem)
 
     Public Shared ReadOnly SubColors As Color() = {Color.White, Color.FromArgb(255, 225, 60), Color.FromArgb(170, 240, 170), Color.FromArgb(160, 215, 255)}
@@ -69,10 +85,14 @@ Public Class Settings
         Return New Settings()
     End Function
 
+    Public Function ToJson() As String
+        Return JsonSerializer.Serialize(Me, Opt)
+    End Function
+
     Public Sub Save()
         Directory.CreateDirectory(DataDir)
         Dim tmp = FilePath & ".tmp"
-        File.WriteAllText(tmp, JsonSerializer.Serialize(Me, Opt))
+        File.WriteAllText(tmp, ToJson())
         If File.Exists(FilePath) Then File.Replace(tmp, FilePath, FilePath & ".bak") Else File.Move(tmp, FilePath)
     End Sub
 End Class

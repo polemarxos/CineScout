@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -43,7 +44,8 @@ fun SettingsScreen(m: AppModel, snack: SnackbarHostState, code: (String) -> Unit
         TopAppBar(navigationIcon = { IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } }, title = { Text(stringResource(R.string.settings)) })
     }) { pad ->
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(20.dp, 4.dp, 20.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false).setOrientationLocked(false).setPrompt("")) }, Modifier.fillMaxWidth()) {
+            FindComputer(m)
+            OutlinedButton({ scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false).setOrientationLocked(false).setPrompt("")) }, Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.QrCodeScanner, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.scan))
             }
             Text(stringResource(R.string.set_scan), color = Dim, style = MaterialTheme.typography.bodySmall)
@@ -68,6 +70,16 @@ fun SettingsScreen(m: AppModel, snack: SnackbarHostState, code: (String) -> Unit
                 Text(stringResource(R.string.al_on), Modifier.weight(1f)); Switch(alerts, null)
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            var debug by remember { mutableStateOf(c.debug) }
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val scope = rememberCoroutineScope()
+            Row(Modifier.fillMaxWidth().clickable { debug = !debug; c.debug = debug; DebugLog.on = debug }, verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.log_on), Modifier.weight(1f)); Switch(debug, null)
+            }
+            OutlinedButton({ scope.launch { try { ctx.startActivity(DebugLog.share(ctx, m.about())) } catch (e: java.io.IOException) { m.message = e.message } } }, Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.BugReport, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.log_share))
+            }
+            Text(stringResource(R.string.log_note), color = Dim, style = MaterialTheme.typography.bodySmall)
             Text("CineScout ${m.version}", color = Dim)
             UpdateCard(m)
             OutlinedButton({ m.lookForUpdate(true) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.up_check)) }

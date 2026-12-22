@@ -19,6 +19,7 @@
     </queries>
     <!-- Prowlarr in a home network speaks plain http, so clear text has to be allowed. No backup: the API key stays on the phone. -->
     <application
+        android:name=".CineScoutApp"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/no_backup"
         android:fullBackupContent="false"

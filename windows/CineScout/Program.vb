@@ -18,6 +18,9 @@ Public Module Program
         End Get
     End Property
 
+    ''' <summary>Different for every folder, so that a copy elsewhere is another program.</summary>
+    Public ReadOnly Property Mark As String = Convert.ToHexString(Security.Cryptography.SHA256.HashData(Text.Encoding.UTF8.GetBytes(AppContext.BaseDirectory.ToLowerInvariant()))).Substring(0, 16)
+
     <STAThread>
     Public Sub Main(args As String())
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2)
@@ -26,33 +29,69 @@ Public Module Program
         If args.Length >= 2 AndAlso args(0) = "--screenshots" Then Screenshots(args(1)) : Return
         If args.Length >= 3 AndAlso args(0) = "--play-selftest" Then Environment.ExitCode = PlaySelfTest(args(1), args(2)) : Return
         If args.Length >= 3 AndAlso args(0) = "--cast-selftest" Then Environment.ExitCode = CastSelfTest(args(1), args(2), If(args.Length > 3, args(3), "")) : Return
+        If args.Length >= 3 AndAlso args(0) = "--start-selftest" Then
+            Environment.ExitCode = If(Task.Run(Function() WithWindows.ApplyAsync(Integer.Parse(args(1)), Integer.Parse(args(2)))).Result, 0, 1)
+            Return
+        End If
         If args.Length >= 3 AndAlso args(0) = "--finish-update" Then FinishUpdate(args(1), args(2), args.Length < 4) : Return
-        Dim mine As Boolean
-        Using m As New Mutex(True, "CineScout-" & Convert.ToHexString(Security.Cryptography.SHA256.HashData(Text.Encoding.UTF8.GetBytes(AppContext.BaseDirectory.ToLowerInvariant()))).Substring(0, 16), mine)
+        Ui.Greek = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName = "el"
+        Dim boot = args.Contains("--boot"), hidden = boot OrElse args.Contains("--background"), mine As Boolean
+        Dim m As Mutex, ask As EventWaitHandle
+        Try
+            ' "Global": also seen by the copy that Windows started before anyone signed in.
+            m = New Mutex(True, "Global\CineScout-" & Mark, mine)
+            ask = New EventWaitHandle(False, EventResetMode.AutoReset, "Global\CineScout-show-" & Mark)
+        Catch ex As UnauthorizedAccessException
+            If Not hidden Then MessageBox.Show(L("CineScout already runs for another user of this computer.", "Το CineScout τρέχει ήδη από άλλον χρήστη του υπολογιστή."), "CineScout", MessageBoxButtons.OK, MessageBoxIcon.Information)
+            Return
+        End Try
+        Using held = m, asked = ask
             If Not mine Then
-                ' Already open: show that window instead of doing nothing.
+                If hidden Then Return
+                ' Already open: that window comes up. A copy without a window, from before the sign-in, makes room for this one.
+                Dim alone As Boolean
                 Using me2 = Process.GetCurrentProcess()
                     For Each p In Process.GetProcessesByName(me2.ProcessName)
-                        If p.Id <> me2.Id Then Ui.BringUp(p.MainWindowHandle)
+                        If p.Id <> me2.Id Then AllowSetForegroundWindow(p.Id) : alone = alone OrElse (p.SessionId = 0 AndAlso me2.SessionId <> 0)
                         p.Dispose()
                     Next
                 End Using
-                Return
+                ask.Set()
+                If Not alone Then Return
+                Try
+                    If Not m.WaitOne(60000) Then Return
+                Catch ex As AbandonedMutexException
+                End Try
+                ask.Reset()
             End If
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException)
             AddHandler Application.ThreadException, Sub(o, e) Unexpected(e.Exception, True)
             AddHandler AppDomain.CurrentDomain.UnhandledException, Sub(o, e) Unexpected(TryCast(e.ExceptionObject, Exception), False)
+            DebugLog.Folder = Path.Combine(Settings.DataDir, "logs")
+            DebugLog.WatchErrors()
             Do
                 Restart = False
                 RemoveUpdate()
                 Dim s = Settings.Load()
+                If args.Contains("--server") AndAlso Not s.ServerOnly Then s.ServerOnly = True : s.Save()
+                DebugLog.Enabled = s.DebugLog
+                DebugLog.Write("app", $"CineScout {Current} starts on {System.Runtime.InteropServices.RuntimeInformation.OSDescription}")
                 Ui.Greek = If(s.Language <> "", s.Language, CultureInfo.CurrentUICulture.TwoLetterISOLanguageName) = "el"
-                Using f As New MainForm(s)
+                Using f As New MainForm(s) With {.StartHidden = hidden}
+                    Dim w = ThreadPool.RegisterWaitForSingleObject(ask, Sub(o As Object, late As Boolean)
+                                                                            Try
+                                                                                If f.IsHandleCreated Then f.BeginInvoke(Sub() f.ShowMe())
+                                                                            Catch ex As InvalidOperationException
+                                                                            End Try
+                                                                        End Sub, Nothing, Timeout.Infinite, False)
                     Application.Run(f)
+                    w.Unregister(Nothing)
                 End Using
+                hidden = False : args = Array.Empty(Of String)()
             Loop While Restart
             ' The engine's file is replaced too, so before an update it always ends.
             If Not NetEngine.Detached OrElse NextExe <> "" Then NetEngine.StopAsync().Wait(8000)
+            If Not ServerNet.Detached OrElse NextExe <> "" Then ServerNet.StopAsync().Wait(8000)
         End Using
         If NextExe <> "" Then Process.Start(New ProcessStartInfo(NextExe) With {.UseShellExecute = False, .Arguments = $"--finish-update ""{AppContext.BaseDirectory.TrimEnd("\"c)}"" {Environment.ProcessId}"})?.Dispose()
     End Sub
@@ -61,6 +100,7 @@ Public Module Program
 
     ''' <summary>An error nobody expected is written down, and the app goes on.</summary>
     Private Sub Unexpected(ex As Exception, tell As Boolean)
+        DebugLog.Write("UNEXPECTED", ex?.ToString())
         Dim f = Path.Combine(Settings.DataDir, "error.log")
         Try
             Directory.CreateDirectory(Settings.DataDir)
@@ -68,7 +108,7 @@ Public Module Program
             File.AppendAllText(f, $"{Date.Now:yyyy-MM-dd HH:mm:ss} {Current}{vbCrLf}{ex}{vbCrLf}{vbCrLf}")
         Catch e2 As Exception When TypeOf e2 Is IOException OrElse TypeOf e2 Is UnauthorizedAccessException
         End Try
-        If Not tell OrElse _told Then Return
+        If Not tell OrElse _told OrElse Not Environment.UserInteractive Then Return
         _told = True
         MessageBox.Show(L("Something went wrong, but CineScout goes on. The details are in ", "Κάτι δεν πήγε καλά, αλλά το CineScout συνεχίζει. Οι λεπτομέρειες είναι στο ") & f & vbCrLf & vbCrLf & ex.Message, "CineScout", MessageBoxButtons.OK, MessageBoxIcon.Warning)
     End Sub
@@ -199,10 +239,19 @@ Public Module Program
             Using f As New NetworkForm(New Settings(), Function() Task.CompletedTask)
                 f.Show() : Pump(300) : f.Demo() : Pump(200) : Snap(f, Path.Combine(dir, "network-" & tag & ".png"))
             End Using
-            Using f As New SettingsForm(New Settings With {.Language = tag, .SyncOn = True}, Sub() Return)
+            Using f As New NetworkForm(New Settings With {.SrvNet = 2}, Function() Task.CompletedTask, True)
+                f.Show() : Pump(300) : f.Demo() : Pump(200) : Snap(f, Path.Combine(dir, "network-prowlarr-" & tag & ".png"))
+            End Using
+            Using f As New OutsideForm(New Settings(), New PortableServer(Path.Combine(dir, "none")), Sub(w) Return)
+                f.Demo() : f.Show() : Pump(300) : Snap(f, Path.Combine(dir, "outside-" & tag & ".png"))
+            End Using
+            Using f As New ServerForm(New Settings With {.ServerOnly = True, .WithWindows = 2}, New PortableServer(Path.Combine(dir, "none")), Sub(w) Return)
+                f.Show() : Pump(300) : f.Demo() : Pump(200) : Snap(f, Path.Combine(dir, "server-only-" & tag & ".png"))
+            End Using
+            Using f As New SettingsForm(New Settings With {.Language = tag, .SyncOn = True}, Sub() Return, Function() Task.CompletedTask)
                 f.Show() : Pump(300) : Snap(f, Path.Combine(dir, "settings-" & tag & ".png"))
             End Using
-            Using f As New PhoneForm(Pairing.Create("http://192.168.1.10:9696", "example"), "192.168.1.10", True, New List(Of Integer))
+            Using f As New PhoneForm(Pairing.Create("http://192.168.1.10:9696", "example"), "192.168.1.10", True)
                 f.Show() : Pump(300) : Snap(f, Path.Combine(dir, "phone-" & tag & ".png"))
             End Using
         Next
@@ -244,6 +293,10 @@ Public Module Program
         End Try
         File.WriteAllText(report, text)
         Return If(text.StartsWith("tv=", StringComparison.Ordinal), 0, 1)
+    End Function
+
+    <System.Runtime.InteropServices.DllImport("user32.dll")>
+    Private Function AllowSetForegroundWindow(id As Integer) As Boolean
     End Function
 
     Private Sub Pump(ms As Integer)

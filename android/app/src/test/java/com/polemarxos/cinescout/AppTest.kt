@@ -173,7 +173,75 @@ class AppTest {
         assertEquals(listOf("From the phone", "From the computer", "Στέλλα").sorted(), items.map { it.title }.sorted())
         assertTrue(Library.watched(MediaItem("Seen", year = 2000).key))
         assertFalse(Sync.trade(p, items))
+        // found by calling into the network; only the right key tells that it is ours
+        val here = listOf(InetAddress.getByName("127.0.0.1"))
+        val c = Finder.find(p.key, here).single()
+        assertEquals(Computer("PC", "127.0.0.1", 9696, c.sync, true), c); assertTrue(p.address.endsWith(":${c.sync}"))
+        assertFalse(Finder.find("0".repeat(64), here).single().trusted)
+        assertFalse(Finder.find("", here).single().trusted)
+        // connecting without a QR code: the computer sends back the digits that it showed
+        var digits = ""
+        val text = Finder.pair(c) { digits = it }
+        assertTrue(digits, Regex("\\d{6}").matches(digits)); assertEquals(digits, Server.fromCode(text!!)!!.key)
         try { Sync.trade(p.copy(key = "0".repeat(64)), items); fail() } catch (_: SyncRefused) { }
+    }
+
+    /** The same numbers as in the Windows tests. */
+    @Test fun findsLikeWindows() {
+        val key = "0".repeat(62) + "ff"
+        val proof = "ce1250c1f3ce88e781f057888cf11fdaa7c5184e87921ec1a4ad3d5599663bcf"
+        assertEquals(proof, Finder.proof(key, "abcdefgh|9696|9797"))
+        assertEquals("827750", Finder.digits(byteArrayOf(1, 2), byteArrayOf(3)))
+        val a = """{"cinescout":"here","name":"PC\n","server":9696,"sync":9797,"proof":"$proof"}"""
+        assertEquals(Computer("PC", "192.168.1.5", 9696, 9797, true), Finder.read(a, "192.168.1.5", "abcdefgh", key))
+        assertFalse(Finder.read(a, "192.168.1.5", "abcdefgX", key)!!.trusted)
+        assertFalse(Finder.read(a, "192.168.1.5", "abcdefgh", "")!!.trusted)
+        assertNull(Finder.read(a, "8.8.8.8", "abcdefgh", key))
+        for (x in listOf("nonsense", "{}", a.replace("9797", "99999"))) assertNull(Finder.read(x, "192.168.1.5", "abcdefgh", key))
+    }
+
+    @Test fun homeAndOutside() {
+        val s = Server.fromCode("cinescout://pair?u=http%3A%2F%2F192.168.1.10%3A9696&k=k1&s=192.168.1.10%3A9797&sk=${"ab".repeat(32)}&o=https%3A%2F%2Fa.example.com&os=https%3A%2F%2Fa.example.com%2Fsync")!!
+        val p = Peer.fromCode("cinescout://pair?s=192.168.1.10%3A9797&sk=${"ab".repeat(32)}&os=https%3A%2F%2Fa.example.com%2Fsync")!!
+        assertEquals("https://a.example.com", s.out)
+        try {
+            assertEquals("http://192.168.1.10:9696", Way.base(s)); assertEquals("http://192.168.1.10:9797/sync", Way.sync(p))
+            assertEquals("http://192.168.1.10:9696/1/download?a=%20b", Way.link(s, "https://a.example.com/1/download?a=%20b"))
+            Way.away = true
+            assertEquals("https://a.example.com", Way.base(s)); assertEquals("https://a.example.com/sync", Way.sync(p))
+            assertEquals("https://a.example.com/1/download?a=%20b", Way.link(s, "http://192.168.1.10:9696/1/download?a=%20b"))
+            assertEquals("https://a.example.com/1/x", Way.link(s, "http://a.example.com/1/x")) // a proxy in front that hides https
+            assertEquals("https://other.example/x", Way.link(s, "https://other.example/x"))
+            assertEquals("http://192.168.1.10:9696", Way.base(s.copy(out = "")))
+        } finally { Way.away = false }
+        assertEquals("", Server.fromCode("cinescout://pair?u=http%3A%2F%2F192.168.1.10%3A9696&k=k1&o=file%3A%2F%2Fx")!!.out)
+        assertTrue(NetEngine.isHome("100.101.102.103")); assertFalse(NetEngine.isHome("100.128.0.1"))
+        assertFalse(runBlocking { Way.decide(s.copy(out = ""), null) })
+        // nobody answers at home, somebody does outside
+        val l = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1"))
+        thread(isDaemon = true) { while (!l.isClosed) try { l.accept().use { c -> val r = c.getInputStream().bufferedReader(); while (!r.readLine().isNullOrEmpty()) { }; c.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}".toByteArray()) } } catch (_: java.io.IOException) { } }
+        try { runBlocking { Way.decide(Server("http://127.0.0.1:9", "k", "http://127.0.0.1:${l.localPort}"), null) }; assertTrue(Way.away) } finally { l.close(); Way.away = false }
+    }
+
+    @Test fun logHasNoSecrets() {
+        val c = RuntimeEnvironment.getApplication()
+        DebugLog.setUp(c); DebugLog.on = true
+        DebugLog.hide("my secret word")
+        DebugLog.write("test", "GET http://1.2.3.4:9696/1/download?apikey=abc123&link=xyz X-Api-Key: 0123abcd")
+        DebugLog.write("test", "PrivateKey = AAAABBBBCCCC= magnet:?xt=urn:btih:ABCDEF0123456789&dn=x my secret word 0123456789abcdef0123456789abcdef")
+        DebugLog.error("test", "broke", java.io.IOException("one", java.io.IOException("token=two22")))
+        val t = File(c.filesDir, "logs/cinescout.log").readText()
+        for (x in listOf("abc123", "0123abcd", "AAAABBBB", "0123456789", "my secret word", "two22")) assertFalse(x, t.contains(x))
+        assertTrue(t, t.contains("link=xyz") && t.contains("magnet:***ABCDEF") && t.contains("broke: IOException: one <- IOException: token=***"))
+    }
+
+    /** Continue watching opens the results of the episode, and they stay; the list of episodes is one step back. */
+    @Test fun episodeOpensAtItsResults() {
+        val m = androidx.lifecycle.ViewModelProvider(rule.activity)[AppModel::class.java]
+        val e = MediaItem("Show", series = true, season = 1, episode = 4)
+        rule.activity.runOnUiThread { m.direct(e); m.opened = e }
+        rule.waitForIdle(); rule.mainClock.advanceTimeBy(2000); rule.waitForIdle()
+        shot("direct"); assertEquals(m.seriesKey(e), m.directFor)
     }
 
     @Test fun downloadsAreRemembered() {

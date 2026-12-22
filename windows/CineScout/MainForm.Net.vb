@@ -5,7 +5,7 @@ Partial Public Class MainForm
 
     ' Prowlarr that stays on after closing needs the engine to stay on too, otherwise its searches would be blocked.
     Private Function WantDetached() As Boolean
-        Return _set.KeepServer AndAlso _set.UsePortable AndAlso _set.Net <> NetMode.Direct
+        Return _set.KeepServer AndAlso _set.UsePortable AndAlso _set.Net <> NetMode.Direct AndAlso Not OwnNet()
     End Function
 
     Private Async Function StartNetAsync(quiet As Boolean) As Task
@@ -45,6 +45,7 @@ Partial Public Class MainForm
         If Not NetEngine.Running Then Return
         Dim s = Await NetEngine.StatusAsync()
         If _closing Then Return
+        If s.Up <> _wasUp Then _wasUp = s.Up : DebugLog.Write("engine", "chosen network up: " & s.Up & " " & s.Detail)
         lNet.ForeColor = If(s.Up, Ui.Good, Ui.Bad)
         lNet.Text = If(_set.Net = NetMode.WireGuard, "WireGuard", _set.NetCard) & If(s.Up, L(": on, everything goes through it", ": ενεργό, όλα περνούν από εδώ"), L(": down, nothing is sent", ": εκτός, δεν στέλνεται τίποτα"))
     End Function
@@ -56,23 +57,33 @@ Partial Public Class MainForm
             NetTimer.Stop()
             Await StartNetAsync(True)
             If NetEngine.Running AndAlso Not _closing Then
-                If grid.Items.Count = 0 Then Dim t = LoadCatalog(True)
+                If grid.Items.Count = 0 AndAlso Not _set.ServerOnly Then Dim t = LoadCatalog(True)
                 If _client Is Nothing Then Await ConnectAsync()
             End If
         Else
             Await ShowNet()
         End If
+        If Not _closing AndAlso ServerNet.Own AndAlso ServerNet.Mode <> NetMode.Direct AndAlso Not ServerNet.Running AndAlso Not _again Then
+            _again = True
+            Await StartServerNetAsync(True)
+            If ServerNet.Running AndAlso Not _closing Then Await ConnectAsync(True)
+            _again = False
+        End If
+        If _set.ServerOnly Then Ui.StayAwake(False)
         _ticks += 1
-        If Not _closing AndAlso NetEngine.Running Then Await LookForEpisodesAsync()
+        If _ticks Mod 17280 = 0 AndAlso Not _closing Then Await LookForUpdate(False) ' once a day
+        If _ticks Mod 6 = 0 Then ShowAddress()
+        If Not _closing AndAlso NetEngine.Running AndAlso Not _set.ServerOnly Then Await LookForEpisodesAsync()
         If _ticks Mod 6 = 0 AndAlso Not _closing Then Await HealAsync()
     End Sub
 
     Private _ticks, _misses As Integer
+    Private _wasUp, _again As Boolean
 
     ''' <summary>Every half minute: a catalogue that did not load and a Prowlarr that went away are tried again.</summary>
     Private Async Function HealAsync() As Task
-        If _cts IsNot Nothing OrElse _connecting OrElse Not CanFocus Then Return ' busy, or another window is open
-        If _catalogFailed AndAlso _discover Then Dim t = LoadCatalog(True)
+        If _cts IsNot Nothing OrElse _connecting OrElse Application.OpenForms.Cast(Of Form)().Any(Function(f) f.Modal AndAlso (f IsNot _serverForm OrElse Not _set.ServerOnly OrElse _serverForm.Busy)) Then Return ' busy, or another window is open
+        If _catalogFailed AndAlso _discover AndAlso Not _set.ServerOnly Then Dim t = LoadCatalog(True)
         If _set.Url = "" OrElse (_set.UsePortable AndAlso _server.UserStopped) Then Return
         If _client Is Nothing Then Await ConnectAsync(True) : Return
         Dim c = _client, alive = False
@@ -91,11 +102,11 @@ Partial Public Class MainForm
 
     ''' <summary>The portable Prowlarr goes the same way as the app.</summary>
     Private Async Function ApplyProxyAsync() As Task
-        Dim want = _set.Net <> NetMode.Direct
+        Dim want = ServerNet.Wanted
         If Not want AndAlso Not _set.ProxySet Then Return
         If Not Await _server.IsRunningAsync() Then Return
         Using c As New ProwlarrClient(_server.LocalUrl, _server.ApiKey), cts As New CancellationTokenSource(15000)
-            Await c.SetProxyAsync(want, If(NetEngine.ProxyPort > 0, NetEngine.ProxyPort, 9), NetEngine.Token, cts.Token)
+            Await c.SetProxyAsync(want, ServerNet.Port, NetEngine.Token, cts.Token)
         End Using
         _set.ProxySet = want
         SaveNow()
@@ -104,8 +115,15 @@ Partial Public Class MainForm
     Private Async Sub NetClick(o As Object, e As EventArgs)
         Dim before = (_set.Net, _set.NetCard, _set.WireGuard)
         Using d As New NetworkForm(_set, Async Function()
-                                             Await StartNetAsync(False)
+                                             Dim problem As Exception = Nothing
+                                             Try
+                                                 Await StartNetAsync(False)
+                                             Catch ex As NetException
+                                                 problem = ex ' Prowlarr still has to leave the old way at once
+                                             End Try
+                                             Await StartServerNetAsync(True)
                                              If _set.UsePortable AndAlso _server.IsInstalled Then Await ApplyProxyAsync()
+                                             If problem IsNot Nothing Then Throw problem
                                          End Function)
             d.ShowDialog(Me)
         End Using

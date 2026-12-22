@@ -21,6 +21,7 @@ Partial Public Class MainForm
         If _closing OrElse _demo Then Return
         Await _down.TickAsync()
         If _closing Then Return
+        NoteDownloads()
         Dim busy = _down.Items.Where(Function(d) d.Active).ToList()
         Dim t = L("Downloads", "Λήψεις") & If(busy.Count = 0, "", $" ({busy.Count} · {CInt(Math.Floor(busy.Average(Function(d) d.Percent)))}%)")
         If bDowns.Text <> t Then bDowns.Text = t

@@ -90,6 +90,51 @@ class DeviceTest {
         server.close()
     }
 
+    /** Nobody answers the call here, so the phone knocks on every address of the home, straight over its own network. */
+    @Test fun findsTheComputerByKnocking() = runBlocking {
+        Lan.setUp(app)
+        assertTrue(Lan.home())
+        val key = "0".repeat(62) + "ff"
+        val server = java.net.ServerSocket(9797)
+        kotlin.concurrent.thread(isDaemon = true) {
+            while (true) {
+                val c = try { server.accept() } catch (_: java.io.IOException) { return@thread }
+                kotlin.concurrent.thread(isDaemon = true) {
+                    try {
+                        c.soTimeout = 3000
+                        val i = c.getInputStream(); val b = ByteArray(4000); var t = ""
+                        while (!t.contains("\"}")) { val n = i.read(b); if (n < 0) break; t += String(b, 0, n) }
+                        val x = Regex("\"x\":\"(\\w+)\"").find(t)?.groupValues?.get(1)
+                        if (x != null) {
+                            val a = """{"cinescout":"here","name":"PC","server":9696,"sync":9797,"proof":"${Finder.proof(key, "$x|9696|9797")}"}"""
+                            c.getOutputStream().apply { write("HTTP/1.1 200 OK\r\nContent-Length: ${a.length}\r\nConnection: close\r\n\r\n$a".toByteArray()); flush() }
+                        }
+                    } catch (_: java.io.IOException) { }
+                    c.close()
+                }
+            }
+        }
+        val began = System.currentTimeMillis()
+        val l = Finder.find(key)
+        android.util.Log.i("CineScoutTest", "found $l in ${System.currentTimeMillis() - began} ms")
+        server.close()
+        assertTrue(l.toString(), l.isNotEmpty() && l.all { it.trusted && it.server == 9696 && it.sync == 9797 })
+    }
+
+    /** The debug log can be made ready for sharing, with Android's own notes, and has no keys. */
+    @Test fun logIsShared() = runBlocking {
+        DebugLog.setUp(app); DebugLog.on = true
+        DebugLog.write("test", "url?apikey=topsecret99")
+        android.util.Log.i("CineScoutTest", "url?apikey=topsecret99")
+        DebugLog.share(app, "test")
+        java.util.zip.ZipFile(File(app.cacheDir, "downloads/CineScout-phone-log.zip")).use { z ->
+            val all = z.entries().toList().associate { it.name to z.getInputStream(it).bufferedReader().readText() }
+            assertTrue(all.keys.toString(), all.keys.containsAll(listOf("about.txt", "cinescout.log", "android.txt")))
+            assertTrue(all["android.txt"]!!.contains("CineScoutTest"))
+            assertFalse(all.values.any { it.contains("topsecret99") })
+        }
+    }
+
     @Test fun playerPlays() {
         val f = File(app.cacheDir, "sample.mp4")
         InstrumentationRegistry.getInstrumentation().context.assets.open("sample.mp4").use { i -> f.outputStream().use { i.copyTo(it) } }

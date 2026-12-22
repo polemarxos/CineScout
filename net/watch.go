@@ -36,6 +36,7 @@ type Watch struct {
 	file    atomic.Pointer[torrent.File]
 	last    int64
 	lastAt  time.Time
+	noted   time.Time
 	speed   int64
 	closers []io.Closer
 }
@@ -221,6 +222,7 @@ func (a *App) open(rw http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			d = err.Error()
 		}
+		logf("watch: %s %s", code, d)
 		a.stopThis(w)
 		reply(rw, 422, map[string]string{"error": code, "detail": d})
 	}
@@ -265,6 +267,7 @@ func (a *App) open(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.file.Store(f)
+	logf("watch: %d files, plays one of %d MB", len(list), f.Length()>>20)
 	name := path.Base(f.Path())
 	reply(rw, 200, map[string]any{"id": w.id, "file": name, "length": f.Length(), "path": "/" + a.cfg.Token + "/video/v" + strings.ToLower(path.Ext(name))})
 }
@@ -283,6 +286,10 @@ func (a *App) stats(rw http.ResponseWriter, r *http.Request) {
 			got := s.BytesReadData.Int64()
 			a.mu.Lock()
 			if d := time.Since(w.lastAt).Seconds(); d >= 0.4 {
+				if w.noted.IsZero() || time.Since(w.noted) > 30*time.Second {
+					w.noted = time.Now()
+					go logf("watch: %d of %d known peers, %d KB/s", s.ActivePeers, s.TotalPeers, w.speed>>10)
+				}
 				if !w.lastAt.IsZero() {
 					w.speed = int64(float64(got-w.last) / d)
 				}

@@ -31,7 +31,9 @@
 - **Αναζήτηση** ενός τίτλου ή ολόκληρης της λίστας. Ο σωστός τίτλος μπαίνει πρώτος, μετά μετράνε η ποιότητα που θέλεις και τα seeds.
 - **Λήψη** που μένει, με ελληνικούς και αγγλικούς υπότιτλους δίπλα στο βίντεο. Συνεχίζει από εκεί που έμεινε. Στα «Άλλα…» υπάρχει και αποστολή στο πρόγραμμα λήψης του Prowlarr ή άνοιγμα στην εφαρμογή torrent της συσκευής.
 - **Δίκτυο:** όλα μόνο από μία διεπαφή δικτύου (Windows) ή μόνο μέσω WireGuard (Windows και Android).
-- **Portable Prowlarr** για Windows με ένα κουμπί.
+- **Portable Prowlarr** για Windows με ένα κουμπί. Το κινητό το βρίσκει μόνο του στο σπίτι.
+- **Μόνο διακομιστής**, χωρίς παράθυρο και με εκκίνηση μαζί με τα Windows, για έναν υπολογιστή που μένει ανοιχτός.
+- **Χρήση εκτός σπιτιού**, με [αναλυτικό οδηγό](docs/remote-el.md).
 - **Ενημερώσεις** μέσα από την εφαρμογή, με έλεγχο SHA-256.
 
 ## Ξεκίνημα
@@ -42,34 +44,40 @@
    Έχεις ήδη Prowlarr; Σε εκείνο: *System → Backup → Backup Now* και κατέβασε το zip. Στο CineScout: **Διακομιστής… → Εισαγωγή ρυθμίσεων…**. Το αντίγραφο μένει ως `tools\prowlarr-defaults.zip` και χρησιμοποιείται μόνο του σε νέα εγκατάσταση. Με **Αποθήκευση αντιγράφου…** κρατάς τις ρυθμίσεις και το κλειδί API του portable Prowlarr σε ένα αρχείο, και στην εισαγωγή επιλέγεις αν θα επιστρέψει και το κλειδί. Περιέχει τα κλειδιά των indexers σου, οπότε μην το μοιράζεσαι.
 4. Προαιρετικά, για αποστολή σε δικό σου πρόγραμμα λήψης, πρόσθεσέ το στο Prowlarr: *Settings → Download Clients*.
 
-**Κινητό:** τσέκαρε «Να συνδέονται κινητά…», πάτησε **Σύνδεση κινητού…** και σάρωσε τον κωδικό από το CineScout του κινητού. Χρειάζεται το ίδιο Wi-Fi και ο υπολογιστής ανοιχτός.
+**Κινητό:** άνοιξε το CineScout στο ίδιο Wi-Fi. Βρίσκει τον υπολογιστή μόνο του (ή με **Βρες τον υπολογιστή μου**). Αν οι δύο οθόνες δείχνουν τον ίδιο αριθμό, πάτησε **Επιτρέπεται** στον υπολογιστή. Αλλιώς, **Διακομιστής… → Σύνδεση κινητού…** και σάρωση του QR. Στην ερώτηση για το τείχος προστασίας των Windows απάντησε Ναι.
+
+**Μόνιμος διακομιστής ή χρήση από έξω:** [οδηγός βήμα βήμα](docs/remote-el.md).
+
+**Κάτι δεν δουλεύει;** Windows: **Ρυθμίσεις… → Αποθήκευση debug log…** Κινητό: **Ρυθμίσεις → Κοινοποίηση debug log**. Τα κλειδιά και οι κωδικοί σβήνονται, οι τίτλοι και οι αναζητήσεις όχι.
 
 ## Δίκτυο και VPN
 
 ![Δίκτυο](docs/windows-network-el.png)
 
 - **Windows, «Δίκτυο…»:** κανονική σύνδεση, μόνο μία διεπαφή (π.χ. το VPN που ήδη έχεις), ή αρχείο `.conf` του WireGuard.
+- **Μόνο το Prowlarr:** «Διακομιστής… → Δίκτυο του Prowlarr…», με δική του διεπαφή ή δικό του WireGuard.
 - **Android, εικονίδιο με την κλειδαριά:** ρύθμιση WireGuard από αρχείο, QR ή επικόλληση.
 
 Το WireGuard τρέχει μέσα στο CineScout, χωρίς δικαιώματα διαχειριστή, και αφορά μόνο αυτό. Από την επιλογή σου περνούν η προβολή, ο κατάλογος, οι αφίσες, οι υπότιτλοι, οι ενημερώσεις, τα ερωτήματα DNS και, στα Windows, οι αναζητήσεις του portable Prowlarr. Αν είναι εκτός, δεν στέλνεται τίποτα.
 
-**Δεν** καλύπτονται: το πρόγραμμα λήψης σου (π.χ. qBittorrent), άλλη εφαρμογή torrent, ο browser, και Prowlarr σε άλλον υπολογιστή. Αυτά θέλουν δική τους ρύθμιση. Η συνομιλία του κινητού με το Prowlarr γίνεται μέσα στο σπίτι, από το Wi-Fi. Το ιδιωτικό κλειδί του WireGuard αποθηκεύεται στον φάκελο `data` (Windows) ή στον ιδιωτικό χώρο της εφαρμογής (Android).
+**Δεν** καλύπτονται: το πρόγραμμα λήψης σου (π.χ. qBittorrent), άλλη εφαρμογή torrent, ο browser, και Prowlarr σε άλλον υπολογιστή. Αυτά θέλουν δική τους ρύθμιση. Η συνομιλία του κινητού με το Prowlarr γίνεται απευθείας, όχι μέσα από το WireGuard του CineScout. Το ιδιωτικό κλειδί του WireGuard αποθηκεύεται στον φάκελο `data` (Windows) ή στον ιδιωτικό χώρο της εφαρμογής (Android).
 
 ## Φάκελοι στα Windows
 
 | Φάκελος | Περιεχόμενο |
 |---|---|
-| `data` | λίστα, ρυθμίσεις και προσωρινά αρχεία προβολής |
+| `data` | λίστα, ρυθμίσεις, προσωρινά αρχεία προβολής, και στο `logs` το debug log |
 | `tools\cinescout-net.exe` | η μηχανή δικτύου: torrent, διεπαφή, WireGuard |
 | `tools\Prowlarr` | το πρόγραμμα Prowlarr |
 | `tools\Prowlarr-data` | ρυθμίσεις, indexers και κλειδί του Prowlarr |
+| `CineScout-Server.cmd` | ανοίγει το CineScout μόνο ως διακομιστή |
 | `tools\Start-Prowlarr.cmd` | ξεκινά το Prowlarr χωρίς το CineScout |
 
 Αντιγράφοντας όλο τον φάκελο, μεταφέρονται όλα μαζί.
 
 ## Ασφάλεια
 
-Ο διακομιστής ξεκινά κλειστός: απαντά μόνο στον ίδιο υπολογιστή και ζητά κωδικό. Ανοίγει στο δίκτυο του σπιτιού μόνο αν το τσεκάρεις. Η σύνδεση εκεί είναι απλό HTTP, οπότε μην ανοίγεις τη θύρα στο internet. Το QR περιέχει το κλειδί του διακομιστή.
+Ο διακομιστής απαντά στο δίκτυο του σπιτιού και ζητά πάντα κωδικό ή κλειδί. Κλείνει για τις άλλες συσκευές αν ξετσεκάρεις το «Να συνδέονται κινητά…». Η σύνδεση εκεί είναι απλό HTTP, οπότε μην ανοίγεις τη θύρα του στο internet. Για χρήση από έξω ακολούθησε τον [οδηγό](docs/remote-el.md). Το QR περιέχει το κλειδί του διακομιστή.
 
 Στην προβολή torrent η συσκευή συνδέεται απευθείας με άλλους: βλέπουν τη διεύθυνση IP σου και τους στέλνονται κομμάτια του βίντεο. Για να κρύβεται η διεύθυνσή σου, χρησιμοποίησε το «Δίκτυο».
 
@@ -95,11 +103,15 @@ See what is popular or load your own list, and CineScout looks up every movie an
 - **Download** to keep, with Greek and English subtitles next to the video. It goes on from where it stopped. Under More… you can also send it to Prowlarr's download client or open it in the torrent app of the device.
 - **Network:** send everything through one network interface (Windows) or only through WireGuard running inside the app (Windows and Android), DNS and the portable Prowlarr's searches included. If it is down, nothing is sent. Your download client, the browser and a Prowlarr on another computer are not covered.
 - **Updates** from inside the app, checked with SHA-256.
-- **Portable Prowlarr** for Windows with one button: official download, SHA-256 check, no service, no administrator rights.
+- **Portable Prowlarr** for Windows with one button: official download, SHA-256 check, no service, no administrator rights. It can have its own network interface or WireGuard configuration. The phone finds it at home by itself.
+- **Only a server**, without a window and starting with Windows, for a computer that stays on.
+- **Use from outside the home**, with a [step by step guide](docs/remote.md).
 
-**Start:** unzip `CineScout-win-x64.zip` to a folder you can write to, open `CineScout.exe`, press **Server… → Install Prowlarr**, write down the password (there is a Copy button), then add your indexers in Prowlarr. CineScout comes with none. To bring them from another Prowlarr, make a backup there (*System → Backup*) and use **Server… → Import settings…**; a copy stays as `tools\prowlarr-defaults.zip` and is used by a new installation. **Save backup…** keeps the settings and the API key of the portable Prowlarr in one file; when importing you choose whether the key comes back too. It contains your indexers' keys, so don't share it. For the phone, tick "Allow phones…", press **Connect phone…** and scan the code (same Wi-Fi).
+**Start:** unzip `CineScout-win-x64.zip` to a folder you can write to, open `CineScout.exe`, press **Server… → Install Prowlarr**, write down the password (there is a Copy button), then add your indexers in Prowlarr. CineScout comes with none. To bring them from another Prowlarr, make a backup there (*System → Backup*) and use **Server… → Import settings…**; a copy stays as `tools\prowlarr-defaults.zip` and is used by a new installation. **Save backup…** keeps the settings and the API key of the portable Prowlarr in one file; when importing you choose whether the key comes back too. It contains your indexers' keys, so don't share it. For the phone, open CineScout on the same Wi-Fi: it finds the computer by itself. If both screens show the same number, press **Allow** on the computer. Or use **Server… → Connect phone…** and scan the code. Say Yes to the question about the Windows firewall.
 
-The server starts closed: this computer only, sign-in required. On the home network it uses plain HTTP, so don't open its port to the internet. While watching a torrent, other people can see your IP address and receive parts of the video; use Network to hide your address. Use it only for content you have the right to download.
+**Something does not work?** Windows: **Settings… → Save debug log…** Phone: **Settings → Share debug log**. Keys and passwords are blanked, titles and searches are not.
+
+The server answers the home network and always asks for a sign-in or its key. Untick "Allow phones…" to close it to other devices. It uses plain HTTP there, so don't open its port to the internet; for use from outside follow the [guide](docs/remote.md). While watching a torrent, other people can see your IP address and receive parts of the video; use Network to hide your address. Use it only for content you have the right to download.
 
 ## Build
 

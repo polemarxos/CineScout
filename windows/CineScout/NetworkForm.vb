@@ -5,6 +5,8 @@ Public Class NetworkForm
     Private ReadOnly _set As Settings
     Private ReadOnly _apply As Func(Of Task)
     Private _wg As String
+    Private ReadOnly _server As Boolean
+    Private ReadOnly rSame As RadioButton
     Private _busy As Boolean
     Private _cards As List(Of (Name As String, Text As String))
     Private ReadOnly rDirect, rCard, rWg As RadioButton
@@ -12,15 +14,17 @@ Public Class NetworkForm
     Private ReadOnly lWg As Label = Ui.Lbl("", Ui.Dim2), lMsg As Label = Ui.Lbl("", Ui.Dim2)
     Private ReadOnly bLoad, bPaste, bApply, bRefresh As Button
 
-    Public Sub New(s As Settings, apply As Func(Of Task))
-        _set = s : _apply = apply : _wg = s.WireGuard
+    Public Sub New(s As Settings, apply As Func(Of Task), Optional server As Boolean = False)
+        _set = s : _apply = apply : _server = server : _wg = If(server, s.SrvWireGuard, s.WireGuard)
+        Dim now = If(server, s.SrvNet, CInt(s.Net))
         Ui.Dress(Me)
-        Text = L("Network", "Δίκτυο")
+        Text = If(server, L("Prowlarr's network", "Δίκτυο του Prowlarr"), L("Network", "Δίκτυο"))
+        rSame = Radio(L("The same as CineScout", "Ίδιο με το CineScout"), now < 0)
         FormBorderStyle = FormBorderStyle.FixedDialog : MaximizeBox = False : MinimizeBox = False : StartPosition = FormStartPosition.CenterParent
         AutoSize = True : AutoSizeMode = AutoSizeMode.GrowAndShrink : AllowDrop = True
-        rDirect = Radio(L("Normal connection", "Κανονική σύνδεση"), s.Net = NetMode.Direct)
-        rCard = Radio(L("Only through this network interface", "Μόνο από αυτή τη διεπαφή δικτύου"), s.Net = NetMode.NetworkCard)
-        rWg = Radio(L("Only through WireGuard, inside CineScout", "Μόνο μέσω WireGuard, μέσα στο CineScout"), s.Net = NetMode.WireGuard)
+        rDirect = Radio(L("Normal connection", "Κανονική σύνδεση"), now = NetMode.Direct)
+        rCard = Radio(L("Only through this network interface", "Μόνο από αυτή τη διεπαφή δικτύου"), now = NetMode.NetworkCard)
+        rWg = Radio(L("Only through WireGuard, inside CineScout", "Μόνο μέσω WireGuard, μέσα στο CineScout"), now = NetMode.WireGuard)
         bRefresh = Ui.Btn(L("Refresh", "Ανανέωση"), Sub() FillCards())
         bLoad = Ui.Btn(L("Load .conf file…", "Φόρτωση αρχείου .conf…"), AddressOf LoadClick)
         bPaste = Ui.Btn(L("Paste", "Επικόλληση"), Sub() TakeWg(Clipboard.GetText()))
@@ -28,12 +32,15 @@ Public Class NetworkForm
         cCards.AccessibleName = rCard.Text
         Dim info = Ui.Lbl(L("Covers watching, the catalogue, subtitles and the searches of the portable Prowlarr, together with their name lookups (DNS). If the chosen way is down, nothing goes out." & vbCrLf & "It does not cover your download client (e.g. qBittorrent), your browser, or a Prowlarr on another computer.",
                             "Καλύπτει την προβολή, τον κατάλογο, τους υπότιτλους και τις αναζητήσεις του portable Prowlarr, μαζί με τα ερωτήματα DNS. Αν η επιλογή σου είναι εκτός, δεν βγαίνει τίποτα." & vbCrLf & "Δεν καλύπτει το πρόγραμμα λήψης σου (π.χ. qBittorrent), τον browser, ούτε Prowlarr σε άλλον υπολογιστή."), Ui.Dim2)
+        If server Then info.Text = L("Only for the portable Prowlarr: its searches, downloads of torrent files and name lookups (DNS). If the chosen way is down, nothing goes out. Your phone still reaches Prowlarr at its usual address.",
+            "Μόνο για το portable Prowlarr: οι αναζητήσεις του, η λήψη των αρχείων torrent και τα ερωτήματα DNS. Αν ο δρόμος που διάλεξες είναι εκτός, δεν βγαίνει τίποτα. Το κινητό συνεχίζει να βρίσκει το Prowlarr στη γνωστή του διεύθυνση.")
+        rSame.Visible = server
         For Each x In {info, lWg, lMsg}
             x.MaximumSize = New Size(600, 0)
         Next
         Dim pCard = Ui.Flow(cCards, bRefresh), pWg = Ui.Flow(bLoad, bPaste)
         pCard.Padding = New Padding(22, 0, 0, 0) : pWg.Padding = New Padding(22, 0, 0, 0) : lWg.Margin = New Padding(24, 0, 0, 6)
-        Dim t = Ui.Stack(info, rDirect, rCard, pCard, rWg, pWg, lWg, Ui.Flow(bApply, Ui.Btn(L("Close", "Κλείσιμο"), Sub() Close())), lMsg)
+        Dim t = Ui.Stack(info, rSame, rDirect, rCard, pCard, rWg, pWg, lWg, Ui.Flow(bApply, Ui.Btn(L("Close", "Κλείσιμο"), Sub() Close())), lMsg)
         t.Padding = New Padding(18, 14, 18, 12)
         Controls.Add(t)
         AddHandler cCards.DropDown, Sub() rCard.Checked = True
@@ -49,10 +56,11 @@ Public Class NetworkForm
     Private Sub FillCards()
         _cards = NetEngine.Cards()
         ' A VPN that is off now must stay chosen, not jump silently to another card.
-        If _set.NetCard <> "" AndAlso Not _cards.Any(Function(c) c.Name = _set.NetCard) Then _cards.Insert(0, (_set.NetCard, _set.NetCard & L(" · not connected", " · εκτός σύνδεσης")))
+        Dim mine = If(_server, _set.SrvCard, _set.NetCard)
+        If mine <> "" AndAlso Not _cards.Any(Function(c) c.Name = mine) Then _cards.Insert(0, (mine, mine & L(" · not connected", " · εκτός σύνδεσης")))
         cCards.Items.Clear()
         cCards.Items.AddRange(_cards.Select(Function(c) CObj(c.Text)).ToArray())
-        cCards.SelectedIndex = If(_cards.Count = 0, -1, Math.Max(0, _cards.FindIndex(Function(c) c.Name = _set.NetCard)))
+        cCards.SelectedIndex = If(_cards.Count = 0, -1, Math.Max(0, _cards.FindIndex(Function(c) c.Name = mine)))
     End Sub
 
     Private Sub ShowWg()
@@ -93,15 +101,20 @@ Public Class NetworkForm
         If rCard.Checked AndAlso cCards.SelectedIndex < 0 Then Say(L("Choose an interface first.", "Διάλεξε πρώτα διεπαφή."), Ui.Bad) : Return
         _busy = True : bApply.Enabled = False
         Say(L("Connecting…", "Σύνδεση…"), Ui.Dim2)
-        _set.Net = If(rWg.Checked, NetMode.WireGuard, If(rCard.Checked, NetMode.NetworkCard, NetMode.Direct))
-        If cCards.SelectedIndex >= 0 Then _set.NetCard = _cards(cCards.SelectedIndex).Name
-        _set.WireGuard = _wg
+        Dim way = If(rWg.Checked, NetMode.WireGuard, If(rCard.Checked, NetMode.NetworkCard, NetMode.Direct)), card = If(cCards.SelectedIndex >= 0, _cards(cCards.SelectedIndex).Name, "")
+        If _server Then
+            _set.SrvNet = If(rSame.Checked, -1, CInt(way)) : _set.SrvWireGuard = _wg
+            If card <> "" Then _set.SrvCard = card
+        Else
+            _set.Net = way : _set.WireGuard = _wg
+            If card <> "" Then _set.NetCard = card
+        End If
         Try
             Await _apply()
-            Say(L("Works. The world sees: ", "Δουλεύει. Ο κόσμος βλέπει: ") & Await NetEngine.CheckAsync(), Ui.Good)
+            Say(L("Works. The world sees: ", "Δουλεύει. Ο κόσμος βλέπει: ") & Await If(_server, ServerNet.CheckAsync(), NetEngine.CheckAsync()), Ui.Good)
         Catch ex As Exception
             Say(If(TypeOf ex Is NetException AndAlso CType(ex, NetException).Code <> "start" AndAlso CType(ex, NetException).Code.Length < 12, Ui.Explain(ex), L("No answer from the internet this way: ", "Καμία απάντηση από το internet από εδώ: ") & ex.Message) &
-                If(_set.Net = NetMode.Direct, "", vbCrLf & L("The choice stays on, so nothing goes out until it works.", "Η επιλογή μένει ενεργή, οπότε δεν βγαίνει τίποτα μέχρι να δουλέψει.")), Ui.Bad)
+                If(way = NetMode.Direct OrElse (_server AndAlso rSame.Checked), "", vbCrLf & L("The choice stays on, so nothing goes out until it works.", "Η επιλογή μένει ενεργή, οπότε δεν βγαίνει τίποτα μέχρι να δουλέψει.")), Ui.Bad)
         End Try
         _busy = False : bApply.Enabled = True
     End Sub

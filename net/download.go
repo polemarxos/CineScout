@@ -74,6 +74,7 @@ func (a *App) add(w http.ResponseWriter, r *http.Request) {
 		}
 		code, err := a.download(j, q)
 		if code != "" {
+			logf("download %s: %s %v", j.ID, code, err)
 			a.set(j, func() {
 				j.State, j.Error, j.Speed, j.Peers = "error", code, 0, 0
 				if err != nil {
@@ -166,7 +167,8 @@ func (a *App) download(j *Job, q addRequest) (string, error) {
 		cancel()
 	}
 	f.Download()
-	last, at := int64(0), time.Now()
+	logf("download %s: %d files, takes one of %d MB, has %d MB", j.ID, len(list), f.Length()>>20, f.BytesCompleted()>>20)
+	last, at, noted := int64(0), time.Now(), time.Now()
 	for f.BytesCompleted() < f.Length() {
 		select {
 		case <-tick.C:
@@ -176,6 +178,10 @@ func (a *App) download(j *Job, q addRequest) (string, error) {
 				j.Have, j.Peers = f.BytesCompleted(), s.ActivePeers
 				j.Speed = int64(float64(got-last) / time.Since(at).Seconds())
 			})
+			if time.Since(noted) > time.Minute {
+				logf("download %s: %d%%, %d of %d known peers, %d KB/s", j.ID, f.BytesCompleted()*100/f.Length(), s.ActivePeers, s.TotalPeers, int64(float64(got-last)/time.Since(at).Seconds())>>10)
+				noted = time.Now()
+			}
 			last, at = got, time.Now()
 		case err := <-broken:
 			return "disk", err
@@ -193,6 +199,7 @@ func (a *App) download(j *Job, q addRequest) (string, error) {
 		return "disk", err
 	}
 	removeAll(j.dir)
+	logf("download %s: done", j.ID)
 	a.set(j, func() { j.State, j.File, j.Have, j.Speed, j.Peers = "done", to, j.Size, 0, 0 })
 	return "", nil
 }

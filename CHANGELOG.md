@@ -1,3 +1,15 @@
+## 1.6.0
+
+- The portable Prowlarr answers the home network at the computer's own address by itself, also after the router gives another one. Sign-in and API key are always required.
+- The phone finds the computer by itself. Without a QR code: compare six digits and press Allow on the computer. When the address changes, the phone follows only a computer that proves it has the right key.
+- Prowlarr can have its own network: one network interface or its own WireGuard configuration. If that is down, nothing goes out, from its very first request.
+- Only a server: CineScout can run without its main window, next to the clock. "Server for another PC…" makes one zip with Prowlarr, its settings and indexers.
+- Start with Windows: after signing in, or as soon as the computer turns on, also when nobody signs in.
+- Use from outside the home: Tailscale is recognised by itself, or an own https address. The phone changes between home and outside by itself. Step by step guide in docs/remote.md.
+- Debug logs in Windows, Android, the network engine and Prowlarr, with a button that puts them in one zip. Keys and passwords are blanked.
+- Windows: one question about the firewall instead of a phone that does not connect. The rule lets in only private addresses.
+- Fixed: a busy Prowlarr could be taken for a stopped one while its settings were imported; after a failed change of network, Prowlarr could stay on the old one for a while; opening an episode from Continue watching could jump back to the list of episodes; with a VPN on the phone the home address was not always reached.
+
 ## 1.5.0
 
 - Continue watching: a row on the first page. One press goes on from the same minute with the same release. After the end of an episode, the next one appears there.

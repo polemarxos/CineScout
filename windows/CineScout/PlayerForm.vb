@@ -132,6 +132,7 @@ Partial Public Class PlayerForm
         If from >= 0 Then start = If(from > 3, from + 3, 0) Else _set.Positions.TryGetValue(_item.Key(), start)
         If start > 60 OrElse from > 3 Then m.AddOption(":start-time=" & Math.Max(0, start - 5))
         If _tv IsNot Nothing Then m.AddOption($":sout=#chromecast{{ip={_tv.Address},port={_tv.Port}}}") : m.AddOption(":demux-filter=demux_chromecast")
+        DebugLog.Write("player", $"play {If(_local <> "", "file", "stream")} {_file} from {start} s, TV {_tv IsNot Nothing}")
         _player.Play(m)
         m.Dispose()
         For Each b As Control In New Control() {bPlay, bSub, bAudio, bTv, seek}
@@ -154,6 +155,7 @@ Partial Public Class PlayerForm
     End Sub
 
     Private Sub Fail(t As String)
+        DebugLog.Write("player", $"failed at {_at \ 1000} of {_len \ 1000} s: {t}")
         tick.Stop() : hover.Stop() : PointerHidden(False) : bars.Visible = True
         view.Visible = False : lWait.Visible = True : lWait.Text = t : lWait.ForeColor = Ui.Bad
     End Sub
@@ -338,6 +340,7 @@ Partial Public Class PlayerForm
         MyBase.OnFormClosing(e)
         If _closing Then Return
         _closing = True : e.Cancel = True
+        DebugLog.Write("player", $"closed at {_at \ 1000} of {_len \ 1000} s, {_stats.Peers} peers, {_stats.Percent}% here")
         tick.Stop() : hover.Stop() : PointerHidden(False) : _cts.Cancel() : Hide()
         Dim p = _player
         If p IsNot Nothing Then

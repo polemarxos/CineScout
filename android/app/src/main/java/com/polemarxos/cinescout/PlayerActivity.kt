@@ -107,8 +107,8 @@ class PlayerActivity : ComponentActivity() {
             subs = found.await()
             if (own().isEmpty() && subs.isNotEmpty() && prefs.getBoolean("auto", true)) use(subs[0])
         } catch (e: CancellationException) { throw e } catch (e: NetException) {
-            error = netText(this, e)
-        } catch (e: Exception) { error = e.message ?: e.javaClass.simpleName }
+            DebugLog.write("player", "did not open: ${e.code} ${e.message}"); error = netText(this, e)
+        } catch (e: Exception) { DebugLog.error("player", "did not open", e); error = e.message ?: e.javaClass.simpleName }
     }
 
     // ---- one player at a time: on the phone or on the TV, with the chosen look of the subtitles
@@ -128,7 +128,7 @@ class PlayerActivity : ComponentActivity() {
         val now = "${choices.size}|${choices.color}|${choices.box}"
         if (vlc != null && look != now) { vlc?.release(); vlc = null }
         look = now
-        val v = vlc ?: LibVLC(this, arrayListOf("--network-caching=2500", "--subsdec-encoding=UTF-8", "--sout-chromecast-show-perf-warning=0", if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) "-vv" else "--verbose=0", "--freetype-rel-fontsize=${Choices.sizes[choices.size]}", "--freetype-color=${Choices.colors[choices.color]}", "--freetype-background-opacity=${if (choices.box) 170 else 0}")).also { vlc = it }
+        val v = vlc ?: LibVLC(this, arrayListOf("--network-caching=2500", "--subsdec-encoding=UTF-8", "--sout-chromecast-show-perf-warning=0", if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) "-vv" else if (DebugLog.on) "-v" else "--verbose=0", "--freetype-rel-fontsize=${Choices.sizes[choices.size]}", "--freetype-color=${Choices.colors[choices.color]}", "--freetype-background-opacity=${if (choices.box) 170 else 0}")).also { vlc = it }
         val p = MediaPlayer(v)
         p.setEventListener { e ->
             when (e.type) {
@@ -137,10 +137,11 @@ class PlayerActivity : ComponentActivity() {
                 MediaPlayer.Event.Playing -> playing = true
                 MediaPlayer.Event.Paused, MediaPlayer.Event.Stopped -> playing = false
                 MediaPlayer.Event.EndReached -> {
+                    DebugLog.write("player", "end at ${lastTime / 1000} of ${lastLength / 1000} s")
                     // A broken connection also looks like the end, so the position tells which one it is.
                     if (req.target != null && lastLength > 0 && lastTime < lastLength * 0.9) error = getString(R.string.play_cut) else { lastTime = lastLength; finish() }
                 }
-                MediaPlayer.Event.EncounteredError -> error = getString(R.string.play_bad)
+                MediaPlayer.Event.EncounteredError -> { DebugLog.write("player", "can't play, at ${lastTime / 1000} s"); error = getString(R.string.play_bad) }
             }
         }
         val m = Media(v, Uri.parse(address))
@@ -148,6 +149,7 @@ class PlayerActivity : ComponentActivity() {
         if (req.target == null) m.addOption(":no-sub-autodetect-file")
         if (at > 0) m.addOption(":start-time=$at")
         tv?.let { m.addOption(":sout=#chromecast{ip=${it.address},port=${it.port}}"); m.addOption(":demux-filter=demux_chromecast") }
+        DebugLog.write("player", "play ${if (req.target == null) "file" else "stream"} $name from $at s, TV ${tv?.address}")
         p.media = m; m.release()
         player = p
         if (tv != null) p.play() // otherwise the video view attaches itself and starts it

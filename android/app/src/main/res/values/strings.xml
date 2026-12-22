@@ -210,4 +210,25 @@
     <string name="se_missing">%1$d were not found.</string>
     <string name="se_started">Downloading %1$d episodes, with subtitles.</string>
     <string name="se_bad">%1$d links did not open.</string>
+    <string name="fi_find">Find my computer</string>
+    <string name="fi_looking">Looking in the home network…</string>
+    <string name="fi_none">Nothing was found. Is CineScout open on the computer, on the same Wi-Fi? On the computer, Server shows whether the Windows firewall keeps the phone out.</string>
+    <string name="fi_bare">Prowlarr without CineScout, port %1$d. It needs its API key below.</string>
+    <string name="fi_ours">your computer</string>
+    <string name="fi_offer">Is this your computer?</string>
+    <string name="fi_offer_text">CineScout was found on %1$s (%2$s). Connect to it for searches and sync?</string>
+    <string name="fi_moved">New address?</string>
+    <string name="fi_moved_text">Your Prowlarr does not answer, but there is one at %1$s. Your key will be sent to it. Use it?</string>
+    <string name="fi_digits">Look at the computer. If it shows the same number, press Allow there.</string>
+    <string name="fi_no">The computer did not allow it.</string>
+    <string name="fi_yes">Connected to %1$s</string>
+    <string name="fi_busy">The computer is busy with another try. Wait half a minute.</string>
+    <string name="fi_failed">The computer did not answer. Try again.</string>
+    <string name="not_now">Not now</string>
+    <string name="log_on">Keep a debug log</string>
+    <string name="log_share">Share debug log</string>
+    <string name="log_note">Keys and passwords are blanked. Titles, searches and home addresses are in it, so send it only to someone you trust.</string>
+    <string name="out_label">Address from outside (optional)</string>
+    <string name="out_hint">Used by itself when you are not at home. The QR code fills it in, if it is set on the computer.</string>
+    <string name="out_now">from outside</string>
 </resources>

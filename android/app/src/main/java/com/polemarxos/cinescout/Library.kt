@@ -247,6 +247,7 @@ class Choices(c: Context) {
     var color: Int get() = p.getInt("subColor", 0).coerceIn(0, 3); set(v) = p.edit().putInt("subColor", v).apply()
     var box: Boolean get() = p.getBoolean("subBox", false); set(v) = p.edit().putBoolean("subBox", v).apply()
     var alerts: Boolean get() = p.getBoolean("alerts", true); set(v) = p.edit().putBoolean("alerts", v).apply()
+    var debug: Boolean get() = p.getBoolean("debug", true); set(v) = p.edit().putBoolean("debug", v).apply()
     val languages: List<String> get() = listOf(first, second).filter { it.isNotEmpty() }.distinct()
 
     companion object {

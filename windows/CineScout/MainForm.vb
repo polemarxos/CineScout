@@ -138,16 +138,28 @@ Partial Public Class MainForm
 
     Protected Overrides Async Sub OnShown(e As EventArgs)
         MyBase.OnShown(e)
-        If _demo Then Return
-        DownTimer.Start()
-        StartSync()
+        If Not _demo Then Await BeginAsync()
+    End Sub
+
+    Private Async Function BeginAsync() As Task
+        If _begun Then Return
+        _begun = True
+        MakeTray() : WithWindows.Repair(_set.WithWindows)
+        If Not _set.ServerOnly Then DownTimer.Start()
+        If ServesHome() AndAlso Not Alone Then Await Firewall.OfferAsync(Me, _set)
+        If _closing Then Return
+        SaveNow() : StartSync()
         Await StartNetAsync(True)
         If _closing Then Return
-        Dim shop = LoadCatalog(True)
+        Await StartServerNetAsync(True)
+        If _closing Then Return
+        If Not _set.ServerOnly Then _shop = LoadCatalog(True)
         Await ConnectAsync()
-        Await shop
+        If _shop IsNot Nothing Then Await _shop
         If Not _closing Then Await LookForUpdate(False)
-    End Sub
+    End Function
+
+    Private _shop As Task
 
     Private _connecting As Boolean
 
@@ -161,7 +173,9 @@ Partial Public Class MainForm
         If quiet Then Buttons() Else lConn.ForeColor = Ui.Dim2
         Try
             If _set.UsePortable AndAlso _server.IsInstalled Then
-                If _set.StartServer AndAlso Not Await _server.IsRunningAsync() Then
+                _server.WantLan = _set.LanOn : _server.WantDebug = _set.DebugLog
+                Await _server.SettleAsync()
+                If (_set.StartServer OrElse _set.ServerOnly) AndAlso Not _server.UserStopped AndAlso Not Await _server.IsRunningAsync() Then
                     lConn.Text = L("Starting Prowlarr…", "Ξεκινά το Prowlarr…")
                     Await _server.StartAsync(CancellationToken.None)
                 End If
@@ -176,10 +190,10 @@ Partial Public Class MainForm
                 Using cts As New CancellationTokenSource(15000)
                     Dim v = Await c.VersionAsync(cts.Token)
                     Dim n = Await c.CountAsync("indexer", cts.Token)
-                    If _closing Then Return
+                    If _closing Then c.Dispose() : Return
                     _client = c
                     lConn.ForeColor = If(n = 0, Ui.Tan, Ui.Good)
-                    lConn.Text = $"Prowlarr {v} · " & If(n = 0, L("no indexers yet: add some in Prowlarr", "χωρίς indexers: πρόσθεσε μέσα στο Prowlarr"), n & " indexers")
+                    lConn.Text = $"Prowlarr {v} · " & If(n = 0, L("no indexers yet: add some in Prowlarr", "χωρίς indexers: πρόσθεσε μέσα στο Prowlarr"), n & " indexers") & If(ServesHome() AndAlso Home.Address() <> "", " · " & Home.Address() & ":" & _server.Port, "")
                 End Using
             End If
         Catch ex As Exception
@@ -188,6 +202,7 @@ Partial Public Class MainForm
         Finally
             _connecting = False
         End Try
+        DebugLog.Write("prowlarr", lConn.Text)
         If Not quiet OrElse _client IsNot Nothing Then ShowItem()
     End Function
 
@@ -205,6 +220,7 @@ Partial Public Class MainForm
 
     Private Sub Say(t As String, Optional isError As Boolean = False)
         lStatus.ForeColor = If(isError, Ui.Bad, Ui.Dim2) : lStatus.Text = t
+        DebugLog.Write(If(isError, "told, error", "told"), t)
     End Sub
 
     Private Shared Function StatusText(s As ItemStatus) As String
@@ -475,13 +491,8 @@ Partial Public Class MainForm
         If Chosen IsNot Nothing Then Ui.OpenShell(Chosen.InfoUrl)
     End Sub
 
-    Private Async Sub ServerClick(o As Object, e As EventArgs)
-        Using d As New ServerForm(_set, _server, Sub(w) ConnectPhone(w))
-            d.ShowDialog(Me)
-        End Using
-        SaveNow()
-        If NetEngine.Detached <> WantDetached() Then Await StartNetAsync(False)
-        Await ConnectAsync()
+    Private Sub ServerClick(o As Object, e As EventArgs)
+        OpenServer()
     End Sub
 
     Private Sub SaveNow()
@@ -495,15 +506,16 @@ Partial Public Class MainForm
 
     Protected Overrides Async Sub OnFormClosing(e As FormClosingEventArgs)
         MyBase.OnFormClosing(e)
-        If _closing OrElse e.Cancel Then Return
-        If _down.ActiveCount > 0 AndAlso e.CloseReason = CloseReason.UserClosing AndAlso Not Program.Restart AndAlso Program.NextExe = "" AndAlso
+        If _closing OrElse e.Cancel OrElse HideInstead(e) Then Return
+        If _down.ActiveCount > 0 AndAlso Not Alone AndAlso e.CloseReason = CloseReason.UserClosing AndAlso Not Program.Restart AndAlso Program.NextExe = "" AndAlso
             MessageBox.Show(Me, L("Downloads are not finished. They will go on from the same point the next time you open CineScout." & vbCrLf & vbCrLf & "Close now?", "Οι λήψεις δεν τελείωσαν. Θα συνεχίσουν από το ίδιο σημείο όταν ξανανοίξεις το CineScout." & vbCrLf & vbCrLf & "Να κλείσει τώρα;"), "CineScout", MessageBoxButtons.YesNo, MessageBoxIcon.Question) <> DialogResult.Yes Then
             e.Cancel = True
             Return
         End If
         _closing = True
         NetTimer.Stop() : DownTimer.Stop()
-        _sync?.Dispose() : _tray?.Dispose()
+        _sync?.Dispose() : _beacon?.Dispose() : _tray?.Dispose()
+        DebugLog.Write("app", "closing: " & e.CloseReason.ToString())
         _cts?.Cancel()
         SaveNow()
         If Program.Restart OrElse e.CloseReason = CloseReason.WindowsShutDown Then Return

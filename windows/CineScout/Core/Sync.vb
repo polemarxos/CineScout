@@ -105,7 +105,10 @@ Public Module SyncCrypt
     End Function
 End Module
 
-''' <summary>Answers the phone in the home network. It knows one request, POST /sync, and only with the key.</summary>
+''' <summary>
+''' Answers the phone in the home network. POST /sync works only with the key. POST /find says who is here,
+''' and /pair1 and /pair2 connect a new phone, but only after the person at the computer has said yes.
+''' </summary>
 Public Class SyncServer
     Implements IDisposable
     Private Const Most As Integer = 8_000_000
@@ -115,6 +118,12 @@ Public Class SyncServer
     Private ReadOnly _gate As New SemaphoreSlim(4, 4)
     Private _listener As TcpListener
     Public ReadOnly Property Port As Integer
+    ''' <summary>The answer to a question with this random part.</summary>
+    Public Property Find As Func(Of String, String)
+    ''' <summary>Asks the person: name of the phone, six digits, address of this computer that the phone reached. Gives back the text of the QR code, "" for no.</summary>
+    Public Property Pair As Func(Of String, String, String, Task(Of String))
+    Private _pairing As PhonePairing
+    Private _notBefore As Date
 
     ''' <summary>merge takes the phone's table and gives back the joined one.</summary>
     Public Sub New(key As String, wanted As Integer, merge As Func(Of String, Task(Of String)))
@@ -150,7 +159,7 @@ Public Class SyncServer
         Dim entered = False
         Try
             Using client = c, stop1 = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token)
-                stop1.CancelAfter(20000)
+                stop1.CancelAfter(20000) ' /pair2 gets more, because a person has to answer
                 If Not Await _gate.WaitAsync(2000, stop1.Token).ConfigureAwait(False) Then Return
                 entered = True
                 Dim s = client.GetStream(), head As New List(Of Byte), one(0) As Byte
@@ -163,7 +172,18 @@ Public Class SyncServer
                     If row.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase) Then Integer.TryParse(row.Substring(15).Trim(), size)
                 Next
                 Dim code = 404, body = Array.Empty(Of Byte)()
-                If lines(0).StartsWith("POST /sync ", StringComparison.Ordinal) AndAlso size > 0 AndAlso size <= Most Then
+                If lines(0).StartsWith("POST /find ", StringComparison.Ordinal) AndAlso size > 0 AndAlso size <= 500 AndAlso Find IsNot Nothing Then
+                    Dim b(size - 1) As Byte
+                    Await s.ReadExactlyAsync(b.AsMemory(), stop1.Token).ConfigureAwait(False)
+                    Dim x = Home.Nonce(Encoding.UTF8.GetString(b))
+                    If x <> "" Then body = Encoding.UTF8.GetBytes(Find(x)) : code = 200
+                ElseIf lines(0).StartsWith("POST /pair", StringComparison.Ordinal) AndAlso size > 0 AndAlso size <= 4000 AndAlso Pair IsNot Nothing Then
+                    Dim b(size - 1) As Byte
+                    Await s.ReadExactlyAsync(b.AsMemory(), stop1.Token).ConfigureAwait(False)
+                    stop1.CancelAfter(120000)
+                    Dim a = Await PairAsync(lines(0).StartsWith("POST /pair2 ", StringComparison.Ordinal), Encoding.UTF8.GetString(b), CType(client.Client.LocalEndPoint, IPEndPoint).Address.ToString()).ConfigureAwait(False)
+                    code = a.Code : body = a.Body
+                ElseIf lines(0).StartsWith("POST /sync ", StringComparison.Ordinal) AndAlso size > 0 AndAlso size <= Most Then
                     Dim b(size - 1) As Byte
                     Await s.ReadExactlyAsync(b.AsMemory(), stop1.Token).ConfigureAwait(False)
                     Try
@@ -180,6 +200,39 @@ Public Class SyncServer
         Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is SocketException OrElse TypeOf ex Is OperationCanceledException OrElse TypeOf ex Is ObjectDisposedException
         Finally
             If entered Then _gate.Release()
+        End Try
+    End Function
+
+    Private Async Function PairAsync(second As Boolean, json As String, address As String) As Task(Of (Code As Integer, Body As Byte()))
+        Dim none = Array.Empty(Of Byte)()
+        Try
+            Dim n = JsonNode.Parse(json)
+            If Not second Then
+                Dim promise = If(n("c")?.ToString(), "")
+                If promise.Length <> 64 Then Return (400, none)
+                SyncLock _gate
+                    ' One phone at a time, and a pause after a "no", so that nobody can flood the screen with questions.
+                    If Date.UtcNow < _notBefore OrElse (_pairing IsNot Nothing AndAlso Date.UtcNow - _pairing.Born < TimeSpan.FromSeconds(100)) Then Return (429, none)
+                    _pairing?.Dispose()
+                    _pairing = New PhonePairing(If(n("n")?.ToString(), "?"), promise)
+                    Return (200, Encoding.UTF8.GetBytes(New JsonObject From {{"id", _pairing.Id}, {"p", Convert.ToBase64String(_pairing.PublicKey)}}.ToJsonString()))
+                End SyncLock
+            End If
+            Dim mine As PhonePairing
+            SyncLock _gate
+                mine = _pairing
+                If mine Is Nothing OrElse mine.Id <> If(n("id")?.ToString(), "") Then Return (404, none)
+            End SyncLock
+            Dim done = mine.Finish(Convert.FromBase64String(n("p").ToString()), Convert.FromHexString(n("r").ToString()))
+            Dim text = If(done.HasValue, Await Pair(mine.PhoneName, done.Value.Code, address).ConfigureAwait(False), "")
+            SyncLock _gate
+                If _pairing Is mine Then _pairing = Nothing
+                If text = "" Then _notBefore = Date.UtcNow.AddSeconds(20)
+            End SyncLock
+            mine.Dispose()
+            Return If(text = "", (403, none), (200, SyncCrypt.Seal(done.Value.Key, text, PhonePairing.Purpose)))
+        Catch ex As Exception When TypeOf ex Is JsonException OrElse TypeOf ex Is InvalidOperationException OrElse TypeOf ex Is FormatException OrElse TypeOf ex Is CryptographicException OrElse TypeOf ex Is NullReferenceException OrElse TypeOf ex Is ArgumentException
+            Return (400, none)
         End Try
     End Function
 

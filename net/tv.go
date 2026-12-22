@@ -27,7 +27,10 @@ const castName = "_googlecast._tcp.local."
 // tvs looks for TVs on every given address of this computer or phone, because a home network
 // can hide behind virtual cards and VPNs. It talks only to the home network.
 func (a *App) tvs(w http.ResponseWriter, r *http.Request) {
-	reply(w, 200, map[string]any{"tvs": findTVs(r.Context(), strings.Split(r.URL.Query().Get("ips"), ","), 2500*time.Millisecond, "224.0.0.251:5353")})
+	ips := r.URL.Query().Get("ips")
+	found := findTVs(r.Context(), strings.Split(ips, ","), 2500*time.Millisecond, "224.0.0.251:5353")
+	logSome("tv"+strconv.Itoa(len(found)), "TVs: %d, asked on %s", len(found), ips)
+	reply(w, 200, map[string]any{"tvs": found})
 }
 
 func findTVs(ctx context.Context, ips []string, wait time.Duration, group string) []TV {
