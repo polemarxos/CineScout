@@ -275,6 +275,19 @@ Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(),
         val p = player
         val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) useFile(it) }
         LaunchedEffect(shown, touched, playing, subMenu, audioMenu, tvMenu, tv) { if (shown && tv == null && !tvMenu && playing && !subMenu && !audioMenu) { delay(4000); shown = false } }
+        var waits by remember { mutableStateOf(false) }
+        LaunchedEffect(p, tv) {
+            var at = -1L; var since = android.os.SystemClock.elapsedRealtime()
+            waits = false
+            while (p != null && tv == null && req.target != null) {
+                delay(400)
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (time != at || !playing || time <= 0 || error != null) {
+                    if (waits) DebugLog.write("player", "picture stood still for ${(now - since) / 1000} s at ${at / 1000} s, now ${time / 1000} s, ${speed()}")
+                    at = time; since = now; waits = false
+                } else if (now - since > 1500) waits = true
+            }
+        }
         if (lookMenu) Look { lookMenu = false }
         Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) {
             detectTapGestures(onTap = { shown = !shown }, onDoubleTap = { o -> jump(if (o.x > size.width / 2) 10 else -10) })
@@ -290,6 +303,11 @@ Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(),
                 // Nothing can be seen yet, so it says what happens: how many people answered and how much has come.
                 if (error == null && req.target != null) Text(if (stats.known == 0 && stats.peers == 0) stringResource(R.string.play_people) else
                     stringResource(R.string.play_progress, stats.peers, maxOf(stats.known, stats.peers), formatSize(stats.got).replace("–", "0 KB"), String.format(Locale.ROOT, "%.1f MB/s", stats.speed / 1048576.0)), color = Color.LightGray, textAlign = TextAlign.Center)
+            }
+            // A picture that waits for its data looks frozen, so it says what happens.
+            if (waits) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator()
+                Text(speed(), Modifier.padding(top = 12.dp).background(Color(0x99000000)).padding(8.dp, 2.dp), color = Color.White)
             }
             if (shown || time <= 0) {
                 Row(Modifier.align(Alignment.TopStart).fillMaxWidth().background(Color(0x99000000)).displayCutoutPadding().padding(8.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {

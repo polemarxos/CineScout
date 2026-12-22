@@ -23,6 +23,9 @@ Partial Public Class PlayerForm
     Private _lastPoint As Point
     Private _file As String = ""
     Private _asking As Boolean
+    ''' <summary>Since when the picture stands still although it should play.</summary>
+    Private _still As Stopwatch
+    Private _stillAt As Long = -1
     Private ReadOnly _opened As Stopwatch = Stopwatch.StartNew()
     Private _stats As (Speed As Long, Peers As Integer, Percent As Integer, File As String, Known As Integer, Got As Long)
     Private _before As Rectangle
@@ -201,6 +204,19 @@ Partial Public Class PlayerForm
             TextTools.FormatSize(_stats.Got).Replace("–", "0 KB") & L(" so far · ", " ως τώρα · ") & TextTools.FormatSize(_stats.Speed).Replace("–", "0 KB") & "/s"
     End Function
 
+    ''' <summary>A picture that waits for its data looks frozen, so the bar comes up and says what happens. True while it waits.</summary>
+    Private Function Waits() As Boolean
+        Dim now = _player.Time, state = _player.State
+        If Not _showed OrElse _tv IsNot Nothing OrElse now <> _stillAt OrElse Not (state = VLCState.Playing OrElse state = VLCState.Buffering OrElse state = VLCState.Opening) Then
+            If _still IsNot Nothing AndAlso _still.ElapsedMilliseconds > 1500 Then DebugLog.Write("player", $"picture stood still for {_still.Elapsed.TotalSeconds:0.0} s at {_stillAt \ 1000} s, now {now \ 1000} s, {TextTools.FormatSize(_stats.Speed)}/s, {_stats.Peers} people")
+            _stillAt = now : _still = Stopwatch.StartNew()
+            Return False
+        End If
+        Return _still.ElapsedMilliseconds > 1200
+    End Function
+
+    Private _waits As Boolean
+
     Private Async Sub OnTick(o As Object, e As EventArgs)
         If _closing Then Return
         If Not _asking AndAlso _local = "" Then
@@ -225,6 +241,8 @@ Partial Public Class PlayerForm
         lInfo.Text = If(_local <> "", "", net & If(_file = "", "", " · " & _stats.Percent & "%"))
         If _player Is Nothing Then Return
         Dim len = _player.Length
+        _waits = Waits()
+        If _waits AndAlso _local = "" Then lInfo.Text = L("Loading… ", "Φορτώνει… ") & lInfo.Text
         If len > 0 AndAlso _player.Time > 0 Then _at = _player.Time : _len = len
         If _player.IsPlaying Then Ui.StayAwake(True)
         lTime.Text = Clock(_player.Time) & " / " & Clock(len)
@@ -247,7 +265,7 @@ Partial Public Class PlayerForm
             _lastPoint = p
             If Bounds.Contains(p) Then _lastMove = Date.Now
         End If
-        Dim show = _tv IsNot Nothing OrElse Not _showed OrElse _player Is Nothing OrElse Not _player.IsPlaying OrElse _dragging OrElse _menuOpen OrElse (Date.Now - _lastMove).TotalSeconds < 2.5
+        Dim show = _tv IsNot Nothing OrElse Not _showed OrElse _player Is Nothing OrElse Not _player.IsPlaying OrElse _dragging OrElse _menuOpen OrElse _waits OrElse (Date.Now - _lastMove).TotalSeconds < 2.5
         If bars.Visible <> show Then
             If Not show Then ActiveControl = Nothing
             bars.Visible = show

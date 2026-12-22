@@ -1,7 +1,8 @@
 ## 1.11.0
 
 - A video starts sooner. Most addresses in a torrent are switched off, and each of them used to block a place for seconds. Now about 30 are tried a second, as other torrent programs do. In a test with mostly dead addresses the first 6 MB came in half the time.
-- The beginning of a video is loaded in order, instead of parts from all over the next 48 MB. After it runs, more and more is kept in store, as before.
+- After a jump the picture comes back sooner. At the beginning and after every jump the next parts are loaded in order, instead of parts from all over the next 48 MB. While it runs, more and more is kept in store, as before. In a test with a slow torrent the picture stood still for 3 to 10 s after a jump; before, up to 33 s.
+- When the picture has to wait for its data, the bar comes up and says Loading, with the speed.
 - When the table of contents of a video stands at its end, it is asked for at once and not only after the beginning.
 - With a chosen network interface or WireGuard, people are now also reached over uTP. It uses only the chosen network, like everything else.
 - Prowlarr server: **Save Indexers** and **Import Indexers**, for only the indexers, with their keys, tags and FlareSolverr. Import takes that file, or only the indexers out of a whole Prowlarr backup. One with the same name is replaced, the others stay, and no other setting changes.

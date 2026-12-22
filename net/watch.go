@@ -455,9 +455,10 @@ func moov(r io.ReadSeeker, length int64) int64 {
 }
 
 // ahead is how much is asked for beyond the place that is read. Pieces of the same rank come in any order, so at the beginning
-// and after a jump only the next ones count; the longer it runs, the more is kept in store.
+// and after a jump only the next ones count; the longer it runs, the more is kept in store. Measured with jumps in a slow
+// torrent: 48 MB at once let the picture stand still for up to 33 s, 8 MB for about 10 s, and 4 MB for 3 to 7 s.
 func ahead(c torrent.ReadaheadContext) int64 {
-	return min(48<<20, 8<<20+2*(c.CurrentPos-c.ContiguousReadStartPos))
+	return min(48<<20, 4<<20+c.CurrentPos-c.ContiguousReadStartPos)
 }
 
 // video serves the file while it downloads. The library fetches first what the player reads.
