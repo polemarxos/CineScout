@@ -1,3 +1,11 @@
+## 1.7.0
+
+- Windows: at its first start CineScout downloads Prowlarr, starts it and connects to it by itself. Nothing to press and nothing to type. If the download breaks off, it tries again.
+- Server window: user name, password, address and API key of Prowlarr are filled in by themselves and always visible, each with a Copy button.
+- Open Prowlarr signs you in without typing.
+- A portable Prowlarr from an older version gets a new password once, because CineScout did not know the old one.
+- Fixed: when an import of settings failed and the old ones came back, a leftover of an earlier import could bring back an older state, without the newest indexers.
+
 ## 1.6.0
 
 - The portable Prowlarr answers the home network at the computer's own address by itself, also after the router gives another one. Sign-in and API key are always required.

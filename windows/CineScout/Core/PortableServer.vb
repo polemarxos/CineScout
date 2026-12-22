@@ -325,6 +325,22 @@ Partial Public Class PortableServer
         End If
     End Function
 
+    Public Const User As String = "cinescout"
+
+    ''' <summary>Start after installing: with the kept backup when there is one, and with a sign-in.</summary>
+    Public Async Function FirstStartAsync(password As String, ct As CancellationToken) As Task(Of (Indexers As Integer, Clients As Integer))
+        Dim found As (Indexers As Integer, Clients As Integer) = (0, 0)
+        If File.Exists(DefaultsPath) Then
+            found = Await ImportAsync(DefaultsPath, If(ServerNet.Wanted, ServerNet.Port, 0), NetEngine.Token, True, ct).ConfigureAwait(False)
+        Else
+            Await StartAsync(ct).ConfigureAwait(False)
+        End If
+        Using c As New ProwlarrClient(LocalUrl, ApiKey)
+            Await c.SetLoginAsync(User, password, ct).ConfigureAwait(False)
+        End Using
+        Return found
+    End Function
+
     Public Shared Function NewPassword() As String
         Return RandomNumberGenerator.GetString("abcdefghjkmnpqrstuvwxyz23456789", 12)
     End Function

@@ -39,8 +39,8 @@
 ## Ξεκίνημα
 
 1. Αποσυμπίεσε το `CineScout-win-x64.zip` σε έναν φάκελο όπου μπορείς να γράψεις (όχι στο Program Files) και άνοιξε το `CineScout.exe`.
-2. **Διακομιστής… → Εγκατάσταση Prowlarr.** Κατεβαίνει από την επίσημη σελίδα του, ελέγχεται το SHA-256 και μπαίνει στον φάκελο `tools`. Χωρίς υπηρεσία Windows, χωρίς δικαιώματα διαχειριστή.
-3. Σημείωσε τον κωδικό που εμφανίζεται (έχει κουμπί «Αντιγραφή»), πάτησε **Άνοιγμα Prowlarr** και πρόσθεσε τους indexers σου. Το CineScout δεν περιέχει κανέναν.
+2. Το Prowlarr κατεβαίνει, ξεκινά και συνδέεται **μόνο του** στο πρώτο άνοιγμα. Κατεβαίνει από την επίσημη σελίδα του, ελέγχεται το SHA-256 και μπαίνει στον φάκελο `tools`. Χωρίς υπηρεσία Windows, χωρίς δικαιώματα διαχειριστή.
+3. Πάτησε **Διακομιστής… → Άνοιγμα Prowlarr**: ανοίγει ήδη συνδεδεμένο. Πρόσθεσε τους indexers σου. Χρήστης, κωδικός, διεύθυνση και κλειδί API φαίνονται πάντα στο ίδιο παράθυρο, με κουμπί «Αντιγραφή». Το CineScout δεν περιέχει κανέναν.
    Έχεις ήδη Prowlarr; Σε εκείνο: *System → Backup → Backup Now* και κατέβασε το zip. Στο CineScout: **Διακομιστής… → Εισαγωγή ρυθμίσεων…**. Το αντίγραφο μένει ως `tools\prowlarr-defaults.zip` και χρησιμοποιείται μόνο του σε νέα εγκατάσταση. Με **Αποθήκευση αντιγράφου…** κρατάς τις ρυθμίσεις και το κλειδί API του portable Prowlarr σε ένα αρχείο, και στην εισαγωγή επιλέγεις αν θα επιστρέψει και το κλειδί. Περιέχει τα κλειδιά των indexers σου, οπότε μην το μοιράζεσαι.
 4. Προαιρετικά, για αποστολή σε δικό σου πρόγραμμα λήψης, πρόσθεσέ το στο Prowlarr: *Settings → Download Clients*.
 
@@ -107,7 +107,7 @@ See what is popular or load your own list, and CineScout looks up every movie an
 - **Only a server**, without a window and starting with Windows, for a computer that stays on.
 - **Use from outside the home**, with a [step by step guide](docs/remote.md).
 
-**Start:** unzip `CineScout-win-x64.zip` to a folder you can write to, open `CineScout.exe`, press **Server… → Install Prowlarr**, write down the password (there is a Copy button), then add your indexers in Prowlarr. CineScout comes with none. To bring them from another Prowlarr, make a backup there (*System → Backup*) and use **Server… → Import settings…**; a copy stays as `tools\prowlarr-defaults.zip` and is used by a new installation. **Save backup…** keeps the settings and the API key of the portable Prowlarr in one file; when importing you choose whether the key comes back too. It contains your indexers' keys, so don't share it. For the phone, open CineScout on the same Wi-Fi: it finds the computer by itself. If both screens show the same number, press **Allow** on the computer. Or use **Server… → Connect phone…** and scan the code. Say Yes to the question about the Windows firewall.
+**Start:** unzip `CineScout-win-x64.zip` to a folder you can write to, open `CineScout.exe`. Prowlarr is downloaded, started and connected **by itself** at the first start. Press **Server… → Open Prowlarr**, which signs you in without typing, and add your indexers. User name, password, address and API key are always visible in the same window, with Copy buttons. CineScout comes with none. To bring them from another Prowlarr, make a backup there (*System → Backup*) and use **Server… → Import settings…**; a copy stays as `tools\prowlarr-defaults.zip` and is used by a new installation. **Save backup…** keeps the settings and the API key of the portable Prowlarr in one file; when importing you choose whether the key comes back too. It contains your indexers' keys, so don't share it. For the phone, open CineScout on the same Wi-Fi: it finds the computer by itself. If both screens show the same number, press **Allow** on the computer. Or use **Server… → Connect phone…** and scan the code. Say Yes to the question about the Windows firewall.
 
 **Something does not work?** Windows: **Settings… → Save debug log…** Phone: **Settings → Share debug log**. Keys and passwords are blanked, titles and searches are not.
 

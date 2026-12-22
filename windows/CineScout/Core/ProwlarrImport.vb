@@ -52,6 +52,10 @@ Partial Public Class PortableServer
         End Try
         Await StopAsync().ConfigureAwait(False)
         Dim had = File.Exists(DbPath)
+        ' What an earlier import kept must go completely: an old -wal next to a newer database would turn it back to an older state.
+        For Each x In {"", "-wal", "-shm"}
+            File.Delete(kept & x)
+        Next
         If had Then Await MoveAsync(DbPath, kept).ConfigureAwait(False)
         For Each x In {"-wal", "-shm"}
             If File.Exists(DbPath & x) Then Await MoveAsync(DbPath & x, kept & x).ConfigureAwait(False)

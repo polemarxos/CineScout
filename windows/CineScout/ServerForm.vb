@@ -8,6 +8,13 @@ Public Class ServerTools
     Public Property Log As Func(Of Form, Task) = Function(f) Task.CompletedTask
     ''' <summary>Called after every change, so that everything follows while the window is still open.</summary>
     Public Property Changed As Func(Of Task) = Function() Task.CompletedTask
+    Public Property Open As Action = Sub() Return
+    ''' <summary>Text while CineScout sets Prowlarr up by itself, otherwise "".</summary>
+    Public Property Setup As Func(Of String) = Function() ""
+    Public Property SetupPercent As Func(Of Integer) = Function() 0
+    ''' <summary>The password was changed inside Prowlarr.</summary>
+    Public Property Stale As Func(Of Boolean) = Function() False
+    Public Property KnownLogin As Action = Sub() Return
     Public Property Package As Action(Of String, IProgress(Of Double))
 End Class
 
@@ -28,7 +35,10 @@ Public Class ServerForm
     Private ReadOnly bInstall, bStart, bOpen, bPhone, bPass, bFire, bImport, bBackup As Button
     Private ReadOnly cLan, cStart, cKeep As CheckBox
     Private ReadOnly tUrl As TextBox = Ui.Txt(300), tKey As TextBox = Ui.Txt(300)
-    Private ReadOnly tUser As TextBox = Ui.Txt(220), tPass As TextBox = Ui.Txt(220)
+    Private ReadOnly tUser As TextBox = Ui.Txt(200), tPass As TextBox = Ui.Txt(200), tAddr As TextBox = Ui.Txt(200), tApi As TextBox = Ui.Txt(200)
+    Private ReadOnly lKeep As Label
+    Private ReadOnly _watch As New System.Windows.Forms.Timer With {.Interval = 400}
+    Private _setting As Boolean
     Private ReadOnly pLogin As TableLayoutPanel
     Private ReadOnly bar As New ProgressBar With {.Width = 640, .Height = 10, .Visible = False, .Margin = New Padding(0, 4, 0, 8)}
     Private _running As Boolean
@@ -43,7 +53,7 @@ Public Class ServerForm
 
         bInstall = Ui.Btn("", AddressOf InstallClick, True)
         bStart = Ui.Btn("", AddressOf StartClick)
-        bOpen = Ui.Btn(L("Open Prowlarr", "Άνοιγμα Prowlarr"), Sub() Ui.OpenShell(Address()))
+        bOpen = Ui.Btn(L("Open Prowlarr", "Άνοιγμα Prowlarr"), Sub() _tools.Open.Invoke())
         bFire = Ui.Btn(L("Allow in the Windows firewall", "Άδεια στο τείχος προστασίας"), AddressOf FireClick)
         bFire.Visible = False : lFire.Visible = False : lFire.MaximumSize = New Size(640, 0)
         bPhone = Ui.Btn(L("Connect phone…", "Σύνδεση κινητού…"), AddressOf PhoneClick)
@@ -78,9 +88,15 @@ Public Class ServerForm
         Dim intro = Ui.Lbl(L("Prowlarr goes in the ""tools"" folder next to CineScout. No Windows service, no administrator rights. Copy the folder and it all moves with you.",
                              "Το Prowlarr μπαίνει στον φάκελο «tools» δίπλα στο CineScout. Χωρίς υπηρεσία Windows και χωρίς δικαιώματα διαχειριστή. Αντιγράφεις τον φάκελο και μεταφέρονται όλα μαζί."), Ui.Dim2)
         intro.MaximumSize = New Size(640, 0)
-        Dim lKeep = Ui.Lbl(L("Write the password down, then press Open Prowlarr and add your indexers.", "Σημείωσε τον κωδικό, πάτησε «Άνοιγμα Prowlarr» και πρόσθεσε τους indexers σου."), Ui.Good)
-        lKeep.MaximumSize = New Size(640, 0)
-        pLogin = Ui.Stack(CopyRow(L("User", "Χρήστης"), tUser), CopyRow(L("Password", "Κωδικός"), tPass), lKeep)
+        lKeep = Ui.Lbl("", Ui.Dim2)
+        lKeep.MaximumSize = New Size(740, 0)
+        Dim info As New TableLayoutPanel With {.ColumnCount = 2, .AutoSize = True, .AutoSizeMode = AutoSizeMode.GrowAndShrink, .Margin = New Padding(0)}
+        info.Controls.Add(CopyRow(L("User", "Χρήστης"), tUser), 0, 0) : info.Controls.Add(CopyRow(L("Password", "Κωδικός"), tPass), 1, 0)
+        info.Controls.Add(CopyRow(L("Address", "Διεύθυνση"), tAddr), 0, 1) : info.Controls.Add(CopyRow(L("API key", "Κλειδί API"), tApi), 1, 1)
+        For Each c As Control In info.Controls
+            If info.GetColumn(c) = 1 Then c.Margin = New Padding(14, 0, 0, 0)
+        Next
+        pLogin = Ui.Stack(info, lKeep)
         pLogin.Visible = False
         Dim lWin = Ui.Lbl(L("Start with Windows", "Εκκίνηση με τα Windows"))
         cWin.AccessibleName = lWin.Text : lNet.MaximumSize = New Size(640, 0)
@@ -100,7 +116,7 @@ Public Class ServerForm
         bFull.Visible = s.ServerOnly AndAlso Directory.Exists(Path.Combine(AppContext.BaseDirectory, "libvlc"))
         Dim t = Ui.Stack(
             Ui.Lbl(L("Portable Prowlarr on this computer", "Portable Prowlarr σε αυτόν τον υπολογιστή"), size:=12, bold:=True), intro, lState,
-            Ui.Flow(bInstall, bStart, bOpen, bPhone), bar, cLan, lFire, bFire, start, cStart, cKeep, lNet, Ui.Flow(bNet, bOut, bPack), Ui.Flow(bBackup, bImport, bPass), lMsg, pLogin, pOther,
+            Ui.Flow(bInstall, bStart, bOpen, bPhone), bar, pLogin, cLan, lFire, bFire, start, cStart, cKeep, lNet, Ui.Flow(bNet, bOut, bPack), Ui.Flow(bBackup, bImport, bPass), lMsg, pOther,
             Ui.Flow(Ui.Btn(L("Close", "Κλείσιμο"), Sub() Close(), s.ServerOnly), bLog, bFull))
         For Each f As Control In New Control() {tUrl.Parent, tKey.Parent}
             f.Controls(0).AutoSize = False : f.Controls(0).Size = New Size(110, 26)
@@ -113,11 +129,32 @@ Public Class ServerForm
 
     Protected Overrides Async Sub OnShown(e As EventArgs)
         MyBase.OnShown(e)
+        AddHandler _watch.Tick, AddressOf WatchSetup
+        _watch.Start() : WatchSetup(Me, e)
         If _srv.IsInstalled Then
             _running = Await _srv.IsRunningAsync()
             If Not IsDisposed Then Refresh2()
         End If
         Await ShowFireAsync()
+    End Sub
+
+    ''' <summary>Follows what CineScout does by itself at its first start.</summary>
+    Private Async Sub WatchSetup(o As Object, e As EventArgs)
+        Dim t = _tools.Setup.Invoke()
+        If t <> "" Then
+            If Not _setting Then _setting = True : Refresh2()
+            bar.Visible = True : bar.Value = _tools.SetupPercent.Invoke()
+            lState.ForeColor = Ui.Tan : lState.Text = t
+        ElseIf _setting Then
+            _setting = False : bar.Visible = False
+            _running = _srv.IsInstalled AndAlso Await _srv.IsRunningAsync()
+            If Not IsDisposed Then Refresh2() : Await ShowFireAsync()
+        End If
+    End Sub
+
+    Protected Overrides Sub OnFormClosed(e As FormClosedEventArgs)
+        MyBase.OnFormClosed(e)
+        _watch.Dispose()
     End Sub
 
     ''' <summary>The address for the whole home when it is open, otherwise the one that only this computer knows.</summary>
@@ -146,13 +183,21 @@ Public Class ServerForm
     End Sub
 
     Private Sub Refresh2()
-        Dim i = _srv.IsInstalled
+        Dim i = _srv.IsInstalled AndAlso Not _setting
+        pLogin.Visible = i AndAlso _set.SrvPass <> ""
+        If pLogin.Visible Then
+            tUser.Text = _set.SrvUser : tPass.Text = _set.SrvPass : tAddr.Text = Address() : tApi.Text = _srv.ApiKey
+            Dim old = _tools.Stale.Invoke()
+            lKeep.ForeColor = If(old, Ui.Tan, Ui.Dim2)
+            lKeep.Text = If(old, L("The password was changed inside Prowlarr, so this one no longer opens it. Press New password.", "Ο κωδικός άλλαξε μέσα στο Prowlarr και αυτός δεν το ανοίγει πια. Πάτησε «Νέος κωδικός»."),
+                L("Filled in by itself. CineScout is connected, and Open Prowlarr signs you in without typing. Add your indexers there.", "Συμπληρώθηκαν μόνα τους. Το CineScout είναι συνδεδεμένο, και το «Άνοιγμα Prowlarr» σε συνδέει χωρίς να γράψεις τίποτα. Εκεί πρόσθεσε τους indexers σου."))
+        End If
         lState.Text = If(Not i, L("Not installed", "Δεν έχει εγκατασταθεί"), If(_running, L("Running at ", "Τρέχει στο ") & Address(), L("Installed, stopped", "Εγκατεστημένο, σταματημένο")))
         lState.ForeColor = If(_running, Ui.Good, Ui.Tan)
         bInstall.Text = If(i, L("Update Prowlarr", "Ενημέρωση Prowlarr"), L("Install Prowlarr", "Εγκατάσταση Prowlarr"))
         bStart.Text = If(_running, L("Stop", "Διακοπή"), L("Start", "Εκκίνηση"))
         cLan.Checked = _set.LanOn
-        bInstall.Enabled = Not _busy
+        bInstall.Enabled = Not _busy AndAlso Not _setting
         For Each c As Control In New Control() {bStart, cLan, cStart, cKeep}
             c.Enabled = i AndAlso Not _busy
         Next
@@ -171,7 +216,6 @@ Public Class ServerForm
     End Sub
 
     Private Async Function Work(text As String, job As Func(Of Task)) As Task(Of Boolean)
-        pLogin.Visible = False
         _busy = True : Say(text) : Refresh2()
         Dim ok = True
         Try
@@ -195,6 +239,7 @@ Public Class ServerForm
         Dim found As (Indexers As Integer, Clients As Integer) = (0, 0)
         Dim defaults = first AndAlso File.Exists(_srv.DefaultsPath)
         Dim pass = PortableServer.NewPassword()
+        DebugLog.Hide(pass)
         bar.Value = 0 : bar.Visible = True
         Dim p As New Progress(Of Double)(Sub(v) If Not IsDisposed Then bar.Value = Math.Min(100, CInt(v * 100)))
         Dim ok = Await Work(L("Downloading Prowlarr from its official page, about 100 MB…", "Λήψη του Prowlarr από την επίσημη σελίδα του, περίπου 100 MB…"),
@@ -203,33 +248,28 @@ Public Class ServerForm
                 Await _srv.StopAsync()
                 Await _srv.InstallAsync(p, CancellationToken.None)
                 Say(L("Starting Prowlarr…", "Ξεκινά το Prowlarr…"))
-                If defaults Then
-                    found = Await _srv.ImportAsync(_srv.DefaultsPath, ProxyPort(), NetEngine.Token, True, CancellationToken.None)
+                If first Then
+                    found = Await _srv.FirstStartAsync(pass, CancellationToken.None)
+                    NewLogin(pass)
                 Else
                     Await _srv.StartAsync(CancellationToken.None)
                 End If
-                If first Then
-                    Using c As New ProwlarrClient(_srv.LocalUrl, _srv.ApiKey)
-                        Await c.SetLoginAsync("cinescout", pass, CancellationToken.None)
-                    End Using
-                End If
+                _set.UsePortable = True : _set.Url = _srv.LocalUrl : _set.ApiKey = _srv.ApiKey
+                If defaults Then _set.ProxySet = ServerNet.Wanted
             End Function)
-        If Not ok Then Return
-        _set.UsePortable = True : _set.Url = _srv.LocalUrl : _set.ApiKey = _srv.ApiKey
-        If defaults Then _set.ProxySet = ServerNet.Wanted
-        If first Then ShowLogin(pass, If(defaults, Imported(found), "")) Else Say(L("Prowlarr is up to date.", "Το Prowlarr είναι ενημερωμένο."), Ui.Good)
+        If ok Then Say(If(first, If(defaults, Imported(found), "") & L("Done.", "Έτοιμο."), L("Prowlarr is up to date.", "Το Prowlarr είναι ενημερωμένο.")), Ui.Good)
     End Sub
 
-    Private Sub ShowLogin(pass As String, Optional before As String = "")
-        Say(before & L("Done. Sign in to Prowlarr with:", "Έτοιμο. Σύνδεση στο Prowlarr με:"), Ui.Good)
-        tUser.Text = "cinescout" : tPass.Text = pass
-        pLogin.Visible = True
+    Private Sub NewLogin(pass As String)
+        DebugLog.Hide(pass)
+        _set.SrvUser = PortableServer.User : _set.SrvPass = pass
+        _tools.KnownLogin.Invoke()
     End Sub
 
     ''' <summary>One line of the sign-in: name, value and a button that copies it.</summary>
     Private Shared Function CopyRow(name As String, value As TextBox) As FlowLayoutPanel
         Dim head = Ui.Lbl(name, Ui.Good)
-        head.AutoSize = False : head.Size = New Size(110, 26) : head.Margin = New Padding(0, 6, 8, 0)
+        head.AutoSize = False : head.Size = New Size(84, 26) : head.Margin = New Padding(3, 6, 4, 0)
         value.ReadOnly = True : value.Margin = New Padding(0, 6, 8, 4) : value.AccessibleName = name
         Dim b As Button = Nothing
         b = Ui.Btn(L("Copy", "Αντιγραφή"), Async Sub()
@@ -336,12 +376,14 @@ Public Class ServerForm
             Async Function()
                 found = Await _srv.ImportAsync(name, ProxyPort(), NetEngine.Token, takeKey, CancellationToken.None)
                 Using c As New ProwlarrClient(_srv.LocalUrl, _srv.ApiKey)
-                    Await c.SetLoginAsync("cinescout", pass, CancellationToken.None)
+                    Await c.SetLoginAsync(PortableServer.User, pass, CancellationToken.None)
                 End Using
+                NewLogin(pass)
             End Function) Then Return
         _set.UsePortable = True : _set.Url = _srv.LocalUrl : _set.ApiKey = _srv.ApiKey
         _set.ProxySet = ServerNet.Wanted
-        ShowLogin(pass, Imported(found))
+        Refresh2()
+        Say(Imported(found) & L("Done. Prowlarr has a new password, shown above.", "Έτοιμο. Το Prowlarr έχει νέο κωδικό, φαίνεται πιο πάνω."), Ui.Good)
     End Sub
 
     Private Async Sub PassClick(o As Object, e As EventArgs)
@@ -349,9 +391,10 @@ Public Class ServerForm
         If Await Work(L("Changing the password…", "Αλλαγή κωδικού…"),
             Async Function()
                 Using c As New ProwlarrClient(_srv.LocalUrl, _srv.ApiKey)
-                    Await c.SetLoginAsync("cinescout", pass, CancellationToken.None)
+                    Await c.SetLoginAsync(PortableServer.User, pass, CancellationToken.None)
                 End Using
-            End Function) Then ShowLogin(pass)
+                NewLogin(pass)
+            End Function) Then Say(L("Prowlarr has a new password.", "Το Prowlarr έχει νέο κωδικό."), Ui.Good)
     End Sub
 
     Private Async Sub StartClick(o As Object, e As EventArgs)
@@ -414,7 +457,9 @@ Public Class ServerForm
         For Each c As Control In New Control() {bNet, bOut, bPack, bStart}
             c.Enabled = True
         Next
-        If _set.ServerOnly Then lMsg.Text = "" Else ShowLogin("example-only")
+        pLogin.Visible = True
+        tUser.Text = "cinescout" : tPass.Text = "example-only" : tAddr.Text = "http://192.168.1.10:9696" : tApi.Text = "0123456789abcdef0123456789abcdef"
+        lKeep.Text = L("Filled in by itself. CineScout is connected, and Open Prowlarr signs you in without typing. Add your indexers there.", "Συμπληρώθηκαν μόνα τους. Το CineScout είναι συνδεδεμένο, και το «Άνοιγμα Prowlarr» σε συνδέει χωρίς να γράψεις τίποτα. Εκεί πρόσθεσε τους indexers σου.")
     End Sub
 End Class
 

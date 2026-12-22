@@ -101,6 +101,20 @@ Public Class CoreTests
         Using c As New ProwlarrClient(s.LocalUrl, s.ApiKey)
             Assert.StartsWith("3.", Await c.VersionAsync(CancellationToken.None))
             Await c.SetLoginAsync("cinescout", "test-pass-123", CancellationToken.None)
+            ' the page that signs the browser in: once, and then Prowlarr opens without its sign-in page
+            Assert.True(Await SignIn.WorksAsync(s.LocalUrl, "cinescout", "test-pass-123")) : Assert.False(Await SignIn.WorksAsync(s.LocalUrl, "cinescout", "wrong"))
+            Using b As New Net.Http.HttpClient(New Net.Http.HttpClientHandler With {.UseProxy = False})
+                Assert.Contains("/login", (Await b.GetAsync(s.LocalUrl & "/")).RequestMessage.RequestUri.ToString())
+                Dim once = SignIn.Prepare(s.LocalUrl, "cinescout", "test-pass-123")
+                Assert.Equal(404, CInt((Await b.GetAsync(once & "x")).StatusCode))
+                Dim html = Await b.GetStringAsync(once)
+                Dim field = Function(n As String) Net.WebUtility.HtmlDecode(Text.RegularExpressions.Regex.Match(html, n & "=""([^""]*)""").Groups(1).Value)
+                Dim fill = Text.RegularExpressions.Regex.Matches(html, "name=""(\w+)"" value=""([^""]*)""").ToDictionary(Function(m) m.Groups(1).Value, Function(m) Net.WebUtility.HtmlDecode(m.Groups(2).Value))
+                Dim inside = Await b.PostAsync(field("action"), New Net.Http.FormUrlEncodedContent(fill))
+                Assert.Equal(200, CInt(inside.StatusCode)) : Assert.DoesNotContain("login", inside.RequestMessage.RequestUri.ToString())
+                Assert.DoesNotContain("/login", (Await b.GetAsync(s.LocalUrl & "/")).RequestMessage.RequestUri.ToString())
+                Await Assert.ThrowsAnyAsync(Of Net.Http.HttpRequestException)(Function() b.GetStringAsync(once))
+            End Using
             Assert.Equal(0, Await c.CountAsync("indexer", CancellationToken.None))
             Assert.Equal(0, Await c.CountAsync("downloadclient", CancellationToken.None))
             Await SearchThroughRealProwlarr(s, c)
@@ -477,7 +491,8 @@ Public Class CoreTests
             Await srv.InstallAsync(Nothing, CancellationToken.None)
             ServerNet.Own = True : ServerNet.Mode = NetMode.NetworkCard : ServerNet.ProxyPort = CType(l.LocalEndpoint, Net.IPEndPoint).Port
             NetEngine.Token = NetEngine.NewToken()
-            Await srv.StartAsync(CancellationToken.None)
+            Await srv.FirstStartAsync("first-pass-1", CancellationToken.None)
+            Assert.True(Await SignIn.WorksAsync(srv.LocalUrl, PortableServer.User, "first-pass-1"))
             For i = 1 To 120
                 If seen.Any(Function(x) x.Contains("Proxy-Authorization")) Then Exit For
                 Await Task.Delay(500)
@@ -724,7 +739,10 @@ Public Class CoreTests
                 Assert.Equal(n.Indexers, Await other.CountAsync("indexer", CancellationToken.None))
             End Using
             Await Assert.ThrowsAsync(Of ProwlarrException)(Function() c.CountAsync("indexer", CancellationToken.None))
+            Dim stale = Path.Combine(s.DataDir, "before-import.db-wal")
+            File.WriteAllText(stale, "old")
             Await s.ImportAsync(mine, 0, "", True, CancellationToken.None)
+            Assert.False(File.Exists(stale) AndAlso New FileInfo(stale).Length = 3)
             Assert.Equal(key, s.ApiKey)
             Assert.Equal(n.Indexers, Await c.CountAsync("indexer", CancellationToken.None))
             Using h As New Net.Http.HttpClient()

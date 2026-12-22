@@ -81,12 +81,10 @@ jobs:
           if (-not $u.WaitForExit(90000) -or $u.ExitCode -ne 0) { throw 'The update did not finish' }
           if ((Get-FileHash "$old\CineScout.exe").Hash -ne (Get-FileHash out/CineScout/CineScout.exe).Hash) { throw 'The program was not replaced' }
           foreach ($f in 'data\cinescout.json', 'tools\Prowlarr-data\config.xml') { if ((Get-Content "$old\$f") -ne 'mine') { throw "$f was changed" } }
-          # Only a server: Windows starts it without anyone signed in, and a real Prowlarr answers the home network.
+          # Only a server, empty: Windows starts it without anyone signed in, it sets Prowlarr up by itself, and that answers the home network.
           $srv = "$env:RUNNER_TEMP\My Server"
           Copy-Item -Recurse out/CineScout $srv
           Remove-Item -Recurse -Force "$srv\data", "$srv\libvlc" -ErrorAction SilentlyContinue
-          $from = Get-ChildItem $env:TEMP -Directory -Filter 'cs first*' | Select-Object -First 1
-          Copy-Item -Recurse "$($from.FullName)\tools\Prowlarr", "$($from.FullName)\tools\Prowlarr-data" "$srv\tools"
           New-Item -ItemType Directory "$srv\data" | Out-Null
           '{"ServerOnly":true,"UsePortable":true,"FirewallAsked":true,"WithWindows":2}' > "$srv\data\cinescout.json"
           $p = Start-Process "$srv\CineScout.exe" -ArgumentList '--start-selftest','2','0' -PassThru -Wait
@@ -94,12 +92,14 @@ jobs:
           $task = Get-ScheduledTask | Where-Object TaskName -like 'CineScout *'
           $task | Format-List TaskName, State; $task.Principal | Format-List UserId, LogonType, RunLevel
           $task | Start-ScheduledTask
-          $port = ([xml](Get-Content "$srv\tools\Prowlarr-data\config.xml")).Config.Port
           $ip = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.PrefixOrigin -eq 'Dhcp' } | Select-Object -First 1).IPAddress
           $ok = $false
-          foreach ($i in 1..60) {
+          foreach ($i in 1..120) {
             Start-Sleep 3
             try {
+              $port = ([xml](Get-Content "$srv\tools\Prowlarr-data\config.xml" -ErrorAction Stop)).Config.Port
+              $set = Get-Content "$srv\data\cinescout.json" -Raw | ConvertFrom-Json
+              if (-not $set.SrvPass) { continue }
               $a = Invoke-RestMethod -Method Post "http://${ip}:9797/find" -Body '{"cinescout":"find","x":"12345678"}' -TimeoutSec 5
               $b = Invoke-WebRequest "http://${ip}:$port/ping" -TimeoutSec 5
               if ($a -and $b.StatusCode -eq 200) { $ok = $true; break }
@@ -108,6 +108,13 @@ jobs:
           Get-Process CineScout, Prowlarr*, cinescout-net -ErrorAction SilentlyContinue | Format-Table Name, Id, SessionId
           Get-Content "$srv\data\logs\cinescout.log" | Select-Object -Last 40
           if (-not $ok) { throw 'The server did not answer' }
+          # The user name and password that CineScout shows are the right ones, and wrong ones are refused.
+          foreach ($t in @($set.SrvPass, 'False'), @('wrong', 'True')) {
+            $w = Invoke-WebRequest "http://127.0.0.1:$port/login" -Method Post -Body @{ username = $set.SrvUser; password = $t[0] } -SessionVariable sess
+            $bad = "$($w.BaseResponse.RequestMessage.RequestUri)" -match 'login'
+            "sign-in refused: $bad"
+            if ("$bad" -ne $t[1]) { throw 'The known password is not right' }
+          }
           # A second start by Windows ends at once; opening it by hand shows the window or takes over.
           $p = Start-Process "$srv\CineScout.exe" -ArgumentList '--boot' -PassThru
           if (-not $p.WaitForExit(20000)) { throw 'Two copies run' }

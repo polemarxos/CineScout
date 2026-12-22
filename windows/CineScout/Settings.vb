@@ -23,6 +23,9 @@ Public Class Settings
     Public Property NetProxyPort As Integer
     Public Property NetLeft As String = ""
     Public Property ProxySet As Boolean
+    ''' <summary>The sign-in of the portable Prowlarr. It opens no more than the API key above.</summary>
+    Public Property SrvUser As String = ""
+    Public Property SrvPass As String = ""
     ''' <summary>Prowlarr's own network: -1 = the same as the app, otherwise a NetMode.</summary>
     Public Property SrvNet As Integer = -1
     Public Property SrvCard As String = ""

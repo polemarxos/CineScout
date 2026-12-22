@@ -84,8 +84,15 @@ Partial Public Class MainForm
     Private Async Function HealAsync() As Task
         If _cts IsNot Nothing OrElse _connecting OrElse Application.OpenForms.Cast(Of Form)().Any(Function(f) f.Modal AndAlso (f IsNot _serverForm OrElse Not _set.ServerOnly OrElse _serverForm.Busy)) Then Return ' busy, or another window is open
         If _catalogFailed AndAlso _discover AndAlso Not _set.ServerOnly Then Dim t = LoadCatalog(True)
-        If _set.Url = "" OrElse (_set.UsePortable AndAlso _server.UserStopped) Then Return
-        If _client Is Nothing Then Await ConnectAsync(True) : Return
+        If WantsServer() Then
+            If Date.Now < _nextSetup OrElse Not NetEngine.Running Then Return
+            Await SetUpServerAsync()
+            If Not _closing Then Await ConnectAsync() : StartSync()
+            Return
+        End If
+        If (_set.Url = "" AndAlso Not _set.UsePortable) OrElse (_set.UsePortable AndAlso _server.UserStopped) Then Return
+        If _client Is Nothing Then Await ConnectAsync(True) : StartSync() : Return
+        If _set.UsePortable AndAlso _set.SrvPass = "" AndAlso _server.IsInstalled Then Await KnowLoginAsync()
         Dim c = _client, alive = False
         Try
             Using cts As New CancellationTokenSource(10000)

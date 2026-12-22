@@ -43,7 +43,7 @@ Partial Public Class MainForm
             Dim m As New ContextMenuStrip()
             m.Items.Add(L("Open", "Άνοιγμα"), Nothing, Sub() ShowMe())
             If Not _set.ServerOnly Then m.Items.Add(L("Server…", "Διακομιστής…"), Nothing, Sub() OpenServer())
-            m.Items.Add(L("Open Prowlarr", "Άνοιγμα Prowlarr"), Nothing, Sub() If _server.IsInstalled Then Ui.OpenShell(_server.LocalUrl))
+            m.Items.Add(L("Open Prowlarr", "Άνοιγμα Prowlarr"), Nothing, Sub() OpenProwlarr())
             m.Items.Add(New ToolStripSeparator())
             m.Items.Add(L("Exit", "Έξοδος"), Nothing, Sub() Quit())
             _tray.ContextMenuStrip = m
@@ -89,7 +89,8 @@ Partial Public Class MainForm
         If _cts IsNot Nothing OrElse Application.OpenForms.Cast(Of Form)().Any(Function(f) f.Modal) Then ShowMe() : Return
         Dim before = _set.ServerOnly
         _serverForm = New ServerForm(_set, _server, Sub(w) ConnectPhone(w), New ServerTools With {
-            .Network = AddressOf ServerNetAsync, .NetworkText = AddressOf ServerNetText, .Log = AddressOf SaveLogAsync, .Changed = AddressOf ServerChangedAsync, .Package = AddressOf MakePackage})
+            .Network = AddressOf ServerNetAsync, .NetworkText = AddressOf ServerNetText, .Log = AddressOf SaveLogAsync, .Changed = AddressOf ServerChangedAsync, .Package = AddressOf MakePackage, .Open = AddressOf OpenProwlarr, .Stale = Function() _loginStale,
+            .Setup = Function() If(_setup < 0, "", SetupText()), .SetupPercent = Function() Math.Clamp(_setup, 0, 100), .KnownLogin = Sub() _loginStale = False})
         Try
             _serverForm.ShowDialog(If(Visible, Me, Nothing))
         Finally
@@ -175,7 +176,7 @@ Partial Public Class MainForm
 
     Private Sub MakePackage(target As String, progress As IProgress(Of Double))
         Dim s As New Settings With {
-            .ServerOnly = True, .UsePortable = True, .StartServer = True, .LanOn = True, .DebugLog = _set.DebugLog, .Language = If(Ui.Greek, "el", "en"), .Outside = If(_set.Outside.Contains("://"), _set.Outside, ""),
+            .ServerOnly = True, .UsePortable = True, .StartServer = True, .LanOn = True, .DebugLog = _set.DebugLog, .SrvUser = _set.SrvUser, .SrvPass = _set.SrvPass, .Language = If(Ui.Greek, "el", "en"), .Outside = If(_set.Outside.Contains("://"), _set.Outside, ""),
             .Net = If(_set.SrvNet >= 0, CType(_set.SrvNet, NetMode), _set.Net), .NetCard = If(_set.SrvNet >= 0, _set.SrvCard, _set.NetCard), .WireGuard = If(_set.SrvNet >= 0, _set.SrvWireGuard, _set.WireGuard)}
         If s.Net <> NetMode.WireGuard Then s.WireGuard = ""
         ServerPackage.Save(target, AppContext.BaseDirectory, _server, s.ToJson(), L(

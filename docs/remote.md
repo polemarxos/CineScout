@@ -22,7 +22,7 @@ On the same Wi-Fi none of this is needed: the phone finds the computer by itself
 
 The zip holds the keys of your indexers. Don't share it, and delete it when you are done.
 
-**From nothing:** unpack the normal `CineScout-win-x64.zip`, open `CineScout-Server.cmd` and press **Install Prowlarr**.
+**From nothing:** unpack the normal `CineScout-win-x64.zip`, open `CineScout-Server.cmd`. Prowlarr is installed by itself.
 
 The server has no movie window. It stays next to the clock and keeps the computer from going to sleep while it runs. Click the icon for its settings, right click for Exit.
 

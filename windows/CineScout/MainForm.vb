@@ -149,11 +149,17 @@ Partial Public Class MainForm
         If ServesHome() AndAlso Not Alone Then Await Firewall.OfferAsync(Me, _set)
         If _closing Then Return
         SaveNow() : StartSync()
+        If WantsServer() Then lConn.Text = SetupText()
         Await StartNetAsync(True)
         If _closing Then Return
         Await StartServerNetAsync(True)
         If _closing Then Return
         If Not _set.ServerOnly Then _shop = LoadCatalog(True)
+        If WantsServer() Then
+            Await SetUpServerAsync()
+            If _closing Then Return
+            StartSync()
+        End If
         Await ConnectAsync()
         If _shop IsNot Nothing Then Await _shop
         If Not _closing Then Await LookForUpdate(False)
@@ -181,10 +187,11 @@ Partial Public Class MainForm
                 End If
                 _set.Url = _server.LocalUrl : _set.ApiKey = _server.ApiKey
                 Await ApplyProxyAsync()
+                If Await _server.IsRunningAsync() Then Await KnowLoginAsync()
             End If
             If _set.Url = "" Then
                 lConn.ForeColor = Ui.Tan
-                lConn.Text = L("No server yet. Press Server to set one up.", "Δεν έχει οριστεί διακομιστής. Πάτησε «Διακομιστής».")
+                lConn.Text = If(_setupProblem <> "", L("Prowlarr could not be set up, CineScout tries again by itself. ", "Το Prowlarr δεν στήθηκε, το CineScout ξαναπροσπαθεί μόνο του. ") & _setupProblem, L("No server yet. Press Server to set one up.", "Δεν έχει οριστεί διακομιστής. Πάτησε «Διακομιστής»."))
             Else
                 Dim c As New ProwlarrClient(_set.Url, _set.ApiKey)
                 Using cts As New CancellationTokenSource(15000)
@@ -516,7 +523,7 @@ Partial Public Class MainForm
         NetTimer.Stop() : DownTimer.Stop()
         _sync?.Dispose() : _beacon?.Dispose() : _tray?.Dispose()
         DebugLog.Write("app", "closing: " & e.CloseReason.ToString())
-        _cts?.Cancel()
+        _cts?.Cancel() : _setupStop.Cancel()
         SaveNow()
         If Program.Restart OrElse e.CloseReason = CloseReason.WindowsShutDown Then Return
         ' An engine that stays on for Prowlarr must not go on downloading unseen.

@@ -9,7 +9,7 @@ Partial Public Class MainForm
     End Function
 
     Private Sub HideSecrets()
-        For Each s In {_set.ApiKey, _set.SyncKey, "", _set.NetToken, If(_server.IsInstalled, _server.ApiKey, "")}
+        For Each s In {_set.ApiKey, _set.SyncKey, _set.SrvPass, _set.NetToken, If(_server.IsInstalled, _server.ApiKey, "")}
             DebugLog.Hide(s)
         Next
         For Each m As System.Text.RegularExpressions.Match In System.Text.RegularExpressions.Regex.Matches(_set.WireGuard & vbLf & _set.SrvWireGuard, "(?im)^\s*(?:PrivateKey|PresharedKey|PublicKey)\s*=\s*(\S+)")
