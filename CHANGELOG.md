@@ -2,6 +2,7 @@
 
 - The lists are really in order now. Popular: the most watched first. Newest first: by day, this year and then the years before it, also inside a genre. Best rated: among the 500 most watched titles. A search can be ordered by best match, newest or oldest. Before, they came in the mixed order of the source.
 - Searching starts by itself when you open a title or an episode, and while you type in Discover. The Search and Search all buttons are gone. Only releases of the right title are shown.
+- Windows: a loading screen at the start. CineScout waits until its Prowlarr has started, connects, and then loads the titles. If something does not work, or if you press "Open without waiting", the app opens anyway and goes on trying by itself.
 - My list is a wall of posters with the state of every title, filters for movies and series, and an order.
 - Windows: Downloads is a page of the main window, with posters and progress.
 - Downloads show under which IP address and country your torrents are seen, and for every torrent the address that the other people in it really see, as they report it themselves.

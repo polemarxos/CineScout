@@ -55,7 +55,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           $p = Start-Process out/CineScout/CineScout.exe -ArgumentList '--screenshots','shots' -PassThru
           if (-not $p.WaitForExit(120000)) { $p.Kill(); throw 'The app did not finish' }
-          if ($p.ExitCode -ne 0 -or (Get-ChildItem shots/*.png).Count -ne 34) { throw "Screenshots failed ($($p.ExitCode))" }
+          if ($p.ExitCode -ne 0 -or (Get-ChildItem shots/*.png).Count -ne 36) { throw "Screenshots failed ($($p.ExitCode))" }
           $q = Start-Process out/CineScout/CineScout.exe -ArgumentList '--play-selftest','windows/tests/data/sample.mp4','play.txt' -PassThru
           if (-not $q.WaitForExit(90000)) { $q.Kill(); throw 'The player did not finish' }
           Get-Content play.txt
@@ -121,6 +121,36 @@ jobs:
           Start-Process "$srv\CineScout.exe" -ArgumentList '--start-selftest','0','2' -Wait
           if (Get-ScheduledTask | Where-Object TaskName -like 'CineScout *') { throw 'The task is still there' }
           Get-Process CineScout, Prowlarr*, cinescout-net -ErrorAction SilentlyContinue | Stop-Process -Force
+          # With its window: the very first start, the next one, and a first start whose network does not exist. The loading screen has to go away every time.
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Shoot($name) { $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object Drawing.Bitmap $s.Width, $s.Height; [Drawing.Graphics]::FromImage($b).CopyFromScreen($s.Location, [Drawing.Point]::Empty, $s.Size); $b.Save("$pwd\shots\$name.png") }
+          foreach ($t in @('first', 'connected', 300), @('second', 'connected', 90), @('nonet', 'not connected', 120)) {
+            $app = "$env:RUNNER_TEMP\Start $(if ($t[0] -eq 'nonet') { 'b' } else { 'a' })"
+            if (-not (Test-Path $app)) {
+              Copy-Item -Recurse out/CineScout $app
+              Remove-Item -Recurse -Force "$app\data" -ErrorAction SilentlyContinue
+              New-Item -ItemType Directory "$app\data" | Out-Null
+              $(if ($t[0] -eq 'nonet') { '{"FirewallAsked":true,"Language":"en","Net":1,"NetCard":"No such card"}' } else { '{"FirewallAsked":true,"Language":"en","AutoUpdate":false}' }) > "$app\data\cinescout.json"
+            }
+            $log = "$app\data\logs\cinescout.log"
+            Remove-Item $log -ErrorAction SilentlyContinue
+            $p = Start-Process "$app\CineScout.exe" -PassThru
+            $end = $null
+            foreach ($i in 1..($t[2] / 2)) {
+              Start-Sleep 2
+              if ($i -eq 2) { Shoot "start-$($t[0])-1" }
+              $end = Select-String 'loading screen closes: (.*), after' $log -ErrorAction SilentlyContinue
+              if ($end) { break }
+            }
+            Start-Sleep 3; Shoot "start-$($t[0])-2"
+            Select-String 'loading screen|setup\]|answers after|UNEXPECTED|told, error' $log | ForEach-Object { "$($t[0]): $($_.Line)" }
+            if (-not $end -or $end.Matches[0].Groups[1].Value -ne $t[1]) { Get-Content $log | Select-Object -Last 60; throw "Start '$($t[0])' did not end as it should" }
+            if (Select-String 'UNEXPECTED' $log) { throw 'Something unexpected happened' }
+            $p.CloseMainWindow() | Out-Null
+            if (-not $p.WaitForExit(30000)) { throw 'The app did not close' }
+            Get-Process CineScout, Prowlarr*, cinescout-net -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep 2
+          }
           Remove-Item -Recurse -Force out/CineScout/data -ErrorAction SilentlyContinue
           Compress-Archive out/CineScout CineScout-win-x64.zip
       - uses: actions/upload-artifact@v4

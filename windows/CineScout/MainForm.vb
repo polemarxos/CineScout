@@ -129,28 +129,18 @@ Partial Public Class MainForm
     Private Async Function BeginAsync() As Task
         If _begun Then Return
         _begun = True
-        MakeTray() : WithWindows.Repair(_set.WithWindows)
-        If Not _set.ServerOnly Then DownTimer.Start()
-        If ServesHome() AndAlso Not Alone Then Await Firewall.OfferAsync(Me, _set)
-        If _closing Then Return
-        SaveNow() : StartSync()
-        If WantsServer() Then lConn.Text = SetupText()
-        Await StartNetAsync(True)
-        If _closing Then Return
-        Await StartServerNetAsync(True)
-        If _closing Then Return
-        If Not _set.ServerOnly Then _shop = LoadCatalog(True)
-        If WantsServer() Then
-            Await SetUpServerAsync()
+        If Not _set.ServerOnly Then ShowLoading(Controls(0))
+        Try
+            MakeTray() : WithWindows.Repair(_set.WithWindows)
+            If Not _set.ServerOnly Then DownTimer.Start()
+            If ServesHome() AndAlso Not Alone Then Await Firewall.OfferAsync(Me, _set)
             If _closing Then Return
-            StartSync()
-        End If
-        Await ConnectAsync()
-        If _shop IsNot Nothing Then Await _shop
-        If Not _closing Then Await LookForUpdate(False)
+            SaveNow() : StartSync()
+            Await StartInOrderAsync()
+        Finally
+            HideLoading("start ended")
+        End Try
     End Function
-
-    Private _shop As Task
 
     Private _connecting As Boolean
 

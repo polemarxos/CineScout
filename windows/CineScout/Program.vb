@@ -245,6 +245,9 @@ Public Module Program
                 End Using
             Next
             it.ImdbId = ""
+            Using f As New MainForm(New Settings With {.Discover = True})
+                f.DemoMode() : f.Show() : Pump(200) : f.DemoLoading() : Pump(200) : Snap(f, Path.Combine(dir, "loading-" & tag & ".png"))
+            End Using
             Using f As New MainForm(New Settings With {.Items = s.Items, .Discover = False})
                 f.DemoMode() : f.Show() : Pump(500) : f.Demo(found, Conn, Nothing) : Pump(300) : Snap(f, Path.Combine(dir, "main-" & tag & ".png"))
             End Using
