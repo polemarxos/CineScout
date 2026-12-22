@@ -1,0 +1,234 @@
+Imports System.ComponentModel
+Imports QRCoder
+
+''' <summary>Set up the portable Prowlarr, or connect to one that already runs somewhere.</summary>
+Public Class ServerForm
+    Inherits Form
+
+    Private ReadOnly _set As Settings
+    Private ReadOnly _srv As PortableServer
+    Private _busy As Boolean
+
+    Private ReadOnly lState As Label = Ui.Lbl("", Ui.Dim2), lMsg As Label = Ui.Lbl("", Ui.Dim2), lTest As Label = Ui.Lbl("", Ui.Dim2)
+    Private ReadOnly bInstall, bStart, bOpen, bPhone, bFire, bPass As Button
+    Private ReadOnly cLan, cStart, cKeep As CheckBox
+    Private ReadOnly tUrl As TextBox = Ui.Txt(300), tKey As TextBox = Ui.Txt(300)
+    Private ReadOnly bar As New ProgressBar With {.Width = 560, .Height = 10, .Visible = False, .Margin = New Padding(0, 4, 0, 8)}
+    Private _running As Boolean
+
+    Public Sub New(s As Settings, srv As PortableServer)
+        _set = s : _srv = srv
+        Ui.Dress(Me)
+        Text = L("Prowlarr server", "Διακομιστής Prowlarr")
+        FormBorderStyle = FormBorderStyle.FixedDialog : MaximizeBox = False : MinimizeBox = False : StartPosition = FormStartPosition.CenterParent
+        AutoSize = True : AutoSizeMode = AutoSizeMode.GrowAndShrink
+
+        bInstall = Ui.Btn("", AddressOf InstallClick, True)
+        bStart = Ui.Btn("", AddressOf StartClick)
+        bOpen = Ui.Btn(L("Open Prowlarr", "Άνοιγμα Prowlarr"), Sub() Ui.OpenShell(_srv.LocalUrl))
+        bPhone = Ui.Btn(L("Connect phone…", "Σύνδεση κινητού…"), AddressOf PhoneClick)
+        bPass = Ui.Btn(L("New password", "Νέος κωδικός"), AddressOf PassClick)
+        bFire = Ui.Btn(L("Allow in firewall", "Άδεια στο τείχος προστασίας"), AddressOf FireClick)
+        cLan = Ui.Chk(L("Allow phones and other devices in my home network", "Να συνδέονται κινητά και άλλες συσκευές του σπιτιού"), srv.IsInstalled AndAlso srv.LanAllowed)
+        cStart = Ui.Chk(L("Start Prowlarr together with CineScout", "Εκκίνηση του Prowlarr μαζί με το CineScout"), s.StartServer)
+        cKeep = Ui.Chk(L("Keep Prowlarr running when I close CineScout", "Το Prowlarr να μένει ανοιχτό όταν κλείνω το CineScout"), s.KeepServer)
+        AddHandler cStart.CheckedChanged, Sub() _set.StartServer = cStart.Checked
+        AddHandler cKeep.CheckedChanged, Sub() _set.KeepServer = cKeep.Checked
+        AddHandler cLan.Click, AddressOf LanClick
+
+        If Not s.UsePortable Then tUrl.Text = s.Url : tKey.Text = s.ApiKey
+        tUrl.PlaceholderText = "http://192.168.1.10:9696" : tKey.UseSystemPasswordChar = True
+        lMsg.MaximumSize = New Size(580, 0) : lTest.MaximumSize = New Size(580, 0) : lState.MaximumSize = New Size(580, 0)
+        Dim intro = Ui.Lbl(L("Prowlarr goes in the ""tools"" folder next to CineScout. No Windows service, no administrator rights. Copy the folder and it all moves with you.",
+                             "Το Prowlarr μπαίνει στον φάκελο «tools» δίπλα στο CineScout. Χωρίς υπηρεσία Windows και χωρίς δικαιώματα διαχειριστή. Αντιγράφεις τον φάκελο και μεταφέρονται όλα μαζί."), Ui.Dim2)
+        intro.MaximumSize = New Size(580, 0)
+        Dim line As New Panel With {.Height = 1, .Width = 580, .BackColor = Ui.Line, .Margin = New Padding(0, 8, 0, 10)}
+        Dim t = Ui.Stack(
+            Ui.Lbl(L("Portable Prowlarr on this computer", "Portable Prowlarr σε αυτόν τον υπολογιστή"), size:=12, bold:=True), intro, lState,
+            Ui.Flow(bInstall, bStart, bOpen, bPhone), bar, cLan, cStart, cKeep, Ui.Flow(bPass, bFire), lMsg, line,
+            Ui.Lbl(L("Or a Prowlarr that already runs", "Ή ένα Prowlarr που ήδη τρέχει"), size:=12, bold:=True),
+            Ui.Flow(Ui.Lbl(L("Address", "Διεύθυνση")), tUrl), Ui.Flow(Ui.Lbl(L("API key", "Κλειδί API")), tKey),
+            Ui.Flow(Ui.Btn(L("Test and use", "Δοκιμή και χρήση"), AddressOf TestClick), Ui.Btn(L("Close", "Κλείσιμο"), Sub() Close())), lTest)
+        For Each f As Control In New Control() {tUrl.Parent, tKey.Parent}
+            f.Controls(0).AutoSize = False : f.Controls(0).Size = New Size(110, 26)
+        Next
+        t.Padding = New Padding(18, 14, 18, 10)
+        Controls.Add(t)
+        Refresh2()
+    End Sub
+
+    Protected Overrides Async Sub OnShown(e As EventArgs)
+        MyBase.OnShown(e)
+        If _srv.IsInstalled Then
+            _running = Await _srv.IsRunningAsync()
+            If Not IsDisposed Then Refresh2()
+        End If
+    End Sub
+
+    Private Sub Refresh2()
+        Dim i = _srv.IsInstalled
+        lState.Text = If(Not i, L("Not installed", "Δεν έχει εγκατασταθεί"), If(_running, L("Running at ", "Τρέχει στο ") & _srv.LocalUrl, L("Installed, stopped", "Εγκατεστημένο, σταματημένο")))
+        lState.ForeColor = If(_running, Ui.Good, Ui.Tan)
+        bInstall.Text = If(i, L("Update Prowlarr", "Ενημέρωση Prowlarr"), L("Install Prowlarr", "Εγκατάσταση Prowlarr"))
+        bStart.Text = If(_running, L("Stop", "Διακοπή"), L("Start", "Εκκίνηση"))
+        cLan.Checked = i AndAlso _srv.LanAllowed
+        bInstall.Enabled = Not _busy
+        For Each c As Control In New Control() {bStart, cLan, cStart, cKeep}
+            c.Enabled = i AndAlso Not _busy
+        Next
+        For Each c As Control In New Control() {bOpen, bPass}
+            c.Enabled = _running AndAlso Not _busy
+        Next
+        bPhone.Enabled = _running AndAlso _srv.LanAllowed AndAlso Not _busy
+        bFire.Enabled = i AndAlso _srv.LanAllowed AndAlso Not _busy
+    End Sub
+
+    Private Sub Say(t As String, Optional c As Color? = Nothing)
+        lMsg.ForeColor = If(c, Ui.Dim2) : lMsg.Text = t
+    End Sub
+
+    Private Async Function Work(text As String, job As Func(Of Task)) As Task(Of Boolean)
+        _busy = True : Say(text) : Refresh2()
+        Dim ok = True
+        Try
+            Await job()
+            Say("")
+        Catch ex As Exception
+            ok = False
+            Say(Ui.Explain(ex), Ui.Bad)
+        End Try
+        _running = Await _srv.IsRunningAsync()
+        _busy = False : bar.Visible = False
+        If Not IsDisposed Then Refresh2()
+        Return ok
+    End Function
+
+    Private Async Sub InstallClick(o As Object, e As EventArgs)
+        Dim first = Not _srv.IsInstalled
+        Dim pass = PortableServer.NewPassword()
+        bar.Value = 0 : bar.Visible = True
+        Dim p As New Progress(Of Double)(Sub(v) If Not IsDisposed Then bar.Value = Math.Min(100, CInt(v * 100)))
+        Dim ok = Await Work(L("Downloading Prowlarr from its official page, about 100 MB…", "Λήψη του Prowlarr από την επίσημη σελίδα του, περίπου 100 MB…"),
+            Async Function()
+                Await _srv.StopAsync()
+                Await _srv.InstallAsync(p, CancellationToken.None)
+                Say(L("Starting Prowlarr…", "Ξεκινά το Prowlarr…"))
+                Await _srv.StartAsync(CancellationToken.None)
+                If first Then
+                    Using c As New ProwlarrClient(_srv.LocalUrl, _srv.ApiKey)
+                        Await c.SetLoginAsync("cinescout", pass, CancellationToken.None)
+                    End Using
+                End If
+            End Function)
+        If Not ok Then Return
+        _set.UsePortable = True : _set.Url = _srv.LocalUrl : _set.ApiKey = _srv.ApiKey
+        If first Then ShowLogin(pass) Else Say(L("Prowlarr is up to date.", "Το Prowlarr είναι ενημερωμένο."), Ui.Good)
+    End Sub
+
+    Private Sub ShowLogin(pass As String)
+        Say(L("Done. Sign in to Prowlarr with:", "Έτοιμο. Σύνδεση στο Prowlarr με:") & vbCrLf & L("User: ", "Χρήστης: ") & "cinescout" & vbCrLf & L("Password: ", "Κωδικός: ") & pass & vbCrLf &
+            L("Write the password down, then press Open Prowlarr and add your indexers.", "Σημείωσε τον κωδικό, πάτησε «Άνοιγμα Prowlarr» και πρόσθεσε τους indexers σου."), Ui.Good)
+    End Sub
+
+    Private Async Sub PassClick(o As Object, e As EventArgs)
+        Dim pass = PortableServer.NewPassword()
+        If Await Work(L("Changing the password…", "Αλλαγή κωδικού…"),
+            Async Function()
+                Using c As New ProwlarrClient(_srv.LocalUrl, _srv.ApiKey)
+                    Await c.SetLoginAsync("cinescout", pass, CancellationToken.None)
+                End Using
+            End Function) Then ShowLogin(pass)
+    End Sub
+
+    Private Async Sub StartClick(o As Object, e As EventArgs)
+        If _running Then
+            Await Work(L("Stopping…", "Διακοπή…"), Function() _srv.StopAsync())
+        ElseIf Await Work(L("Starting…", "Εκκίνηση…"), Function() _srv.StartAsync(CancellationToken.None)) Then
+            _set.UsePortable = True
+        End If
+    End Sub
+
+    Private Async Sub LanClick(o As Object, e As EventArgs)
+        Dim allow = cLan.Checked, was = _running
+        Await Work(L("Restarting Prowlarr…", "Επανεκκίνηση του Prowlarr…"),
+            Async Function()
+                Await _srv.StopAsync()
+                _srv.SetLan(allow)
+                If was Then Await _srv.StartAsync(CancellationToken.None)
+            End Function)
+        If allow AndAlso _srv.LanAllowed Then Say(L("If Windows asks, allow access on private networks. If the phone can't connect, press Allow in firewall.", "Αν ρωτήσουν τα Windows, επίτρεψε την πρόσβαση σε ιδιωτικά δίκτυα. Αν δεν συνδέεται το κινητό, πάτησε «Άδεια στο τείχος προστασίας»."), Ui.Tan)
+    End Sub
+
+    ''' <summary>The only step that needs administrator rights, and only if the user presses it.</summary>
+    Private Sub FireClick(o As Object, e As EventArgs)
+        Try
+            Dim cmd = "/c netsh advfirewall firewall delete rule name=""CineScout Prowlarr"" & netsh advfirewall firewall add rule name=""CineScout Prowlarr"" dir=in action=allow protocol=TCP localport=" & _srv.Port & " profile=private remoteip=localsubnet"
+            Using p = Process.Start(New ProcessStartInfo("cmd.exe", cmd) With {.UseShellExecute = True, .Verb = "runas", .WindowStyle = ProcessWindowStyle.Hidden})
+                p.WaitForExit(15000)
+                Dim ok = p.HasExited AndAlso p.ExitCode = 0
+                Say(If(ok, L("Allowed for your private home network.", "Επιτράπηκε για το ιδιωτικό δίκτυο του σπιτιού."), L("The rule was not added.", "Ο κανόνας δεν προστέθηκε.")), If(ok, Ui.Good, Ui.Bad))
+            End Using
+        Catch ex As Win32Exception
+            Say(L("Cancelled. Nothing changed.", "Ακυρώθηκε. Δεν άλλαξε τίποτα."), Ui.Tan)
+        End Try
+    End Sub
+
+    Private Sub PhoneClick(o As Object, e As EventArgs)
+        Dim url = _srv.LanUrl()
+        If url = "" Then Say(L("This computer has no home network connection.", "Ο υπολογιστής δεν έχει σύνδεση στο δίκτυο του σπιτιού."), Ui.Bad) : Return
+        Using f As New PhoneForm(url, _srv.ApiKey)
+            f.ShowDialog(Me)
+        End Using
+    End Sub
+
+    Private Async Sub TestClick(o As Object, e As EventArgs)
+        lTest.ForeColor = Ui.Dim2 : lTest.Text = L("Testing…", "Δοκιμή…")
+        Try
+            Using c As New ProwlarrClient(tUrl.Text, tKey.Text), cts As New CancellationTokenSource(15000)
+                Dim v = Await c.VersionAsync(cts.Token)
+                _set.UsePortable = False : _set.Url = ProwlarrClient.CleanUrl(tUrl.Text) : _set.ApiKey = tKey.Text.Trim()
+                lTest.ForeColor = Ui.Good : lTest.Text = L("Connected: ", "Συνδέθηκε: ") & "Prowlarr " & v
+            End Using
+        Catch ex As Exception
+            lTest.ForeColor = Ui.Bad : lTest.Text = Ui.Explain(ex)
+        End Try
+    End Sub
+
+    Protected Overrides Sub OnFormClosing(e As FormClosingEventArgs)
+        If _busy Then e.Cancel = True
+        MyBase.OnFormClosing(e)
+    End Sub
+
+    Friend Sub Demo()
+        lState.Text = L("Running at ", "Τρέχει στο ") & "http://127.0.0.1:9696" : lState.ForeColor = Ui.Good
+        bInstall.Text = L("Update Prowlarr", "Ενημέρωση Prowlarr") : bStart.Text = L("Stop", "Διακοπή") : cLan.Checked = True
+        For Each c As Control In New Control() {bInstall, bStart, bOpen, bPhone, bPass, bFire, cLan, cStart, cKeep}
+            c.Enabled = True
+        Next
+        ShowLogin("example-only")
+    End Sub
+End Class
+
+Public Class PhoneForm
+    Inherits Form
+
+    Public Sub New(url As String, key As String)
+        Ui.Dress(Me)
+        Text = L("Connect phone", "Σύνδεση κινητού")
+        FormBorderStyle = FormBorderStyle.FixedDialog : MaximizeBox = False : MinimizeBox = False : StartPosition = FormStartPosition.CenterParent
+        AutoSize = True : AutoSizeMode = AutoSizeMode.GrowAndShrink
+        Dim code = Pairing.Create(url, key)
+        Dim img As Image
+        Using g As New QRCodeGenerator(), d = g.CreateQrCode(code, QRCodeGenerator.ECCLevel.M)
+            img = Image.FromStream(New MemoryStream(New PngByteQRCode(d).GetGraphic(8)))
+        End Using
+        Dim how = Ui.Lbl(L("In CineScout on the phone: Server, Scan QR code. The phone must be on the same Wi-Fi.", "Στο CineScout του κινητού: Διακομιστής, Σάρωση QR. Το κινητό πρέπει να είναι στο ίδιο Wi-Fi."))
+        how.MaximumSize = New Size(340, 0)
+        Dim warn = Ui.Lbl(L("The code contains the key of your server. Don't share a picture of it.", "Ο κωδικός περιέχει το κλειδί του διακομιστή σου. Μη μοιράζεσαι φωτογραφία του."), Ui.Tan)
+        warn.MaximumSize = New Size(340, 0)
+        Dim s = Ui.Stack(how, New PictureBox With {.Image = img, .SizeMode = PictureBoxSizeMode.Zoom, .Size = New Size(340, 340), .BackColor = Color.White}, Ui.Lbl(url, Ui.Dim2), warn,
+            Ui.Flow(Ui.Btn(L("Copy code", "Αντιγραφή κωδικού"), Sub() Clipboard.SetText(code)), Ui.Btn(L("Close", "Κλείσιμο"), Sub() Close(), True)))
+        s.Padding = New Padding(18)
+        Controls.Add(s)
+    End Sub
+End Class

@@ -1,0 +1,106 @@
+name: Build
+
+# Every push builds and tests both apps. A release is made only by hand:
+# Actions, Build, Run workflow, "Publish a release".
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: Publish a release
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - id: v
+        shell: pwsh
+        run: |
+          $v = ([xml](Get-Content windows/CineScout/CineScout.vbproj)).Project.PropertyGroup.Version
+          "version=$v" >> $env:GITHUB_OUTPUT
+          if (-not (Select-String -Quiet -SimpleMatch "appVersion = `"$v`"" android/app/build.gradle.kts)) { throw "Windows and Android versions differ" }
+      - name: Test, with a real portable Prowlarr on Windows
+        env:
+          PROWLARR_LIVE: '1'
+        run: dotnet test windows/tests/CineScout.Tests -c Release --logger "console;verbosity=normal"
+      - name: Publish and open the windows
+        shell: pwsh
+        run: |
+          dotnet publish windows/CineScout -c Release -r win-x64 --self-contained true -p:DebugType=none -o out/CineScout
+          if ($LASTEXITCODE) { exit 1 }
+          $p = Start-Process out/CineScout/CineScout.exe -ArgumentList '--screenshots','shots' -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw 'The app did not finish' }
+          if ($p.ExitCode -ne 0 -or (Get-ChildItem shots/*.png).Count -ne 8) { throw "Screenshots failed ($($p.ExitCode))" }
+          Compress-Archive out/CineScout CineScout-win-x64.zip
+      - uses: actions/upload-artifact@v4
+        continue-on-error: ${{ !inputs.create_release }}
+        with:
+          name: windows
+          retention-days: 5
+          path: |
+            CineScout-win-x64.zip
+            shots/*.png
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test, lint and build
+        working-directory: android
+        env:
+          KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          CINESCOUT_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEY" ]; then
+            printf '%s' "$KEY" | base64 -d > "$RUNNER_TEMP/cinescout.jks"
+            export CINESCOUT_KEYSTORE="$RUNNER_TEMP/cinescout.jks"
+          fi
+          ./gradlew --no-daemon testDebugUnitTest lintDebug assembleRelease
+          cp app/build/outputs/apk/release/app-release*.apk ../
+      - uses: actions/upload-artifact@v4
+        continue-on-error: ${{ !inputs.create_release }}
+        with:
+          name: android
+          retention-days: 5
+          path: app-release*.apk
+
+  release:
+    needs: [windows, android]
+    if: github.event_name == 'workflow_dispatch' && inputs.create_release && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: in
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.windows.outputs.version }}
+        run: |
+          [ -f in/android/app-release.apk ] || { echo "The APK is unsigned: add the two ANDROID_KEYSTORE secrets"; exit 1; }
+          mkdir dist
+          cp in/android/app-release.apk dist/CineScout.apk
+          cp in/windows/CineScout-win-x64.zip dist/
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          awk -v v="$V" '/^## /{if(f)exit; if($2==v){f=1;next}} f{print}' CHANGELOG.md > notes.md
+          gh release create "v$V" --target "$GITHUB_SHA" --title "CineScout $V" --notes-file notes.md dist/*

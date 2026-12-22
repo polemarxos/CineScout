@@ -1,0 +1,46 @@
+Imports System.Text.Json
+Imports System.Text.Json.Serialization
+
+''' <summary>Everything the app remembers. It lives in "data" next to the exe, so the whole folder is portable.</summary>
+Public Class Settings
+    Public Property Url As String = ""
+    Public Property ApiKey As String = ""
+    Public Property UsePortable As Boolean = False
+    Public Property StartServer As Boolean = True
+    Public Property KeepServer As Boolean = False
+    Public Property Language As String = ""
+    Public Property Quality As Integer = 1080
+    Public Property OnlyMatching As Boolean = True
+    Public Property Items As New List(Of MediaItem)
+
+    Private Shared ReadOnly Opt As New JsonSerializerOptions With {.WriteIndented = True}
+
+    Public Shared ReadOnly Property DataDir As String
+        Get
+            Return Path.Combine(AppContext.BaseDirectory, "data")
+        End Get
+    End Property
+
+    Private Shared ReadOnly Property FilePath As String
+        Get
+            Return Path.Combine(DataDir, "cinescout.json")
+        End Get
+    End Property
+
+    Public Shared Function Load() As Settings
+        For Each f In {FilePath, FilePath & ".bak"}
+            Try
+                If File.Exists(f) Then Return If(JsonSerializer.Deserialize(Of Settings)(File.ReadAllText(f), Opt), New Settings())
+            Catch ex As Exception When TypeOf ex Is JsonException OrElse TypeOf ex Is IOException
+            End Try
+        Next
+        Return New Settings()
+    End Function
+
+    Public Sub Save()
+        Directory.CreateDirectory(DataDir)
+        Dim tmp = FilePath & ".tmp"
+        File.WriteAllText(tmp, JsonSerializer.Serialize(Me, Opt))
+        If File.Exists(FilePath) Then File.Replace(tmp, FilePath, FilePath & ".bak") Else File.Move(tmp, FilePath)
+    End Sub
+End Class

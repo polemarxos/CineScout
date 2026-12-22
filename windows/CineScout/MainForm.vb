@@ -1,0 +1,518 @@
+Imports System.ComponentModel
+
+Public Class MainForm
+    Inherits Form
+
+    Private ReadOnly _set As Settings
+    Private ReadOnly _server As New PortableServer(Path.Combine(AppContext.BaseDirectory, "tools"))
+    Private ReadOnly _cache As New Dictionary(Of MediaItem, List(Of Release))
+    Private _client As ProwlarrClient
+    Private _cts As CancellationTokenSource
+    Private _closing As Boolean
+    Private _loading As Boolean
+
+    Private ReadOnly gList As DataGridView = Ui.Grid(), gRes As DataGridView = Ui.Grid()
+    Private ReadOnly lTitle As Label = Ui.Lbl("", size:=15, bold:=True), lConn As Label = Ui.Lbl("", Ui.Dim2), lStatus As Label = Ui.Lbl("", Ui.Dim2)
+    Private ReadOnly lSeason As Label = Ui.Lbl(""), lEpisode As Label = Ui.Lbl(""), lEmpty As Label = Ui.Lbl("", Ui.Dim2, 11)
+    Private ReadOnly tFilter As TextBox = Ui.Txt(200)
+    Private ReadOnly nSeason As New NumericUpDown With {.Maximum = 99, .Width = 60, .BackColor = Ui.Field, .ForeColor = Ui.Fore, .Margin = New Padding(0, 4, 12, 8)}
+    Private ReadOnly nEpisode As New NumericUpDown With {.Maximum = 999, .Width = 66, .BackColor = Ui.Field, .ForeColor = Ui.Fore, .Margin = New Padding(0, 4, 12, 8)}
+    Private ReadOnly cQuality As ComboBox
+    Private ReadOnly cMatch As CheckBox
+    Private ReadOnly bLoad, bAdd, bRemove, bAll, bServer, bLang, bSearch, bGrab, bOpen, bCopy, bPage As Button
+    Private ReadOnly bar As New ProgressBar With {.Width = 180, .Height = 8, .Visible = False, .Margin = New Padding(8, 12, 0, 0)}
+
+    Public Sub New(s As Settings)
+        _set = s
+        Ui.Dress(Me)
+        Text = "CineScout"
+        MinimumSize = New Size(980, 600) : ClientSize = New Size(1240, 760)
+        StartPosition = FormStartPosition.CenterScreen : AllowDrop = True : KeyPreview = True
+
+        cQuality = Ui.Combo(120, L("Any quality", "Όλες"), "4K", "1080p", "720p")
+        cQuality.SelectedIndex = Math.Max(0, Array.IndexOf({0, 2160, 1080, 720}, s.Quality))
+        cMatch = Ui.Chk(L("Only the right title", "Μόνο ο σωστός τίτλος"), s.OnlyMatching)
+        bLoad = Ui.Btn(L("Load list…", "Φόρτωση λίστας…"), AddressOf LoadClick, True)
+        bAdd = Ui.Btn(L("Add…", "Προσθήκη…"), AddressOf AddClick)
+        bRemove = Ui.Btn(L("Remove", "Αφαίρεση"), AddressOf RemoveClick)
+        bAll = Ui.Btn(L("Search all", "Αναζήτηση όλων"), AddressOf AllClick)
+        bServer = Ui.Btn(L("Server…", "Διακομιστής…"), AddressOf ServerClick)
+        bLang = Ui.Btn(If(Ui.Greek, "English", "Ελληνικά"), AddressOf LangClick)
+        bSearch = Ui.Btn(L("Search", "Αναζήτηση"), AddressOf SearchClick, True)
+        bGrab = Ui.Btn(L("Send to download client", "Αποστολή στο πρόγραμμα λήψης"), AddressOf GrabClick, True)
+        bOpen = Ui.Btn(L("Open here", "Άνοιγμα εδώ"), AddressOf OpenClick)
+        bCopy = Ui.Btn(L("Copy link", "Αντιγραφή συνδέσμου"), AddressOf CopyClick)
+        bPage = Ui.Btn(L("Web page", "Ιστοσελίδα"), AddressOf PageClick)
+        lSeason.Text = L("Season", "Σεζόν") : lEpisode.Text = L("Episode", "Επεισόδιο")
+        tFilter.PlaceholderText = L("Filter the list", "Φίλτρο λίστας")
+        nSeason.AccessibleName = lSeason.Text : nEpisode.AccessibleName = lEpisode.Text
+
+        Ui.Col(gList, L("Title", "Τίτλος"), 100) : Ui.Col(gList, L("Year", "Έτος"), 0) : Ui.Col(gList, L("Status", "Κατάσταση"), 0)
+        Ui.Col(gRes, L("Quality", "Ποιότητα"), 0) : Ui.Col(gRes, L("Release", "Έκδοση"), 100) : Ui.Col(gRes, L("Size", "Μέγεθος"), 0, True)
+        Ui.Col(gRes, "Seeds", 0, True) : Ui.Col(gRes, "Indexer", 0) : Ui.Col(gRes, L("Days", "Ημέρες"), 0, True)
+
+        Dim pic As New PictureBox With {.Image = Ui.Picture(), .SizeMode = PictureBoxSizeMode.Zoom, .Size = New Size(46, 46), .Margin = New Padding(0, 0, 10, 4)}
+        Dim head = Table({SizeType.AutoSize, SizeType.Percent, SizeType.AutoSize})
+        head.Controls.Add(pic, 0, 0)
+        Dim names = Ui.Stack(Ui.Lbl("CineScout", size:=14, bold:=True), lConn)
+        names.Controls(0).Margin = New Padding(0) : lConn.Margin = New Padding(0)
+        head.Controls.Add(names, 1, 0)
+        Dim topRight = Ui.Flow(bServer, bLang) : topRight.WrapContents = False
+        head.Controls.Add(topRight, 2, 0)
+        head.Padding = New Padding(14, 12, 6, 4)
+
+        Dim left As New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 1, .RowCount = 3, .Padding = New Padding(14, 4, 6, 4)}
+        left.RowStyles.Add(New RowStyle(SizeType.AutoSize)) : left.RowStyles.Add(New RowStyle(SizeType.AutoSize)) : left.RowStyles.Add(New RowStyle(SizeType.Percent, 100))
+        left.Controls.Add(Ui.Flow(bLoad, bAdd, bRemove, bAll), 0, 0)
+        tFilter.Dock = DockStyle.Fill : tFilter.Margin = New Padding(0, 0, 0, 8)
+        left.Controls.Add(tFilter, 0, 1) : left.Controls.Add(gList, 0, 2)
+
+        Dim right As New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 1, .RowCount = 4, .Padding = New Padding(6, 4, 14, 4)}
+        For Each r In {SizeType.AutoSize, SizeType.AutoSize, SizeType.Percent, SizeType.AutoSize}
+            right.RowStyles.Add(New RowStyle(r, 100))
+        Next
+        right.Controls.Add(lTitle, 0, 0)
+        right.Controls.Add(Ui.Flow(lSeason, nSeason, lEpisode, nEpisode, cQuality, bSearch, cMatch), 0, 1)
+        Dim host As New Panel With {.Dock = DockStyle.Fill, .Margin = New Padding(0, 0, 0, 8), .BackColor = Ui.Panel}
+        lEmpty.AutoSize = False : lEmpty.Dock = DockStyle.Fill : lEmpty.TextAlign = ContentAlignment.MiddleCenter : lEmpty.BackColor = Ui.Panel : lEmpty.Padding = New Padding(40)
+        host.Controls.Add(lEmpty) : host.Controls.Add(gRes)
+        right.Controls.Add(host, 0, 2)
+        right.Controls.Add(Ui.Flow(bGrab, bOpen, bCopy, bPage), 0, 3)
+
+        Dim body = New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 2, .RowCount = 1}
+        body.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 38)) : body.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 62))
+        body.RowStyles.Add(New RowStyle(SizeType.Percent, 100))
+        body.Controls.Add(left, 0, 0) : body.Controls.Add(right, 1, 0)
+
+        Dim foot = Ui.Flow(lStatus, bar) : foot.WrapContents = False : foot.Padding = New Padding(14, 0, 14, 6)
+        Dim root As New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 1, .RowCount = 3}
+        root.RowStyles.Add(New RowStyle(SizeType.AutoSize)) : root.RowStyles.Add(New RowStyle(SizeType.Percent, 100)) : root.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+        root.Controls.Add(head, 0, 0) : root.Controls.Add(body, 0, 1) : root.Controls.Add(foot, 0, 2)
+        Controls.Add(root)
+
+        AddHandler tFilter.TextChanged, Sub() FillList(Current)
+        AddHandler gList.SelectionChanged, Sub() If Not _loading Then ShowItem()
+        AddHandler gList.CellDoubleClick, Sub(o, e) If e.RowIndex >= 0 Then SearchClick(o, e)
+        AddHandler gRes.SelectionChanged, Sub() Buttons()
+        AddHandler gRes.CellDoubleClick, Sub(o, e) If e.RowIndex >= 0 Then OpenClick(o, e)
+        AddHandler cQuality.SelectedIndexChanged, Sub()
+                                                      _set.Quality = {0, 2160, 1080, 720}(cQuality.SelectedIndex)
+                                                      For Each found In _cache.Values
+                                                          found.Sort(Function(a, b) Matcher.Rank(b, _set.Quality).CompareTo(Matcher.Rank(a, _set.Quality)))
+                                                      Next
+                                                      FillResults()
+                                                  End Sub
+        AddHandler cMatch.CheckedChanged, Sub()
+                                              _set.OnlyMatching = cMatch.Checked
+                                              FillResults()
+                                          End Sub
+        AddHandler nSeason.ValueChanged, AddressOf EpisodeChanged
+        AddHandler nEpisode.ValueChanged, AddressOf EpisodeChanged
+        AddHandler DragEnter, Sub(o, e) If e.Data.GetDataPresent(DataFormats.FileDrop) Then e.Effect = DragDropEffects.Copy
+        AddHandler DragDrop, Sub(o, e) LoadFiles(CType(e.Data.GetData(DataFormats.FileDrop), String()))
+        AddHandler KeyDown, Sub(o, e)
+                                If e.KeyCode = Keys.F5 Then SearchClick(o, e)
+                                If e.KeyCode = Keys.Delete AndAlso gList.Focused Then RemoveClick(o, e)
+                            End Sub
+        FillList(Nothing)
+        Say(L("Ready", "Έτοιμο"))
+    End Sub
+
+    Private Shared Function Table(cols As SizeType()) As TableLayoutPanel
+        Dim t As New TableLayoutPanel With {.Dock = DockStyle.Fill, .AutoSize = True, .AutoSizeMode = AutoSizeMode.GrowAndShrink, .ColumnCount = cols.Length, .RowCount = 1}
+        For Each c In cols
+            t.ColumnStyles.Add(New ColumnStyle(c, 100))
+        Next
+        t.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+        Return t
+    End Function
+
+    Protected Overrides Async Sub OnShown(e As EventArgs)
+        MyBase.OnShown(e)
+        Await ConnectAsync()
+    End Sub
+
+    Private Async Function ConnectAsync() As Task
+        _client?.Dispose() : _client = Nothing
+        lConn.ForeColor = Ui.Dim2
+        Try
+            If _set.UsePortable AndAlso _server.IsInstalled Then
+                If _set.StartServer AndAlso Not Await _server.IsRunningAsync() Then
+                    lConn.Text = L("Starting Prowlarr…", "Ξεκινά το Prowlarr…")
+                    Await _server.StartAsync(CancellationToken.None)
+                End If
+                _set.Url = _server.LocalUrl : _set.ApiKey = _server.ApiKey
+            End If
+            If _set.Url = "" Then
+                lConn.ForeColor = Ui.Tan
+                lConn.Text = L("No server yet. Press Server to set one up.", "Δεν έχει οριστεί διακομιστής. Πάτησε «Διακομιστής».")
+            Else
+                Dim c As New ProwlarrClient(_set.Url, _set.ApiKey)
+                Using cts As New CancellationTokenSource(15000)
+                    Dim v = Await c.VersionAsync(cts.Token)
+                    Dim n = Await c.CountAsync("indexer", cts.Token)
+                    If _closing Then Return
+                    _client = c
+                    lConn.ForeColor = If(n = 0, Ui.Tan, Ui.Good)
+                    lConn.Text = $"Prowlarr {v} · " & If(n = 0, L("no indexers yet: add some in Prowlarr", "χωρίς indexers: πρόσθεσε μέσα στο Prowlarr"), n & " indexers")
+                End Using
+            End If
+        Catch ex As Exception
+            If _closing Then Return
+            lConn.ForeColor = Ui.Bad : lConn.Text = Ui.Explain(ex)
+        End Try
+        ShowItem()
+    End Function
+
+    Private ReadOnly Property Current As MediaItem
+        Get
+            Return TryCast(gList.CurrentRow?.Tag, MediaItem)
+        End Get
+    End Property
+
+    Private ReadOnly Property Chosen As Release
+        Get
+            Return TryCast(gRes.CurrentRow?.Tag, Release)
+        End Get
+    End Property
+
+    Private Sub Say(t As String, Optional isError As Boolean = False)
+        lStatus.ForeColor = If(isError, Ui.Bad, Ui.Dim2) : lStatus.Text = t
+    End Sub
+
+    Private Shared Function StatusText(s As ItemStatus) As String
+        Select Case s
+            Case ItemStatus.Found : Return L("Found", "Βρέθηκε")
+            Case ItemStatus.NotFound : Return L("Not found", "Δεν βρέθηκε")
+            Case ItemStatus.Sent : Return L("Sent", "Στάλθηκε")
+            Case ItemStatus.Failed : Return L("Error", "Σφάλμα")
+            Case Else : Return "–"
+        End Select
+    End Function
+
+    Private Sub PaintRow(r As DataGridViewRow)
+        Dim it = CType(r.Tag, MediaItem)
+        r.Cells(0).Value = it.Title & If(it.Kind = MediaKind.Series, "  · " & If(it.Season > 0, it.EpisodeCode(), L("series", "σειρά")), "")
+        r.Cells(1).Value = If(it.Year > 0, it.Year.ToString(), "")
+        r.Cells(2).Value = StatusText(it.Status)
+        r.Cells(2).Style.ForeColor = If(it.Status = ItemStatus.Found OrElse it.Status = ItemStatus.Sent, Ui.Good, If(it.Status = ItemStatus.Failed, Ui.Bad, Ui.Dim2))
+    End Sub
+
+    Private Sub FillList(keep As MediaItem)
+        _loading = True
+        Dim f = TextTools.Normalize(tFilter.Text)
+        gList.Rows.Clear()
+        For Each it In _set.Items
+            If f <> "" AndAlso Not TextTools.Normalize(it.Title & " " & it.AltTitle).Contains(f) Then Continue For
+            Dim r = gList.Rows(gList.Rows.Add())
+            r.Tag = it : PaintRow(r)
+            If it Is keep Then gList.CurrentCell = r.Cells(0)
+        Next
+        _loading = False
+        ShowItem()
+    End Sub
+
+    Private Sub Repaint(it As MediaItem)
+        For Each r As DataGridViewRow In gList.Rows
+            If r.Tag Is it Then PaintRow(r)
+        Next
+    End Sub
+
+    Private Sub ShowItem()
+        Dim it = Current
+        lTitle.Text = If(it Is Nothing, L("Your list", "Η λίστα σου"), it.Display())
+        Dim tv = it IsNot Nothing AndAlso it.Kind = MediaKind.Series
+        For Each c As Control In New Control() {lSeason, nSeason, lEpisode, nEpisode}
+            c.Visible = tv
+        Next
+        If tv Then
+            _loading = True
+            nSeason.Value = Math.Min(99, it.Season) : nEpisode.Value = Math.Min(999, it.Episode)
+            _loading = False
+        End If
+        FillResults()
+    End Sub
+
+    Private Sub EpisodeChanged(o As Object, e As EventArgs)
+        Dim it = Current
+        If _loading OrElse it Is Nothing Then Return
+        it.Season = CInt(nSeason.Value) : it.Episode = If(it.Season > 0, CInt(nEpisode.Value), 0)
+        it.Status = ItemStatus.Waiting
+        _cache.Remove(it)
+        lTitle.Text = it.Display() : Repaint(it) : FillResults()
+    End Sub
+
+    Private Sub FillResults()
+        gRes.Rows.Clear()
+        Dim it = Current
+        Dim list As List(Of Release) = Nothing
+        Dim have = it IsNot Nothing AndAlso _cache.TryGetValue(it, list)
+        Dim hidden = 0
+        If have Then
+            For Each x In list
+                If _set.OnlyMatching AndAlso x.Match = 0 Then hidden += 1 : Continue For
+                Dim r = gRes.Rows(gRes.Rows.Add(x.Quality, x.Title, TextTools.FormatSize(x.Size), If(x.Protocol = "torrent", x.Seeders.ToString(), "NZB"), x.Indexer, x.AgeDays.ToString()))
+                r.Tag = x
+                If x.Match < 2 Then r.DefaultCellStyle.ForeColor = Ui.Dim2
+                r.Cells(3).Style.ForeColor = If(x.Protocol <> "torrent" OrElse x.Seeders >= 5, Ui.Good, If(x.Seeders = 0, Ui.Bad, Ui.Tan))
+                If x.IsCam Then r.Cells(0).Style.ForeColor = Ui.Bad
+            Next
+        End If
+        lEmpty.Visible = gRes.Rows.Count = 0
+        gRes.Visible = gRes.Rows.Count > 0
+        lEmpty.Text = If(_set.Items.Count = 0,
+            L("Load a list or drop a file here." & vbCrLf & "IMDb, Letterboxd and Trakt exports, CSV, or a text file with one title per line.",
+              "Φόρτωσε μια λίστα ή σύρε εδώ ένα αρχείο." & vbCrLf & "Εξαγωγές από IMDb, Letterboxd και Trakt, CSV ή κείμενο με έναν τίτλο ανά γραμμή."),
+            If(Not have, If(_client Is Nothing, L("Connect to Prowlarr first, from the Server button.", "Σύνδεσε πρώτα το Prowlarr από το «Διακομιστής»."), L("Press Search to look for this title.", "Πάτησε «Αναζήτηση» για αυτόν τον τίτλο.")),
+            If(hidden > 0, L($"{hidden} results, but none is surely this title. Untick ""Only the right title"" to see them.", $"{hidden} αποτελέσματα, αλλά κανένα δεν είναι σίγουρα αυτός ο τίτλος. Ξετσέκαρε το «Μόνο ο σωστός τίτλος» για να τα δεις."),
+            L("Nothing found on your indexers.", "Δεν βρέθηκε τίποτα στους indexers σου."))))
+        Buttons()
+    End Sub
+
+    Private Sub Buttons()
+        Dim busy = _cts IsNot Nothing, r = Chosen
+        bGrab.Enabled = r IsNot Nothing AndAlso _client IsNot Nothing AndAlso Not busy
+        bOpen.Enabled = bGrab.Enabled : bCopy.Enabled = bGrab.Enabled
+        bPage.Enabled = r IsNot Nothing AndAlso r.InfoUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+        bSearch.Enabled = Current IsNot Nothing AndAlso _client IsNot Nothing AndAlso Not busy
+        bAll.Enabled = busy OrElse (_set.Items.Count > 0 AndAlso _client IsNot Nothing)
+        bAll.Text = If(busy, L("Stop", "Διακοπή"), L("Search all", "Αναζήτηση όλων"))
+        bRemove.Enabled = Current IsNot Nothing AndAlso Not busy
+        For Each c As Control In New Control() {bLoad, bAdd, bServer, bLang, nSeason, nEpisode, tFilter}
+            c.Enabled = Not busy
+        Next
+    End Sub
+
+    Private Sub LoadClick(o As Object, e As EventArgs)
+        Using d As New OpenFileDialog With {.Multiselect = True, .Filter = L("Lists", "Λίστες") & "|*.csv;*.txt;*.json;*.tsv|" & L("All files", "Όλα τα αρχεία") & "|*.*"}
+            If d.ShowDialog(Me) = DialogResult.OK Then LoadFiles(d.FileNames)
+        End Using
+    End Sub
+
+    Private Sub LoadFiles(files As String())
+        If _cts IsNot Nothing Then Return
+        Dim found As New List(Of MediaItem)
+        For Each f In files
+            Try
+                If New FileInfo(f).Length > 20_000_000 Then Throw New IOException(L("The file is too large for a list.", "Το αρχείο είναι πολύ μεγάλο για λίστα."))
+                found.AddRange(ListParser.ParseFile(f))
+            Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException
+                Say(Path.GetFileName(f) & ": " & ex.Message, True)
+                Return
+            End Try
+        Next
+        AddItems(found)
+    End Sub
+
+    Private Sub AddItems(found As List(Of MediaItem))
+        Dim keys = _set.Items.Select(Function(i) i.Key()).ToHashSet()
+        Dim fresh = found.Where(Function(i) keys.Add(i.Key())).ToList()
+        _set.Items.AddRange(fresh)
+        SaveNow()
+        FillList(If(fresh.FirstOrDefault(), Current))
+        Say(L($"{fresh.Count} added, {found.Count - fresh.Count} already in the list. Total {_set.Items.Count}.", $"Προστέθηκαν {fresh.Count}, υπήρχαν ήδη {found.Count - fresh.Count}. Σύνολο {_set.Items.Count}."), found.Count = 0)
+    End Sub
+
+    Private Sub AddClick(o As Object, e As EventArgs)
+        Using d As New AddForm()
+            If d.ShowDialog(Me) = DialogResult.OK Then AddItems(ListParser.Parse(d.Value))
+        End Using
+    End Sub
+
+    Private Sub RemoveClick(o As Object, e As EventArgs)
+        Dim it = Current
+        If it Is Nothing OrElse _cts IsNot Nothing Then Return
+        Dim i = gList.CurrentRow.Index
+        Dim nextRow = If(i + 1 < gList.Rows.Count, gList.Rows(i + 1), If(i > 0, gList.Rows(i - 1), Nothing))
+        _set.Items.Remove(it) : _cache.Remove(it)
+        SaveNow()
+        FillList(TryCast(nextRow?.Tag, MediaItem))
+        Say(L("Removed: ", "Αφαιρέθηκε: ") & it.Display())
+    End Sub
+
+    Private Async Function SearchOne(it As MediaItem, ct As CancellationToken) As Task
+        Dim list = Await _client.SearchAsync(it, _set.Quality, ct)
+        _cache(it) = list
+        If it.Status <> ItemStatus.Sent Then it.Status = If(list.Any(Function(r) r.Match > 0), ItemStatus.Found, ItemStatus.NotFound)
+    End Function
+
+    Private Async Sub SearchClick(o As Object, e As EventArgs)
+        If Current IsNot Nothing Then Await SearchMany({Current})
+    End Sub
+
+    Private Async Sub AllClick(o As Object, e As EventArgs)
+        If _cts IsNot Nothing Then _cts.Cancel() : Return
+        Dim todo = _set.Items.Where(Function(i) i.Status <> ItemStatus.Sent AndAlso Not _cache.ContainsKey(i)).ToArray()
+        If todo.Length = 0 Then Say(L("Everything has been searched. Use Search to repeat one title.", "Όλα έχουν αναζητηθεί. Με το «Αναζήτηση» ψάχνεις ξανά έναν τίτλο.")) : Return
+        Await SearchMany(todo)
+    End Sub
+
+    Private Async Function SearchMany(todo As MediaItem()) As Task
+        If _client Is Nothing OrElse _cts IsNot Nothing Then Return
+        _cts = New CancellationTokenSource()
+        bar.Value = 0 : bar.Maximum = todo.Length : bar.Style = If(todo.Length = 1, ProgressBarStyle.Marquee, ProgressBarStyle.Blocks) : bar.Visible = True
+        Buttons()
+        Dim found = 0, last = "", errorsInRow = 0
+        Try
+            For i = 0 To todo.Length - 1
+                Dim it = todo(i)
+                Say(L("Searching", "Αναζήτηση") & $" {i + 1}/{todo.Length}: {it.Display()}")
+                Try
+                    Await SearchOne(it, _cts.Token)
+                    errorsInRow = 0
+                    If it.Status = ItemStatus.Found OrElse it.Status = ItemStatus.Sent Then found += 1
+                Catch ex As Exception When Not _cts.IsCancellationRequested
+                    it.Status = ItemStatus.Failed : last = Ui.Explain(ex) : errorsInRow += 1
+                End Try
+                If _closing Then Return
+                Repaint(it) : bar.Value = i + 1
+                If it Is Current Then FillResults()
+                If errorsInRow >= 3 Then Exit For
+            Next
+            If last <> "" Then Say(last, True) Else Say(L($"Found {found} of {todo.Length}", $"Βρέθηκαν {found} από {todo.Length}"))
+        Catch ex As OperationCanceledException
+            If Not _closing Then Say(L("Stopped", "Διακόπηκε"))
+        Finally
+            _cts.Dispose() : _cts = Nothing
+            If Not _closing Then bar.Visible = False : SaveNow() : Buttons()
+        End Try
+    End Function
+
+    Private Async Function WithRelease(work As Func(Of Release, Task(Of String))) As Task
+        Dim r = Chosen, it = Current
+        If r Is Nothing OrElse _client Is Nothing OrElse _cts IsNot Nothing Then Return
+        _cts = New CancellationTokenSource()
+        Buttons() : Say(L("One moment…", "Μια στιγμή…"))
+        Try
+            Dim msg = Await work(r)
+            If _closing Then Return
+            Say(msg)
+            SaveNow() : Repaint(it)
+        Catch ex As Exception
+            If Not _closing Then Say(Ui.Explain(ex), True)
+        Finally
+            _cts.Dispose() : _cts = Nothing
+            If Not _closing Then Buttons()
+        End Try
+    End Function
+
+    Private Async Sub GrabClick(o As Object, e As EventArgs)
+        Dim it = Current
+        Await WithRelease(Async Function(r)
+                              If Await _client.CountAsync("downloadclient", _cts.Token) = 0 Then
+                                  Throw New InvalidOperationException(L("Prowlarr has no download client. Add one in Prowlarr (Settings, Download Clients) or use ""Open here"".", "Το Prowlarr δεν έχει πρόγραμμα λήψης. Πρόσθεσέ το στο Prowlarr (Settings, Download Clients) ή πάτησε «Άνοιγμα εδώ»."))
+                              End If
+                              Await _client.GrabAsync(r, _cts.Token)
+                              it.Status = ItemStatus.Sent
+                              Return L("Sent to the download client: ", "Στάλθηκε στο πρόγραμμα λήψης: ") & r.Title
+                          End Function)
+    End Sub
+
+    Private Async Sub OpenClick(o As Object, e As EventArgs)
+        Dim it = Current
+        Await WithRelease(Async Function(r)
+                              Dim t = Await _client.ResolveAsync(r, _cts.Token)
+                              Dim target = t.Magnet
+                              If target = "" Then
+                                  Dim dir = Path.Combine(Settings.DataDir, "downloads")
+                                  Directory.CreateDirectory(dir)
+                                  Dim name = String.Concat(r.Title.Select(Function(c) If(Path.GetInvalidFileNameChars().Contains(c), "_"c, c)))
+                                  target = Path.Combine(dir, name.Substring(0, Math.Min(120, name.Length)).Trim(" "c, "."c) & If(r.Protocol = "usenet", ".nzb", ".torrent"))
+                                  Await File.WriteAllBytesAsync(target, t.Data)
+                              End If
+                              Try
+                                  Ui.OpenShell(target)
+                              Catch ex As Win32Exception
+                                  Throw New InvalidOperationException(L("Windows has no program for this. Install a torrent app such as qBittorrent.", "Τα Windows δεν έχουν πρόγραμμα γι' αυτό. Εγκατάστησε μια εφαρμογή torrent, π.χ. qBittorrent."))
+                              End Try
+                              it.Status = ItemStatus.Sent
+                              Return L("Opened: ", "Άνοιξε: ") & r.Title
+                          End Function)
+    End Sub
+
+    Private Async Sub CopyClick(o As Object, e As EventArgs)
+        Await WithRelease(Async Function(r)
+                              Dim t = Await _client.ResolveAsync(r, _cts.Token)
+                              If t.Magnet = "" Then Return L("This one is a file, not a link. Use ""Open here"".", "Αυτό είναι αρχείο, όχι σύνδεσμος. Πάτησε «Άνοιγμα εδώ».")
+                              Clipboard.SetText(t.Magnet)
+                              Return L("Magnet link copied", "Ο σύνδεσμος magnet αντιγράφηκε")
+                          End Function)
+    End Sub
+
+    Private Sub PageClick(o As Object, e As EventArgs)
+        If bPage.Enabled Then Ui.OpenShell(Chosen.InfoUrl)
+    End Sub
+
+    Private Async Sub ServerClick(o As Object, e As EventArgs)
+        Using d As New ServerForm(_set, _server)
+            d.ShowDialog(Me)
+        End Using
+        SaveNow()
+        Await ConnectAsync()
+    End Sub
+
+    Private Sub LangClick(o As Object, e As EventArgs)
+        _set.Language = If(Ui.Greek, "en", "el")
+        Program.Restart = True
+        Close()
+    End Sub
+
+    Private Sub SaveNow()
+        Try
+            _set.Save()
+        Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException
+            Say(L("Could not save. Put CineScout in a folder you can write to. ", "Δεν έγινε αποθήκευση. Βάλε το CineScout σε φάκελο όπου μπορείς να γράψεις. ") & ex.Message, True)
+        End Try
+    End Sub
+
+    Protected Overrides Async Sub OnFormClosing(e As FormClosingEventArgs)
+        MyBase.OnFormClosing(e)
+        If _closing OrElse e.Cancel Then Return
+        _closing = True
+        _cts?.Cancel()
+        SaveNow()
+        If Program.Restart OrElse _set.KeepServer OrElse Not _set.UsePortable OrElse Not _server.IsInstalled OrElse e.CloseReason = CloseReason.WindowsShutDown Then Return
+        e.Cancel = True
+        Enabled = False : lConn.Text = L("Stopping Prowlarr…", "Σταματά το Prowlarr…")
+        Try
+            Await _server.StopAsync()
+        Catch ex As Exception
+        End Try
+        Close()
+    End Sub
+
+    ''' <summary>Demo data for the pictures in the README.</summary>
+    Friend Sub Demo(results As Dictionary(Of MediaItem, List(Of Release)), conn As String)
+        For Each p In results
+            _cache(p.Key) = p.Value
+        Next
+        lConn.ForeColor = Ui.Good : lConn.Text = conn
+        _client = New ProwlarrClient("127.0.0.1:1", "demo")
+        FillList(results.Keys.FirstOrDefault())
+    End Sub
+End Class
+
+Public Class AddForm
+    Inherits Form
+    Private ReadOnly t As TextBox = Ui.Txt(460)
+
+    Public ReadOnly Property Value As String
+        Get
+            Return t.Text
+        End Get
+    End Property
+
+    Public Sub New()
+        Ui.Dress(Me)
+        Text = L("Add titles", "Προσθήκη τίτλων")
+        t.Multiline = True : t.Height = 170 : t.ScrollBars = ScrollBars.Vertical : t.AcceptsReturn = True : t.Dock = DockStyle.Fill
+        Dim ok = Ui.Btn(L("Add", "Προσθήκη"), Sub() DialogResult = DialogResult.OK, True)
+        Dim no = Ui.Btn(L("Cancel", "Άκυρο"), Sub() DialogResult = DialogResult.Cancel)
+        CancelButton = no
+        Dim s = Ui.Stack(Ui.Lbl(L("One title per line, for example:", "Ένας τίτλος ανά γραμμή, για παράδειγμα:") & vbCrLf & "Metropolis (1927)" & vbCrLf & "The Lone Ranger S01E03", Ui.Dim2), t, Ui.Flow(ok, no))
+        s.Padding = New Padding(16)
+        FormBorderStyle = FormBorderStyle.FixedDialog : MaximizeBox = False : MinimizeBox = False : StartPosition = FormStartPosition.CenterParent
+        ClientSize = New Size(520, 330) : AutoSize = True : AutoSizeMode = AutoSizeMode.GrowAndShrink
+        Controls.Add(s)
+    End Sub
+End Class

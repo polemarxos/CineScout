@@ -1,0 +1,3 @@
+[{"rank":1,"type":"movie","movie":{"title":"Nosferatu","year":1922,"ids":{"trakt":1,"imdb":"tt0013442"}}},
+ {"rank":2,"type":"show","show":{"title":"The Lone Ranger","year":1949,"ids":{"imdb":"tt0041038"}}},
+ {"rank":3,"type":"season","season":{"number":2},"show":{"title":"The Lone Ranger","year":1949,"ids":{"imdb":"tt0041038"}}}]

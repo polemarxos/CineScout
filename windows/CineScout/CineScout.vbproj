@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>CineScout</RootNamespace>
+    <AssemblyName>CineScout</AssemblyName>
+    <Version>1.0.0</Version>
+    <Authors>polemarxos</Authors>
+    <Product>CineScout</Product>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <StartupObject>CineScout.Program</StartupObject>
+    <ApplicationIcon>Assets\cinescout.ico</ApplicationIcon>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <OptionStrict>On</OptionStrict>
+    <OptionInfer>On</OptionInfer>
+    <OptionExplicit>On</OptionExplicit>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <Import Include="System.Drawing" />
+    <Import Include="System.Windows.Forms" />
+    <Import Include="System.IO" />
+    <Import Include="System.Diagnostics" />
+    <Import Include="CineScout.Ui" />
+    <Import Include="System.Linq" />
+    <Import Include="System.Threading" />
+    <Import Include="System.Threading.Tasks" />
+    <Import Include="System.Collections.Generic" />
+    <EmbeddedResource Include="Assets\cinescout.ico" LogicalName="icon.ico" />
+    <EmbeddedResource Include="Assets\icon.png" LogicalName="icon.png" />
+    <PackageReference Include="QRCoder" Version="1.6.0" />
+  </ItemGroup>
+</Project>

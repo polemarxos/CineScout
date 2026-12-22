@@ -1,0 +1,214 @@
+package com.polemarxos.cinescout
+
+import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.FileProvider
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.net.SocketTimeoutException
+
+enum class Link { NONE, BUSY, OK, WARN, ERROR }
+
+class AppModel(app: Application) : AndroidViewModel(app) {
+    private val ctx get() = getApplication<Application>()
+    private val file = File(app.filesDir, "list.json")
+    private val prefs = app.getSharedPreferences("cinescout", 0)
+
+    val items = mutableStateListOf<MediaItem>()
+    val results = mutableStateMapOf<String, List<Release>>()
+    var server by mutableStateOf<Server?>(null)
+    var link by mutableStateOf(Link.NONE)
+    var linkText by mutableStateOf("")
+    var quality by mutableStateOf(prefs.getInt("quality", 1080)); private set
+    var onlyMatch by mutableStateOf(prefs.getBoolean("only", true)); private set
+    var progress by mutableStateOf<Pair<Int, Int>?>(null)
+    var progressText by mutableStateOf("")
+    var message by mutableStateOf<String?>(null)
+    var working by mutableStateOf(false)
+    private var job: Job? = null
+    private var linkJob: Job? = null
+
+    init {
+        try {
+            if (file.exists()) {
+                val a = JSONArray(file.readText())
+                for (i in 0 until a.length()) a.getJSONObject(i).let {
+                    items += MediaItem(it.getString("t"), it.optString("a"), it.optInt("y"), it.optBoolean("s"), it.optString("i"), it.optInt("sn"), it.optInt("ep"),
+                        Status.entries.getOrElse(it.optInt("st")) { Status.WAITING })
+                }
+            }
+        } catch (_: JSONException) { } catch (_: IOException) { }
+        val u = prefs.getString("url", "") ?: ""
+        if (u.isNotEmpty()) { server = Server(u, prefs.getString("key", "") ?: ""); connect() }
+    }
+
+    private fun save() {
+        val a = JSONArray()
+        items.forEach { a.put(JSONObject().put("t", it.title).put("a", it.altTitle).put("y", it.year).put("s", it.series).put("i", it.imdb).put("sn", it.season).put("ep", it.episode).put("st", it.status.ordinal)) }
+        val tmp = File(file.path + ".tmp")
+        try { tmp.writeText(a.toString()); tmp.renameTo(file) } catch (e: IOException) { message = e.message }
+    }
+
+    fun text(id: Int, vararg a: Any): String = ctx.getString(id, *a)
+
+    fun explain(e: Exception): String = when (e) {
+        is ProwlarrException -> when (e.code) {
+            0 -> text(R.string.e_link)
+            401, 403 -> text(R.string.e_key)
+            404 -> text(R.string.e_404)
+            else -> text(R.string.e_code, e.code)
+        } + if (e.message.isNullOrBlank()) "" else " (${e.message})"
+        is SocketTimeoutException -> text(R.string.e_slow)
+        is IOException -> text(R.string.e_net)
+        else -> e.message ?: e.javaClass.simpleName
+    }
+
+    fun connect(s: Server? = server, done: (Boolean) -> Unit = {}) {
+        if (s == null) return
+        linkJob?.cancel()
+        link = Link.BUSY; linkText = text(R.string.connecting)
+        linkJob = viewModelScope.launch {
+            try {
+                val p = Prowlarr(s)
+                val v = p.version(); val n = p.count("indexer")
+                server = s
+                prefs.edit().putString("url", s.url).putString("key", s.key).apply()
+                link = if (n == 0) Link.WARN else Link.OK
+                linkText = if (n == 0) text(R.string.no_indexers, v) else text(R.string.connected, v, n)
+                done(true)
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                link = Link.ERROR; linkText = explain(e); done(false)
+            }
+        }
+    }
+
+    fun changeQuality(q: Int) {
+        quality = q; prefs.edit().putInt("quality", q).apply()
+        results.keys.toList().forEach { k -> results[k] = results.getValue(k).sortedByDescending { Matcher.rank(it, q) } }
+    }
+
+    fun changeOnly(v: Boolean) { onlyMatch = v; prefs.edit().putBoolean("only", v).apply() }
+
+    fun loadUri(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val found = withContext(Dispatchers.IO) {
+                    val b = ctx.contentResolver.openInputStream(uri)?.use { s ->
+                        val out = ByteArrayOutputStream(); val buf = ByteArray(16384)
+                        while (true) {
+                            val n = s.read(buf); if (n < 0) break
+                            out.write(buf, 0, n)
+                            if (out.size() > 20_000_000) throw IOException()
+                        }
+                        out.toByteArray()
+                    } ?: throw IOException()
+                    ListParser.parse(ListParser.decode(b))
+                }
+                add(found)
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { message = text(R.string.cant_read) }
+        }
+    }
+
+    fun add(found: List<MediaItem>) {
+        if (found.isEmpty()) { message = text(R.string.nothing_read); return }
+        val keys = items.map { it.key }.toHashSet()
+        val fresh = found.filter { keys.add(it.key) }
+        items.addAll(fresh); save()
+        message = text(R.string.added, fresh.size, found.size - fresh.size)
+    }
+
+    fun remove(it: MediaItem) { items.removeAll { x -> x.key == it.key }; results.remove(it.key); save() }
+
+    fun clear() { stop(); items.clear(); results.clear(); save() }
+
+    private fun update(key: String, f: (MediaItem) -> MediaItem) {
+        val i = items.indexOfFirst { it.key == key }
+        if (i >= 0) items[i] = f(items[i])
+    }
+
+    /** Changes season/episode. Returns the new key, or the old one if that line already exists. */
+    fun setEpisode(it: MediaItem, season: Int, episode: Int): String {
+        val n = it.copy(season = season, episode = if (season > 0) episode else 0, status = Status.WAITING)
+        if (n.key != it.key && items.any { x -> x.key == n.key }) return n.key
+        update(it.key) { n }; results.remove(it.key); save()
+        return n.key
+    }
+
+    fun searchAll() {
+        val todo = items.filter { it.status != Status.SENT && it.key !in results }
+        if (todo.isEmpty()) message = text(R.string.all_done) else search(todo)
+    }
+
+    fun search(todo: List<MediaItem>) {
+        val s = server ?: run { message = text(R.string.no_server); return }
+        if (job?.isActive == true) return
+        job = viewModelScope.launch {
+            var found = 0; var last: String? = null; var bad = 0
+            try {
+                for ((i, it) in todo.withIndex()) {
+                    progress = i to todo.size; progressText = text(R.string.searching, i + 1, todo.size, it.display)
+                    try {
+                        val r = Prowlarr(s).search(it, quality)
+                        results[it.key] = r; bad = 0
+                        val ok = r.any { x -> x.match > 0 }
+                        if (ok) found++
+                        update(it.key) { x -> if (x.status == Status.SENT) x else x.copy(status = if (ok) Status.FOUND else Status.NOT_FOUND) }
+                    } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                        last = explain(e); bad++
+                        update(it.key) { x -> x.copy(status = Status.FAILED) }
+                        if (bad >= 3) break
+                    }
+                }
+                message = last ?: if (todo.size > 1) text(R.string.done, found, todo.size) else null
+            } finally { progress = null; save() }
+        }
+    }
+
+    fun stop() { job?.cancel() }
+
+    fun act(block: suspend (Prowlarr) -> String?) {
+        val s = server ?: return
+        if (working) return
+        working = true
+        viewModelScope.launch {
+            try { message = block(Prowlarr(s)) } catch (e: CancellationException) { throw e } catch (e: Exception) { message = explain(e) } finally { working = false }
+        }
+    }
+
+    fun grab(item: MediaItem, r: Release) = act { p ->
+        if (p.count("downloadclient") == 0) return@act text(R.string.no_client)
+        p.grab(r); markSent(item); text(R.string.sent)
+    }
+
+    fun markSent(item: MediaItem) { update(item.key) { it.copy(status = Status.SENT) }; save() }
+
+    suspend fun openIntent(p: Prowlarr, r: Release): Intent {
+        val t = p.resolve(r)
+        val i = Intent(Intent.ACTION_VIEW).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (t.magnet.isNotEmpty()) return i.setData(Uri.parse(t.magnet))
+        val f = withContext(Dispatchers.IO) {
+            val dir = File(ctx.cacheDir, "downloads").apply { mkdirs() }
+            dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000 }?.forEach { it.delete() }
+            File(dir, r.title.replace(Regex("[^\\p{L}\\p{N} ._()\\[\\]-]"), "_").take(100) + if (r.torrent) ".torrent" else ".nzb").apply { writeBytes(t.data!!) }
+        }
+        return i.setDataAndType(FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f), if (r.torrent) "application/x-bittorrent" else "application/x-nzb")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+}

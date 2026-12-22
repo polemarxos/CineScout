@@ -1,0 +1,345 @@
+package com.polemarxos.cinescout
+
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.graphics.Color as AColor
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+
+private val Back = Color(0xFF121820)
+private val Panel = Color(0xFF1C2530)
+private val Teal = Color(0xFF148692)
+private val Tan = Color(0xFFE7AC60)
+private val Good = Color(0xFF5EC98C)
+private val Bad = Color(0xFFF07A70)
+private val Dim = Color(0xFF9FB0C2)
+private val scheme = darkColorScheme(
+    primary = Color(0xFF4FC3CF), onPrimary = Color(0xFF00252A), primaryContainer = Teal, onPrimaryContainer = Color.White,
+    secondaryContainer = Color(0xFF24535B), onSecondaryContainer = Color.White, background = Back, onBackground = Color(0xFFE9EEF4),
+    surface = Back, onSurface = Color(0xFFE9EEF4), surfaceVariant = Panel, onSurfaceVariant = Dim, surfaceContainer = Panel,
+    surfaceContainerHigh = Panel, surfaceContainerHighest = Color(0xFF26313F), surfaceContainerLow = Panel, outline = Color(0xFF5B6B7E), outlineVariant = Color(0xFF303D4E),
+)
+
+class MainActivity : ComponentActivity() {
+    private val model: AppModel by viewModels()
+    private var pending by mutableStateOf<Server?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(SystemBarStyle.dark(AColor.TRANSPARENT), SystemBarStyle.dark(AColor.TRANSPARENT))
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) take(intent)
+        setContent { App(model, pending) { pending = it } }
+    }
+
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); take(intent) }
+
+    private fun take(i: Intent?) {
+        when (i?.action) {
+            Intent.ACTION_VIEW -> pending = Server.fromCode(i.dataString ?: "")
+            Intent.ACTION_SEND -> {
+                @Suppress("DEPRECATION") val u = i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+                val t = i.getStringExtra(Intent.EXTRA_TEXT)
+                if (u != null) { if (u.scheme == "content") model.loadUri(u) } else if (t != null) model.add(ListParser.parse(t))
+            }
+        }
+    }
+}
+
+@Composable
+fun App(m: AppModel, pending: Server? = null, setPending: (Server?) -> Unit = {}) {
+    MaterialTheme(colorScheme = scheme) {
+        var open by rememberSaveable { mutableStateOf<String?>(null) }
+        var server by rememberSaveable { mutableStateOf(false) }
+        val snack = remember { SnackbarHostState() }
+        val msg = m.message
+        LaunchedEffect(msg) { if (msg != null) { snack.showSnackbar(msg, duration = SnackbarDuration.Long); if (m.message == msg) m.message = null } }
+        val item = m.items.firstOrNull { it.key == open }
+        BackHandler(server || item != null) { if (server) server = false else open = null }
+        when {
+            server -> ServerScreen(m, snack, { setPending(it) }) { server = false }
+            item != null -> DetailScreen(m, item, snack, { open = it }) { open = null }
+            else -> ListScreen(m, snack, { server = true }) { open = it.key }
+        }
+        if (pending != null) AlertDialog(
+            onDismissRequest = { setPending(null) },
+            text = { Text(stringResource(R.string.pair_ask, pending.url)) },
+            confirmButton = { TextButton({ m.connect(pending); setPending(null); server = false }) { Text(stringResource(R.string.connect)) } },
+            dismissButton = { TextButton({ setPending(null) }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+}
+
+private val Link.color get() = when (this) { Link.OK -> Good; Link.ERROR -> Bad; Link.BUSY -> Dim; else -> Tan }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ListScreen(m: AppModel, snack: SnackbarHostState, toServer: () -> Unit, open: (MediaItem) -> Unit) {
+    var adding by rememberSaveable { mutableStateOf(false) }
+    var clearing by rememberSaveable { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var filter by rememberSaveable { mutableStateOf("") }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) m.loadUri(it) }
+    Scaffold(
+        snackbarHost = { SnackbarHost(snack) },
+        topBar = {
+            TopAppBar(
+                navigationIcon = { Image(painterResource(R.drawable.icon), null, Modifier.padding(horizontal = 10.dp).size(42.dp)) },
+                title = { Text("CineScout", fontWeight = FontWeight.Bold) },
+                actions = {
+                    IconButton(toServer) { Icon(Icons.Default.Dns, stringResource(R.string.server)) }
+                    IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
+                    DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem({ Text(stringResource(R.string.load)) }, { menu = false; pick.launch(arrayOf("*/*")) }, leadingIcon = { Icon(Icons.Default.FolderOpen, null) })
+                        DropdownMenuItem({ Text(stringResource(R.string.add)) }, { menu = false; adding = true }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null) })
+                        DropdownMenuItem({ Text(stringResource(R.string.clear)) }, { menu = false; clearing = true }, enabled = m.items.isNotEmpty(), leadingIcon = { Icon(Icons.Default.DeleteSweep, null) })
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            if (m.items.isNotEmpty()) Column(Modifier.background(Panel).navigationBarsPadding().padding(16.dp, 10.dp)) {
+                m.progress?.let { (i, n) ->
+                    Text(m.progressText, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                    LinearProgressIndicator({ i / n.toFloat() }, Modifier.fillMaxWidth().padding(vertical = 8.dp))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton({ pick.launch(arrayOf("*/*")) }, Modifier.weight(1f)) { Text(stringResource(R.string.load), maxLines = 1) }
+                    if (m.progress != null) FilledTonalButton({ m.stop() }, Modifier.weight(1f)) { Text(stringResource(R.string.stop)) }
+                    else Button({ m.searchAll() }, Modifier.weight(1f), enabled = m.server != null) { Text(stringResource(R.string.search_all), maxLines = 1) }
+                }
+            }
+        },
+    ) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize()) {
+            Text(
+                if (m.link == Link.NONE) stringResource(R.string.no_server) else m.linkText,
+                Modifier.fillMaxWidth().clickable { if (m.link == Link.ERROR && m.server != null) m.connect() else toServer() }.padding(20.dp, 6.dp, 20.dp, 10.dp),
+                color = m.link.color, style = MaterialTheme.typography.bodyMedium,
+            )
+            if (m.items.isEmpty()) Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+                Image(painterResource(R.drawable.icon), null, Modifier.size(150.dp))
+                Spacer(Modifier.height(20.dp))
+                Text(stringResource(R.string.empty_title), style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.empty_text), Modifier.padding(vertical = 12.dp), color = Dim, textAlign = TextAlign.Center)
+                Button({ pick.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.load)) }
+                TextButton({ adding = true }) { Text(stringResource(R.string.add)) }
+            } else {
+                if (m.items.size > 8) OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth().padding(16.dp, 0.dp, 16.dp, 8.dp), singleLine = true,
+                    placeholder = { Text(stringResource(R.string.filter)) }, leadingIcon = { Icon(Icons.Default.FilterList, null) })
+                val f = if (m.items.size > 8) normalize(filter) else ""
+                LazyColumn(Modifier.weight(1f)) {
+                    items(m.items.filter { f.isEmpty() || f in normalize(it.title + " " + it.altTitle) }, key = { it.key }) { it ->
+                        ListItem(
+                            modifier = Modifier.clickable { open(it) },
+                            colors = ListItemDefaults.colors(containerColor = Back),
+                            leadingContent = { Icon(if (it.series) Icons.Default.Tv else Icons.Default.Movie, stringResource(if (it.series) R.string.series else R.string.movie), tint = Tan) },
+                            headlineContent = { Text(it.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                            supportingContent = { listOf(if (it.year > 0) "${it.year}" else "", it.code).filter(String::isNotEmpty).joinToString(" · ").let { s -> if (s.isNotEmpty()) Text(s) } },
+                            trailingContent = { StatusText(it.status) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+    if (adding) {
+        var t by rememberSaveable { mutableStateOf("") }
+        AlertDialog({ adding = false }, title = { Text(stringResource(R.string.add)) },
+            text = { Column { Text(stringResource(R.string.add_hint), color = Dim); OutlinedTextField(t, { t = it }, Modifier.fillMaxWidth().padding(top = 12.dp), minLines = 3, maxLines = 8) } },
+            confirmButton = { TextButton({ adding = false; m.add(ListParser.parse(t)) }, enabled = t.isNotBlank()) { Text(stringResource(R.string.add_ok)) } },
+            dismissButton = { TextButton({ adding = false }) { Text(stringResource(R.string.cancel)) } })
+    }
+    if (clearing) AlertDialog({ clearing = false }, text = { Text(stringResource(R.string.clear_ask)) },
+        confirmButton = { TextButton({ clearing = false; m.clear() }) { Text(stringResource(R.string.remove)) } },
+        dismissButton = { TextButton({ clearing = false }) { Text(stringResource(R.string.cancel)) } })
+}
+
+@Composable
+private fun StatusText(s: Status) {
+    val (id, c) = when (s) {
+        Status.WAITING -> R.string.st_waiting to Dim
+        Status.FOUND -> R.string.st_found to Good
+        Status.NOT_FOUND -> R.string.st_none to Tan
+        Status.SENT -> R.string.st_sent to Good
+        Status.FAILED -> R.string.st_failed to Bad
+    }
+    Text(stringResource(id), color = c, style = MaterialTheme.typography.labelMedium)
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, moved: (String) -> Unit, back: () -> Unit) {
+    var chosen by remember { mutableStateOf<Release?>(null) }
+    val all = m.results[item.key]
+    val shown = all?.filter { !m.onlyMatch || it.match > 0 }
+    val busy = m.progress != null
+    Scaffold(
+        snackbarHost = { SnackbarHost(snack) },
+        topBar = {
+            TopAppBar(
+                navigationIcon = { IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } },
+                title = { Text(item.display, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                actions = { IconButton({ m.remove(item); back() }, enabled = !busy) { Icon(Icons.Default.Delete, stringResource(R.string.remove)) } },
+            )
+        },
+        bottomBar = {
+            Column(Modifier.background(Panel).navigationBarsPadding().padding(16.dp, 10.dp)) {
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = 10.dp))
+                if (busy) FilledTonalButton({ m.stop() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.stop)) }
+                else Button({ m.search(listOf(item)) }, Modifier.fillMaxWidth(), enabled = m.server != null) {
+                    Icon(Icons.Default.Search, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.search))
+                }
+            }
+        },
+    ) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item(key = "controls") {
+                Column {
+                    if (item.series) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Stepper(stringResource(R.string.season), item.season, 99, !busy, Modifier.weight(1f)) { moved(m.setEpisode(item, it, item.episode)) }
+                        Stepper(stringResource(R.string.episode), item.episode, 999, !busy && item.season > 0, Modifier.weight(1f)) { moved(m.setEpisode(item, item.season, it)) }
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for ((q, t) in listOf(0 to stringResource(R.string.any), 2160 to "4K", 1080 to "1080p", 720 to "720p"))
+                            FilterChip(m.quality == q, { m.changeQuality(q) }, { Text(t) })
+                    }
+                    Row(Modifier.fillMaxWidth().clickable { m.changeOnly(!m.onlyMatch) }, verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.only_match), Modifier.weight(1f)); Switch(m.onlyMatch, { m.changeOnly(it) })
+                    }
+                }
+            }
+            if (shown.isNullOrEmpty()) item(key = "empty") {
+                Text(
+                    when {
+                        m.server == null -> stringResource(R.string.no_server)
+                        all == null -> stringResource(R.string.press_search)
+                        all.isNotEmpty() -> stringResource(R.string.hidden, all.size)
+                        else -> stringResource(R.string.none)
+                    }, Modifier.fillMaxWidth().padding(24.dp, 60.dp), color = Dim, textAlign = TextAlign.Center,
+                )
+            } else items(shown) { r ->
+                Card({ chosen = r }, Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(Panel)) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text(r.title, color = if (r.match < 2) Dim else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(r.quality, Modifier.clip(RoundedCornerShape(6.dp)).background(if (r.cam) Color(0xFF7A2E29) else Teal).padding(8.dp, 2.dp), color = Color.White, style = MaterialTheme.typography.labelMedium)
+                            Text(formatSize(r.size), style = MaterialTheme.typography.bodySmall)
+                            Text(if (r.torrent) "▲ ${r.seeders}" else "NZB", color = if (!r.torrent || r.seeders >= 5) Good else if (r.seeders == 0) Bad else Tan, style = MaterialTheme.typography.bodySmall)
+                            Text(r.indexer, Modifier.weight(1f), color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.days, r.ageDays), color = Dim, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    chosen?.let { r -> ModalBottomSheet({ chosen = null }) { Actions(m, item, r) { chosen = null } } }
+}
+
+@Composable
+fun Actions(m: AppModel, item: MediaItem, r: Release, close: () -> Unit) {
+    val ctx = LocalContext.current
+    Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 12.dp)) {
+        Text(r.title, Modifier.padding(20.dp, 0.dp, 20.dp, 12.dp), style = MaterialTheme.typography.titleSmall)
+        @Composable fun line(icon: androidx.compose.ui.graphics.vector.ImageVector, t: Int, sub: Int?, go: () -> Unit) = ListItem(
+            { Text(stringResource(t)) }, Modifier.clickable { close(); go() }, supportingContent = sub?.let { { Text(stringResource(it)) } },
+            leadingContent = { Icon(icon, null, tint = Tan) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent))
+        line(Icons.Default.Computer, R.string.grab, R.string.grab_sub) { m.grab(item, r) }
+        line(Icons.Default.PhoneAndroid, R.string.open, R.string.open_sub) {
+            m.act { p ->
+                val i = m.openIntent(p, r)
+                try { ctx.startActivity(i); m.markSent(item); null } catch (_: ActivityNotFoundException) { m.text(R.string.no_app) }
+            }
+        }
+        line(Icons.Default.ContentCopy, R.string.copy, null) {
+            m.act { p ->
+                val t = p.resolve(r)
+                if (t.magnet.isEmpty()) m.text(R.string.is_file) else {
+                    ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("magnet", t.magnet)); m.text(R.string.copied)
+                }
+            }
+        }
+        if (r.infoUrl.startsWith("http", true)) line(Icons.Default.Language, R.string.page, null) {
+            try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(r.infoUrl))) } catch (_: ActivityNotFoundException) { }
+        }
+    }
+}
+
+@Composable
+private fun Stepper(label: String, value: Int, max: Int, enabled: Boolean, modifier: Modifier, set: (Int) -> Unit) {
+    Column(modifier) {
+        Text(label, color = Dim, style = MaterialTheme.typography.labelMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton({ set(value - 1) }, enabled = enabled && value > 0) { Icon(Icons.Default.Remove, "$label −") }
+            Text(if (value == 0) "–" else "$value", Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
+            IconButton({ set(value + 1) }, enabled = enabled && value < max) { Icon(Icons.Default.Add, "$label +") }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ServerScreen(m: AppModel, snack: SnackbarHostState, ask: (Server) -> Unit, back: () -> Unit) {
+    var url by rememberSaveable { mutableStateOf(m.server?.url ?: "") }
+    var key by rememberSaveable { mutableStateOf(m.server?.key ?: "") }
+    val scan = rememberLauncherForActivityResult(ScanContract()) { r ->
+        r.contents?.let { c -> Server.fromCode(c)?.let(ask) ?: run { m.message = m.text(R.string.bad_code) } }
+    }
+    Scaffold(snackbarHost = { SnackbarHost(snack) }, topBar = {
+        TopAppBar(navigationIcon = { IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } }, title = { Text(stringResource(R.string.server)) })
+    }) { pad ->
+        Column(Modifier.padding(pad).imePadding().verticalScroll(rememberScrollState()).padding(20.dp, 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text(stringResource(R.string.server_how), color = Dim)
+            Button({ scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false).setOrientationLocked(false).setPrompt("")) }, Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.QrCodeScanner, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.scan))
+            }
+            HorizontalDivider(Modifier.padding(vertical = 6.dp))
+            Text(stringResource(R.string.or_type), style = MaterialTheme.typography.titleMedium)
+            OutlinedTextField(url, { v -> Server.fromCode(v)?.let { url = it.url; key = it.key } ?: run { url = v } }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.address)) }, placeholder = { Text("http://192.168.1.10:9696") }, singleLine = true)
+            OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.api_key)) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+            Button({ m.connect(Server(Server.clean(url), key.trim())) }, Modifier.fillMaxWidth(), enabled = url.isNotBlank() && key.isNotBlank() && m.link != Link.BUSY) { Text(stringResource(R.string.test_save)) }
+            if (m.link != Link.NONE) Text(m.linkText, color = m.link.color)
+        }
+    }
+}

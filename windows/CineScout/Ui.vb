@@ -1,0 +1,153 @@
+Imports System.Net.Http
+Imports System.Runtime.InteropServices
+
+''' <summary>Colours, texts in two languages and ready-made dark controls.</summary>
+Public Module Ui
+    Public Greek As Boolean
+    Public ReadOnly Back As Color = Color.FromArgb(18, 24, 32)
+    Public ReadOnly Panel As Color = Color.FromArgb(26, 34, 45)
+    Public ReadOnly Field As Color = Color.FromArgb(36, 46, 60)
+    Public ReadOnly Line As Color = Color.FromArgb(48, 61, 78)
+    Public ReadOnly Fore As Color = Color.FromArgb(233, 238, 244)
+    Public ReadOnly Dim2 As Color = Color.FromArgb(150, 165, 182)
+    Public ReadOnly Teal As Color = Color.FromArgb(20, 134, 146)
+    Public ReadOnly Tan As Color = Color.FromArgb(231, 172, 96)
+    Public ReadOnly Good As Color = Color.FromArgb(94, 201, 140)
+    Public ReadOnly Bad As Color = Color.FromArgb(240, 122, 112)
+
+    Public Function L(en As String, el As String) As String
+        Return If(Greek, el, en)
+    End Function
+
+    <DllImport("dwmapi.dll")>
+    Private Function DwmSetWindowAttribute(h As IntPtr, attr As Integer, ByRef v As Integer, size As Integer) As Integer
+    End Function
+
+    Public Sub Dress(f As Form)
+        f.BackColor = Back : f.ForeColor = Fore
+        f.Font = New Font("Segoe UI", 10.0F)
+        f.AutoScaleDimensions = New SizeF(96, 96) : f.AutoScaleMode = AutoScaleMode.Dpi
+        Using s = GetType(Ui).Assembly.GetManifestResourceStream("icon.ico")
+            f.Icon = New Icon(s)
+        End Using
+        AddHandler f.HandleCreated, Sub()
+                                        Try
+                                            Dim one = 1
+                                            DwmSetWindowAttribute(f.Handle, 20, one, 4)
+                                        Catch ex As Exception When TypeOf ex Is DllNotFoundException OrElse TypeOf ex Is EntryPointNotFoundException
+                                        End Try
+                                    End Sub
+    End Sub
+
+    Public Function Picture() As Image
+        Using s = GetType(Ui).Assembly.GetManifestResourceStream("icon.png")
+            Return New Bitmap(s)
+        End Using
+    End Function
+
+    ''' <summary>A flat button that stays readable when it is disabled.</summary>
+    Private Class DarkButton
+        Inherits Button
+        Protected Overrides Sub OnPaint(e As PaintEventArgs)
+            MyBase.OnPaint(e)
+            If Enabled Then Return
+            Using b As New SolidBrush(Panel), p As New Pen(Line)
+                e.Graphics.FillRectangle(b, ClientRectangle)
+                e.Graphics.DrawRectangle(p, 0, 0, Width - 1, Height - 1)
+            End Using
+            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, Color.FromArgb(104, 118, 134), TextFormatFlags.HorizontalCenter Or TextFormatFlags.VerticalCenter)
+        End Sub
+    End Class
+
+    Public Function Btn(text As String, click As EventHandler, Optional main As Boolean = False) As Button
+        Dim b As New DarkButton With {
+            .Text = text, .AutoSize = True, .AutoSizeMode = AutoSizeMode.GrowAndShrink, .FlatStyle = FlatStyle.Flat,
+            .BackColor = If(main, Teal, Field), .ForeColor = If(main, Color.White, Fore), .Padding = New Padding(10, 4, 10, 4),
+            .Margin = New Padding(0, 0, 8, 8), .UseVisualStyleBackColor = False, .Cursor = Cursors.Hand}
+        b.FlatAppearance.BorderColor = If(main, Teal, Line)
+        b.FlatAppearance.MouseOverBackColor = ControlPaint.Light(b.BackColor, 0.15F)
+        AddHandler b.Click, click
+        Return b
+    End Function
+
+    Public Function Lbl(text As String, Optional color As Color? = Nothing, Optional size As Single = 10.0F, Optional bold As Boolean = False) As Label
+        Return New Label With {.Text = text, .AutoSize = True, .ForeColor = If(color, Fore), .Margin = New Padding(0, 4, 8, 6),
+            .Font = New Font("Segoe UI", size, If(bold, FontStyle.Bold, FontStyle.Regular)), .UseMnemonic = False}
+    End Function
+
+    Public Function Txt(width As Integer, Optional text As String = "") As TextBox
+        Return New TextBox With {.Width = width, .Text = text, .BackColor = Field, .ForeColor = Fore, .BorderStyle = BorderStyle.FixedSingle, .Margin = New Padding(0, 4, 8, 8)}
+    End Function
+
+    Public Function Chk(text As String, value As Boolean) As CheckBox
+        Return New CheckBox With {.Text = text, .Checked = value, .AutoSize = True, .Margin = New Padding(0, 4, 12, 6)}
+    End Function
+
+    Public Function Combo(width As Integer, ParamArray items As String()) As ComboBox
+        Dim c As New ComboBox With {.DropDownStyle = ComboBoxStyle.DropDownList, .Width = width, .FlatStyle = FlatStyle.Flat, .BackColor = Field, .ForeColor = Fore, .Margin = New Padding(0, 4, 8, 8)}
+        c.Items.AddRange(items)
+        Return c
+    End Function
+
+    Public Function Flow(ParamArray c As Control()) As FlowLayoutPanel
+        Dim f As New FlowLayoutPanel With {.AutoSize = True, .AutoSizeMode = AutoSizeMode.GrowAndShrink, .Dock = DockStyle.Fill, .WrapContents = True, .Margin = New Padding(0)}
+        f.Controls.AddRange(c)
+        Return f
+    End Function
+
+    Public Function Stack(ParamArray c As Control()) As TableLayoutPanel
+        Dim t As New TableLayoutPanel With {.ColumnCount = 1, .Dock = DockStyle.Fill, .AutoSize = True, .AutoSizeMode = AutoSizeMode.GrowAndShrink, .Margin = New Padding(0)}
+        t.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100))
+        For Each x In c
+            t.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+            t.Controls.Add(x)
+        Next
+        Return t
+    End Function
+
+    Public Function Grid() As DataGridView
+        Dim g As New DataGridView With {
+            .Dock = DockStyle.Fill, .BackgroundColor = Panel, .GridColor = Line, .BorderStyle = BorderStyle.None, .ReadOnly = True,
+            .AllowUserToAddRows = False, .AllowUserToDeleteRows = False, .AllowUserToResizeRows = False, .RowHeadersVisible = False,
+            .SelectionMode = DataGridViewSelectionMode.FullRowSelect, .MultiSelect = False, .EnableHeadersVisualStyles = False,
+            .CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal, .ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None,
+            .ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize, .Margin = New Padding(0, 0, 0, 8)}
+        g.DefaultCellStyle = New DataGridViewCellStyle With {.BackColor = Panel, .ForeColor = Fore, .SelectionBackColor = Color.FromArgb(24, 84, 94), .SelectionForeColor = Color.White, .Padding = New Padding(4, 5, 4, 5)}
+        g.ColumnHeadersDefaultCellStyle = New DataGridViewCellStyle With {.BackColor = Panel, .ForeColor = Dim2, .SelectionBackColor = Panel, .SelectionForeColor = Dim2, .Padding = New Padding(4, 6, 4, 6)}
+        g.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.AllCells
+        GetType(DataGridView).GetProperty("DoubleBuffered", Reflection.BindingFlags.Instance Or Reflection.BindingFlags.NonPublic).SetValue(g, True)
+        Return g
+    End Function
+
+    Public Sub Col(g As DataGridView, head As String, fill As Integer, Optional right As Boolean = False)
+        Dim c As New DataGridViewTextBoxColumn With {.HeaderText = head, .SortMode = DataGridViewColumnSortMode.NotSortable}
+        If fill > 0 Then
+            c.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill : c.FillWeight = fill
+        Else
+            c.AutoSizeMode = DataGridViewAutoSizeColumnMode.AllCells
+        End If
+        If right Then c.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight : c.HeaderCell.Style.Alignment = DataGridViewContentAlignment.MiddleRight
+        g.Columns.Add(c)
+    End Sub
+
+    ''' <summary>Turns an error into something that says what to do next.</summary>
+    Public Function Explain(ex As Exception) As String
+        Dim p = TryCast(ex, ProwlarrException)
+        If p IsNot Nothing Then
+            Dim extra = If(String.IsNullOrWhiteSpace(p.Message), "", " (" & p.Message & ")")
+            Select Case p.Code
+                Case 401, 403 : Return L("Prowlarr refused the API key. Check it in Server.", "Το Prowlarr δεν δέχτηκε το κλειδί API. Έλεγξέ το στο «Διακομιστής».")
+                Case 404 : Return L("Not found. If you searched a while ago, search again.", "Δεν βρέθηκε. Αν έψαξες πριν από ώρα, ψάξε ξανά.") & extra
+                Case 0 : Return L("This result has no usable link.", "Το αποτέλεσμα δεν έχει σύνδεσμο που να ανοίγει.")
+                Case Else : Return L("Prowlarr answered with error ", "Το Prowlarr απάντησε με σφάλμα ") & p.Code & extra
+            End Select
+        End If
+        If TypeOf ex Is HttpRequestException Then Return L("Can't reach the server. Is Prowlarr running?", "Δεν υπάρχει σύνδεση με τον διακομιστή. Τρέχει το Prowlarr;")
+        If TypeOf ex Is TaskCanceledException Then Return L("The server took too long to answer.", "Ο διακομιστής άργησε πολύ να απαντήσει.")
+        Return ex.Message
+    End Function
+
+    Public Sub OpenShell(target As String)
+        Process.Start(New ProcessStartInfo(target) With {.UseShellExecute = True})?.Dispose()
+    End Sub
+End Module
