@@ -153,6 +153,50 @@ jobs:
           }
           Remove-Item -Recurse -Force out/CineScout/data -ErrorAction SilentlyContinue
           Compress-Archive out/CineScout CineScout-win-x64.zip
+      - name: Setup
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y | Select-Object -Last 3 }
+          $v = '${{ steps.v.outputs.version }}'
+          & $iscc /Qp "/DAppVersion=$v" "/DSourceDir=$pwd\out\CineScout" "/O$pwd" windows/installer/CineScout.iss
+          if ($LASTEXITCODE) { throw 'The Setup was not built' }
+          $setup = "$pwd\CineScout-Setup-$v.exe"
+          function Run-Setup($exe, $opts) { $p = Start-Process $exe -ArgumentList $opts -PassThru; if (-not $p.WaitForExit(180000) -or $p.ExitCode) { throw "$exe ended with $($p.ExitCode)" } }
+          function Check($ok, $what) { "$(if ($ok) { 'ok ' } else { 'BAD' }) $what"; if (-not $ok) { throw $what } }
+          function Entry { Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E0B7C52-3F0B-4B1E-9A55-C1E5C0077A11}_is1' -ErrorAction SilentlyContinue }
+          Run-Setup $setup '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', '/LOG=setup.log'
+          $app = "$env:LOCALAPPDATA\Programs\CineScout"
+          Check (Test-Path "$app\CineScout.exe") 'installed for this user'
+          Check (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\CineScout.lnk") 'in the start menu'
+          Check ((Entry).DisplayVersion -eq $v) 'in the list of programs'
+          # it runs from there and keeps its data there
+          New-Item -ItemType Directory "$app\data" -Force | Out-Null
+          '{"FirewallAsked":true,"Language":"en","AutoUpdate":false,"WithWindows":1,"Items":[{"Title":"Metropolis","Year":1927}]}' > "$app\data\cinescout.json"
+          Start-Process "$app\CineScout.exe"
+          foreach ($i in 1..90) { Start-Sleep 2; if ((Test-Path "$app\data\logs\cinescout.log") -and (Select-String -Quiet 'loading screen closes: connected' "$app\data\logs\cinescout.log")) { break } }
+          Check (Select-String -Quiet 'loading screen closes: connected' "$app\data\logs\cinescout.log") 'starts, with its Prowlarr'
+          $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          Check ((Get-Item $run).Property -match '^CineScout ') 'starts with Windows'
+          # the Setup once more over the running program: as when somebody installs a newer one by hand
+          Run-Setup $setup '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER'
+          Check (-not (Get-Process CineScout, cinescout-net, Prowlarr* -ErrorAction SilentlyContinue)) 'the Setup ended the running programs'
+          Check ((Select-String -Quiet Metropolis "$app\data\cinescout.json") -and (Test-Path "$app\tools\Prowlarr-data\config.xml")) 'data and Prowlarr are kept'
+          # the app's own update, from the zip, over the installed copy
+          Set-ItemProperty (Entry).PSPath DisplayVersion '0.0.1'
+          'old' > "$app\CineScout.dll"
+          Expand-Archive CineScout-win-x64.zip "$app\data\update"
+          $u = Start-Process "$app\data\update\CineScout\CineScout.exe" -ArgumentList '--finish-update', "`"$app`"", '999999', 'quiet' -PassThru
+          Check ($u.WaitForExit(90000) -and $u.ExitCode -eq 0) 'the own update works on an installed copy'
+          Check ((Get-FileHash "$app\CineScout.dll").Hash -eq (Get-FileHash out/CineScout/CineScout.dll).Hash) 'the program was replaced'
+          Check ((Entry).DisplayVersion -eq $v) 'the list of programs shows the new version'
+          'later' > "$app\Later.dll"
+          Run-Setup "$app\unins000.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          foreach ($i in 1..20) { if (Test-Path "$app\unins000.exe") { Start-Sleep 1 } }
+          Get-ChildItem $app -Recurse -Depth 1 | Select-Object -First 20 -ExpandProperty FullName
+          Check (-not (Test-Path "$app\CineScout.exe") -and -not (Test-Path "$app\Later.dll") -and -not (Test-Path "$app\tools\Prowlarr")) 'the program is gone'
+          Check ((Test-Path "$app\data\cinescout.json") -and (Test-Path "$app\tools\Prowlarr-data\config.xml")) 'the data stays when nobody said to delete it'
+          Check (-not (Entry) -and -not ((Get-Item $run).Property -match '^CineScout ')) 'no entry and no start with Windows is left'
       - uses: actions/upload-artifact@v4
         continue-on-error: ${{ !inputs.create_release }}
         with:
@@ -160,6 +204,7 @@ jobs:
           retention-days: 5
           path: |
             CineScout-win-x64.zip
+            CineScout-Setup-*.exe
             shots/*.png
 
   android:
@@ -256,6 +301,8 @@ jobs:
           mkdir dist
           cp in/android/app-release.apk dist/CineScout.apk
           cp in/windows/CineScout-win-x64.zip dist/
+          # The updates inside the app take the zip by its exact name; the Setup is only for people.
+          cp in/windows/CineScout-Setup-$V.exe dist/
           (cd dist && sha256sum * > SHA256SUMS.txt)
           awk -v v="$V" '/^## /{if(f)exit; if($2==v){f=1;next}} f{print}' CHANGELOG.md > notes.md
-          gh release create "v$V" --target "$GITHUB_SHA" --title "CineScout $V" --notes-file notes.md dist/*
+          gh release create "v$V" --target "$GITHUB_SHA" --title "CineScout $V" --notes-file notes.md dist/CineScout-win-x64.zip dist/CineScout.apk "dist/CineScout-Setup-$V.exe" dist/SHA256SUMS.txt

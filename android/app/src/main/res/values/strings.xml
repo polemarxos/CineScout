@@ -285,4 +285,6 @@
     <string name="blank">Remove blank movies</string>
     <string name="blank_note">Movies and series without a poster are not shown in Discover. My list always shows everything.</string>
     <string name="blank_all">Only titles without a poster were found. To see them, turn off “Remove blank movies” in Settings.</string>
+    <string name="play_people">Looking for people who have it…</string>
+    <string name="play_progress">Connected to %1$d of %2$d people\n%3$s so far · %4$s</string>
 </resources>

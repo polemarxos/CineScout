@@ -66,11 +66,12 @@ class PlayerActivity : ComponentActivity() {
     private var playing by mutableStateOf(false)
     /** The address that the other side sees; null = no answer. */
     private var seen by mutableStateOf<String?>("")
-    private var stats by mutableStateOf(Triple(0, 0, 0))
+    private var stats by mutableStateOf(Stats())
     private var name by mutableStateOf("")
     private var error by mutableStateOf<String?>(null)
     private var subs by mutableStateOf<List<Subtitle>>(emptyList())
     private var engineId = ""
+    private var opened = 0L
     private val prefs by lazy { getSharedPreferences("positions", 0) }
     private val folder by lazy { File(cacheDir, "stream") }
 
@@ -81,7 +82,7 @@ class PlayerActivity : ComponentActivity() {
         val r = PlayRequest.next
         if (r == null) { finish(); return }
         PlayRequest.next = null
-        req = r
+        req = r; opened = android.os.SystemClock.elapsedRealtime()
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -144,7 +145,7 @@ class PlayerActivity : ComponentActivity() {
         val p = MediaPlayer(v)
         p.setEventListener { e ->
             when (e.type) {
-                MediaPlayer.Event.TimeChanged -> if (e.timeChanged > 0) { time = e.timeChanged; if (length > 0) { lastTime = time; lastLength = length } }
+                MediaPlayer.Event.TimeChanged -> if (e.timeChanged > 0) { if (time == 0L) DebugLog.write("player", "first picture after ${(android.os.SystemClock.elapsedRealtime() - opened) / 1000.0} s, ${stats.peers} of ${stats.known} people, ${formatSize(stats.got)}"); time = e.timeChanged; if (length > 0) { lastTime = time; lastLength = length } }
                 MediaPlayer.Event.LengthChanged -> length = e.lengthChanged
                 MediaPlayer.Event.Playing -> playing = true
                 MediaPlayer.Event.Paused, MediaPlayer.Event.Stopped -> playing = false
@@ -286,13 +287,15 @@ Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(),
             if (error != null || time <= 0) Column(Modifier.align(Alignment.Center).padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (error == null) CircularProgressIndicator()
                 Text(error ?: stringResource(if (name.isEmpty()) R.string.play_looking else R.string.play_filling), Modifier.padding(top = 18.dp), color = Color.White, textAlign = TextAlign.Center)
-                if (error == null && req.target != null) Text(speed(), color = Color.LightGray)
+                // Nothing can be seen yet, so it says what happens: how many people answered and how much has come.
+                if (error == null && req.target != null) Text(if (stats.known == 0 && stats.peers == 0) stringResource(R.string.play_people) else
+                    stringResource(R.string.play_progress, stats.peers, maxOf(stats.known, stats.peers), formatSize(stats.got).replace("–", "0 KB"), String.format(Locale.ROOT, "%.1f MB/s", stats.speed / 1048576.0)), color = Color.LightGray, textAlign = TextAlign.Center)
             }
             if (shown || time <= 0) {
                 Row(Modifier.align(Alignment.TopStart).fillMaxWidth().background(Color(0x99000000)).displayCutoutPadding().padding(8.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton({ finish() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = Color.White) }
                     Text(req.item.display, Modifier.weight(1f), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (req.target != null) Text(speed() + if (stats.third > 0) " · ${stats.third}%" else "", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                    if (req.target != null) Text(speed() + if (stats.percent > 0) " · ${stats.percent}%" else "", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                 }
                 if (p != null) Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0x99000000)).displayCutoutPadding().padding(16.dp, 0.dp, 16.dp, 6.dp)) {
                     if (req.target != null && seen != "") Text(seen?.let { stringResource(if (NetEngine.on) R.string.ip_wg else R.string.ip_direct, it) } ?: stringResource(if (NetEngine.on) R.string.ip_wg_down else R.string.ip_none),
@@ -353,7 +356,7 @@ Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(),
 
     private fun jump(s: Int) { val p = player ?: return; if (length > 0) p.time = (p.time + s * 1000L).coerceIn(0, length - 1000) }
 
-    private fun speed() = String.format(Locale.ROOT, "%.1f MB/s", stats.first / 1048576.0) + " · " + getString(R.string.peers, stats.second)
+    private fun speed() = String.format(Locale.ROOT, "%.1f MB/s", stats.speed / 1048576.0) + " · " + getString(R.string.peers, stats.peers)
 
     private fun clock(ms: Long): String { val s = ms / 1000; return if (s >= 3600) "%d:%02d:%02d".format(Locale.ROOT, s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(Locale.ROOT, s / 60, s % 60) }
 

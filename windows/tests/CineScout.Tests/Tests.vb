@@ -221,6 +221,18 @@ Public Class CoreTests
         Assert.EndsWith("/catalog/movie/year/genre=2025&skip=50.json", Catalog.ListUrl(MediaKind.Movie, CatalogKind.Newest, "Horror", "", 50, 2025))
     End Sub
 
+    ''' <summary>A release also holds a Setup. The app's own update must never take it.</summary>
+    <Fact>
+    Public Sub UpdatesTakeTheZipAndNotTheSetup()
+        Dim u = Function(n As String) "{""name"":""" & n & """,""browser_download_url"":""https://github.com/polemarxos/CineScout/releases/download/v9.0.0/" & n & """}"
+        For Each order In {{"CineScout-Setup-9.0.0.exe", "CineScout-win-x64.zip", "CineScout.apk", "SHA256SUMS.txt"}, {"SHA256SUMS.txt", "CineScout.apk", "CineScout-win-x64.zip", "CineScout-Setup-9.0.0.exe"}}.Cast(Of String).Chunk(4)
+            Dim i = Updater.Parse("{""tag_name"":""v9.0.0"",""body"":"""",""assets"":[" & String.Join(",", order.Select(u)) & "]}", New Version(1, 10, 0, 0))
+            Assert.EndsWith("/CineScout-win-x64.zip", i.FileUrl)
+        Next
+        Dim a = New String("a"c, 64), b = New String("b"c, 64)
+        Assert.Equal(b, Updater.SumOf(a & "  CineScout-Setup-9.0.0.exe" & vbLf & b & "  CineScout-win-x64.zip" & vbLf, Updater.Asset))
+    End Sub
+
     ''' <summary>A TV without a camera: four digits, few tries, and only one device.</summary>
     <Fact>
     Public Async Function TvCode() As Task

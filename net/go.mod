@@ -4,6 +4,7 @@ go 1.26.12
 
 require (
 	github.com/anacrolix/dht/v2 v2.25.0
+	github.com/anacrolix/go-utp v0.0.0-20260908033909-9f1664acf866
 	github.com/anacrolix/log v0.17.1-0.20251118025802-918f1157b7bb
 	github.com/anacrolix/torrent v1.66.2
 	golang.org/x/crypto v0.61.0
@@ -19,7 +20,6 @@ require (
 	github.com/anacrolix/envpprof v1.6.0 // indirect
 	github.com/anacrolix/generics v0.3.0 // indirect
 	github.com/anacrolix/go-libutp v1.5.2-0.20260908013213-836dd42cdde6 // indirect
-	github.com/anacrolix/go-utp v0.0.0-20260908033909-9f1664acf866 // indirect
 	github.com/anacrolix/missinggo v1.3.0 // indirect
 	github.com/anacrolix/missinggo/perf v1.0.0 // indirect
 	github.com/anacrolix/missinggo/v2 v2.13.0 // indirect

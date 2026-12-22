@@ -37,6 +37,16 @@ Public Module Firewall
         Return r.Code <> 1
     End Function
 
+    Friend Async Function HasRuleAsync() As Task(Of Boolean)
+        Return (Await RunAsync("netsh.exe", "advfirewall firewall show rule name=""" & RuleName & """")).Code = 0
+    End Function
+
+    Friend ReadOnly Property RemoveCommand As String
+        Get
+            Return $"netsh advfirewall firewall delete rule name=""{RuleName}"""
+        End Get
+    End Property
+
     ''' <summary>Windows treats this network as a café: then the rule for the home does not count.</summary>
     Public Async Function IsPublicAsync() As Task(Of Boolean)
         Dim r = Await RunAsync("powershell.exe", "-NoProfile -NonInteractive -Command ""(Get-NetConnectionProfile | Where-Object IPv4Connectivity -eq Internet).NetworkCategory -join ','""")

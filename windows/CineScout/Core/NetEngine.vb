@@ -278,9 +278,9 @@ Public Module NetEngine
             Where(Function(a) a.Address.AddressFamily = AddressFamily.InterNetwork).Select(Function(a) a.Address.ToString()).ToList()
     End Function
 
-    Public Async Function StatsAsync(ct As CancellationToken) As Task(Of (Speed As Long, Peers As Integer, Percent As Integer, File As String))
+    Public Async Function StatsAsync(ct As CancellationToken) As Task(Of (Speed As Long, Peers As Integer, Percent As Integer, File As String, Known As Integer, Got As Long))
         Dim n = Await CallAsync(HttpMethod.Get, "/stats", Nothing, ct).ConfigureAwait(False)
-        Return (n("speed").GetValue(Of Long)(), n("peers").GetValue(Of Integer)(), n("percent").GetValue(Of Integer)(), n("file").ToString())
+        Return (n("speed").GetValue(Of Long)(), n("peers").GetValue(Of Integer)(), n("percent").GetValue(Of Integer)(), n("file").ToString(), n("known").GetValue(Of Integer)(), n("got").GetValue(Of Long)())
     End Function
 
     ''' <summary>Starts a download that is kept, or goes on with it.</summary>

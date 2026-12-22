@@ -44,6 +44,7 @@ Public Module Program
             Environment.ExitCode = If(Task.Run(Function() WithWindows.ApplyAsync(Integer.Parse(args(1)), Integer.Parse(args(2)))).Result, 0, 1)
             Return
         End If
+        If args.Length >= 1 AndAlso args(0) = "--uninstall" Then Task.Run(Function() WithWindows.RemoveAsync(args.Contains("silent"))).Wait(60000) : Return
         If args.Length >= 3 AndAlso args(0) = "--finish-update" Then FinishUpdate(args(1), args(2), If(args.Length < 4, "", args(3))) : Return
         Ui.Greek = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName = "el"
         Dim boot = args.Contains("--boot"), hidden = boot OrElse args.Contains("--background"), mine As Boolean
@@ -143,6 +144,7 @@ Public Module Program
         End Try
         Try
             Updater.Replace(AppContext.BaseDirectory, target)
+            WithWindows.NoteVersion(target, Current.ToString(3))
         Catch ex As Exception
             Environment.ExitCode = 1
             If start Then MessageBox.Show("CineScout: " & ex.Message & vbCrLf & "https://github.com/" & Updater.Repo & "/releases", "CineScout", MessageBoxButtons.OK, MessageBoxIcon.Error)

@@ -1,3 +1,12 @@
+## 1.11.0
+
+- A video starts sooner. Most addresses in a torrent are switched off, and each of them used to block a place for seconds. Now about 30 are tried a second, as other torrent programs do. In a test with mostly dead addresses the first 6 MB came in half the time.
+- The beginning of a video is loaded in order, instead of parts from all over the next 48 MB. After it runs, more and more is kept in store, as before.
+- When the table of contents of a video stands at its end, it is asked for at once and not only after the beginning.
+- With a chosen network interface or WireGuard, people are now also reached over uTP. It uses only the chosen network, like everything else.
+- Windows: there is now also a Setup (`CineScout-Setup-1.11.0.exe`), without administrator rights. The zip stays, and the updates by themselves go on exactly as before, with the zip. Choosing the folder of a portable copy in the Setup keeps its list, settings and Prowlarr.
+- While a video opens, the player says how many people it is connected to and how much has come.
+
 ## 1.10.0
 
 - New setting "Remove blank movies", on from the start: movies and series that nobody has a poster for are not shown in Discover. My list always shows everything.

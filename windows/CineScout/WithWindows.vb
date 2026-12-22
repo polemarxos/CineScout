@@ -53,6 +53,32 @@ Public Module WithWindows
             New XElement(ns + "Actions", New XAttribute("Context", "Author"), New XElement(ns + "Exec", New XElement(ns + "Command", program), New XElement(ns + "Arguments", "--boot")))).ToString()
     End Function
 
+    ''' <summary>Before the Setup removes the program: no more starting with Windows, and no firewall rule. Asks for administrator rights only when it has to.</summary>
+    Public Async Function RemoveAsync(silent As Boolean) As Task
+        Using k = Registry.CurrentUser.CreateSubKey(RunKey)
+            k.DeleteValue(Name, False)
+        End Using
+        If silent Then Return
+        Dim cmd As New List(Of String)
+        Using p = Process.Start(New ProcessStartInfo("schtasks.exe", $"/Query /TN ""{Name}""") With {.UseShellExecute = False, .CreateNoWindow = True, .RedirectStandardOutput = True, .RedirectStandardError = True})
+            Await p.WaitForExitAsync()
+            If p.ExitCode = 0 Then cmd.Add($"schtasks /Delete /F /TN ""{Name}""")
+        End Using
+        If Await Firewall.HasRuleAsync() Then cmd.Add(Firewall.RemoveCommand)
+        If cmd.Count > 0 Then Await Firewall.ElevateAsync(String.Join(" & ", cmd))
+    End Function
+
+    ''' <summary>After an update of its own, the list of installed programs shows the new version. Only when this folder came from the Setup for this user.</summary>
+    Public Sub NoteVersion(folder As String, version As String)
+        Try
+            Using k = Registry.CurrentUser.OpenSubKey("Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E0B7C52-3F0B-4B1E-9A55-C1E5C0077A11}_is1", True)
+                If k Is Nothing OrElse Not String.Equals(CStr(k.GetValue("InstallLocation", "")).TrimEnd("\"c), folder.TrimEnd("\"c), StringComparison.OrdinalIgnoreCase) Then Return
+                k.SetValue("DisplayVersion", version) : k.SetValue("DisplayName", "CineScout " & version)
+            End Using
+        Catch ex As Exception When TypeOf ex Is UnauthorizedAccessException OrElse TypeOf ex Is IOException OrElse TypeOf ex Is Security.SecurityException
+        End Try
+    End Sub
+
     ''' <summary>After the folder was moved: the entry for signing in is written again.</summary>
     Public Sub Repair(choice As Integer)
         If choice <> 1 Then Return

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -21,6 +22,7 @@ import (
 	"time"
 
 	"github.com/anacrolix/dht/v2"
+	"github.com/anacrolix/go-utp"
 	"github.com/anacrolix/log"
 	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/metainfo"
@@ -43,6 +45,7 @@ type Watch struct {
 	speed   int64
 	closers []io.Closer
 	seen    seenAs
+	first   sync.Once
 }
 
 // seenAs keeps under which address the other people of a torrent see this computer. They say it
@@ -102,6 +105,37 @@ func (d peerDialer) Dial(ctx context.Context, addr string) (net.Conn, error) {
 }
 func (d peerDialer) DialerNetwork() string { return "tcp" }
 
+// slowStart brings back the settings before 1.10.1. Only the measurement in the tests uses it.
+var slowStart = false
+
+// utpDialer reaches people that TCP does not reach. TCP is quicker where both work, so it gets a head start.
+type utpDialer struct{ s utp.Socket }
+
+func (d utpDialer) Dial(ctx context.Context, addr string) (net.Conn, error) {
+	select {
+	case <-time.After(700 * time.Millisecond):
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return d.s.DialContext(ctx, "udp", addr)
+}
+func (d utpDialer) DialerNetwork() string { return "udp" }
+
+// addUTP uses one more packet socket of the chosen network, so it can't go another way either.
+func (w *Watch) addUTP(n Network) {
+	pc, err := n.ListenPacket("udp4", "")
+	if err != nil {
+		return
+	}
+	s, err := utp.NewSocketFromPacketConn(pc)
+	if err != nil {
+		pc.Close()
+		return
+	}
+	w.closers = append(w.closers, s)
+	w.client.AddDialer(utpDialer{s})
+}
+
 func newWatch(n Network, dir string, keep bool) (*Watch, error) {
 	w := &Watch{dir: dir}
 	c := torrent.NewDefaultClientConfig()
@@ -115,7 +149,14 @@ func newWatch(n Network, dir string, keep bool) (*Watch, error) {
 	c.Logger = log.Default.FilterLevel(log.Disabled)
 	c.Slogger = slog.New(slog.DiscardHandler)
 	c.UploadRateLimiter = rate.NewLimiter(512<<10, 1<<20)
-	c.EstablishedConnsPerTorrent = 60
+	// Most addresses in a torrent are switched off or behind a router, and each of them holds a place for seconds. With the
+	// 25 places of the library only a few people a second are tried. Usual torrent programs also try about 30 a second.
+	// More than 60 places made no measurable difference.
+	c.EstablishedConnsPerTorrent, c.HalfOpenConnsPerTorrent, c.TotalHalfOpenConns = 60, 60, 60
+	c.DialRateLimiter = rate.NewLimiter(30, 30)
+	if slowStart {
+		c.HalfOpenConnsPerTorrent, c.TotalHalfOpenConns, c.DialRateLimiter = 25, 100, rate.NewLimiter(10, 10)
+	}
 	c.DisableWebtorrent = true
 	c.LocalServiceDiscovery = nil
 	c.HTTPProxy = func(*http.Request) (*url.URL, error) { return nil, nil }
@@ -143,6 +184,9 @@ func newWatch(n Network, dir string, keep bool) (*Watch, error) {
 	}
 	if !n.Direct() {
 		cl.AddDialer(peerDialer{n})
+		if !slowStart {
+			w.addUTP(n)
+		}
 		if pc, err := n.ListenPacket("udp4", ""); err == nil {
 			dc := dht.NewDefaultServerConfig()
 			dc.Conn = pc
@@ -314,6 +358,9 @@ func (a *App) open(rw http.ResponseWriter, r *http.Request) {
 	}
 	w.file.Store(f)
 	logf("watch: %d files, plays one of %d MB", len(list), f.Length()>>20)
+	if !slowStart {
+		go w.index(f)
+	}
 	name := path.Base(f.Path())
 	reply(rw, 200, map[string]any{"id": w.id, "file": name, "length": f.Length(), "path": "/" + a.cfg.Token + "/video/v" + strings.ToLower(path.Ext(name))})
 }
@@ -325,7 +372,7 @@ func (a *App) current() *Watch {
 }
 
 func (a *App) stats(rw http.ResponseWriter, r *http.Request) {
-	res := map[string]any{"speed": 0, "peers": 0, "percent": 0, "file": "", "seen": "", "seenBy": 0}
+	res := map[string]any{"speed": 0, "peers": 0, "percent": 0, "file": "", "seen": "", "seenBy": 0, "known": 0, "got": 0}
 	if w := a.current(); w != nil {
 		if t := w.tor.Load(); t != nil {
 			s := t.Stats()
@@ -334,7 +381,7 @@ func (a *App) stats(rw http.ResponseWriter, r *http.Request) {
 			if d := time.Since(w.lastAt).Seconds(); d >= 0.4 {
 				if w.noted.IsZero() || time.Since(w.noted) > 30*time.Second {
 					w.noted = time.Now()
-					go logf("watch: %d of %d known peers, %d KB/s", s.ActivePeers, s.TotalPeers, w.speed>>10)
+					go logf("watch: %d of %d known peers, %d KB/s, %d MB so far", s.ActivePeers, s.TotalPeers, w.speed>>10, got>>20)
 				}
 				if !w.lastAt.IsZero() {
 					w.speed = int64(float64(got-w.last) / d)
@@ -343,7 +390,7 @@ func (a *App) stats(rw http.ResponseWriter, r *http.Request) {
 			}
 			res["speed"] = w.speed
 			a.mu.Unlock()
-			res["peers"] = s.ActivePeers
+			res["peers"], res["known"], res["got"] = s.ActivePeers, s.TotalPeers, got
 			res["seen"], res["seenBy"], _ = w.seen.top()
 			if f := w.file.Load(); f != nil && f.Length() > 0 {
 				res["percent"] = int(f.BytesCompleted() * 100 / f.Length())
@@ -352,6 +399,65 @@ func (a *App) stats(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 	reply(rw, 200, res)
+}
+
+// index asks early for the table of contents of the video when it is not at the front. The player needs it before the
+// first picture, and otherwise asks for it only after it has read the beginning.
+func (w *Watch) index(f *torrent.File) {
+	r := f.NewReader()
+	defer r.Close()
+	r.SetResponsive()
+	r.SetReadahead(0)
+	at := f.Length() - 256<<10
+	switch strings.ToLower(path.Ext(f.Path())) {
+	case ".mp4", ".m4v", ".mov":
+		if at = moov(r, f.Length()); at < 0 {
+			return
+		}
+	case ".mkv", ".webm":
+	default:
+		return
+	}
+	if at < 0 || f.Length()-at > 32<<20 {
+		return
+	}
+	if _, err := r.Seek(at, io.SeekStart); err != nil {
+		return
+	}
+	r.SetReadahead(f.Length() - at)
+	io.Copy(io.Discard, r)
+}
+
+// moov finds where the table of contents of an mp4 starts, -1 when it is at the front or the file is something else.
+func moov(r io.ReadSeeker, length int64) int64 {
+	pos := int64(0)
+	for range 8 {
+		b := make([]byte, 16)
+		if _, err := r.Seek(pos, io.SeekStart); err != nil {
+			return -1
+		}
+		if _, err := io.ReadFull(r, b); err != nil {
+			return -1
+		}
+		size, kind := int64(binary.BigEndian.Uint32(b)), string(b[4:8])
+		if size == 1 {
+			size = int64(binary.BigEndian.Uint64(b[8:]))
+		}
+		if kind == "moov" || size < 8 || pos+size >= length {
+			return -1
+		}
+		pos += size
+		if kind == "mdat" {
+			return pos
+		}
+	}
+	return -1
+}
+
+// ahead is how much is asked for beyond the place that is read. Pieces of the same rank come in any order, so at the beginning
+// and after a jump only the next ones count; the longer it runs, the more is kept in store.
+func ahead(c torrent.ReadaheadContext) int64 {
+	return min(48<<20, 8<<20+2*(c.CurrentPos-c.ContiguousReadStartPos))
 }
 
 // video serves the file while it downloads. The library fetches first what the player reads.
@@ -364,8 +470,11 @@ func (a *App) video(rw http.ResponseWriter, r *http.Request) {
 	rd := w.file.Load().NewReader()
 	defer rd.Close()
 	rd.SetContext(r.Context())
+	w.first.Do(func() { logf("watch: the player asks for %s", r.Header.Get("Range")) })
 	rd.SetResponsive()
-	rd.SetReadahead(48 << 20)
+	if rd.SetReadaheadFunc(ahead); slowStart {
+		rd.SetReadahead(48 << 20)
+	}
 	rw.Header().Set("Content-Type", "application/octet-stream")
 	http.ServeContent(rw, r, "", time.Time{}, rd)
 }

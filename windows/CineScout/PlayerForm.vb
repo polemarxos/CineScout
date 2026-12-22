@@ -23,7 +23,8 @@ Partial Public Class PlayerForm
     Private _lastPoint As Point
     Private _file As String = ""
     Private _asking As Boolean
-    Private _stats As (Speed As Long, Peers As Integer, Percent As Integer, File As String)
+    Private ReadOnly _opened As Stopwatch = Stopwatch.StartNew()
+    Private _stats As (Speed As Long, Peers As Integer, Percent As Integer, File As String, Known As Integer, Got As Long)
     Private _before As Rectangle
 
     Private ReadOnly view As New VideoView With {.Dock = DockStyle.Fill, .BackColor = Color.Black, .Visible = False}
@@ -193,6 +194,13 @@ Partial Public Class PlayerForm
         End While
     End Sub
 
+    ''' <summary>What happens while nothing can be seen yet: how many people answered and how much has come.</summary>
+    Private Function Progress() As String
+        If _stats.Known = 0 AndAlso _stats.Peers = 0 Then Return L("Looking for people who have it…", "Αναζήτηση για όσους το έχουν…")
+        Return L($"Connected to {_stats.Peers} of {Math.Max(_stats.Known, _stats.Peers)} people", $"Σύνδεση με {_stats.Peers} από {Math.Max(_stats.Known, _stats.Peers)} άτομα") & vbCrLf &
+            TextTools.FormatSize(_stats.Got).Replace("–", "0 KB") & L(" so far · ", " ως τώρα · ") & TextTools.FormatSize(_stats.Speed).Replace("–", "0 KB") & "/s"
+    End Function
+
     Private Async Sub OnTick(o As Object, e As EventArgs)
         If _closing Then Return
         If Not _asking AndAlso _local = "" Then
@@ -207,10 +215,11 @@ Partial Public Class PlayerForm
         Dim net = TextTools.FormatSize(_stats.Speed).Replace("–", "0 KB") & "/s · " & _stats.Peers & L(" peers", " συνδέσεις")
         If _player Is Nothing OrElse Not _showed Then
             If _player IsNot Nothing AndAlso _player.Time > 0 Then
+                If Not _showed Then DebugLog.Write("player", $"first picture after {_opened.Elapsed.TotalSeconds:0.0} s, {_stats.Peers} of {_stats.Known} people, {TextTools.FormatSize(_stats.Got)}")
                 _showed = True : lWait.Visible = _tv IsNot Nothing
                 If _tv Is Nothing Then _player.Volume = vol.Value Else lWait.Text = L("Playing on ", "Παίζει στην ") & _tv.Name
             Else
-                lWait.Text = If(_local <> "", _file, If(_file = "", L("Looking for the video…", "Αναζήτηση του βίντεο…"), L("Filling the first part…", "Γεμίζει το πρώτο κομμάτι…") & vbCrLf & _file) & vbCrLf & vbCrLf & net)
+                lWait.Text = If(_local <> "", _file, If(_file = "", L("Looking for the video…", "Αναζήτηση του βίντεο…"), L("Filling the first part…", "Γεμίζει το πρώτο κομμάτι…") & vbCrLf & _file) & vbCrLf & vbCrLf & Progress())
             End If
         End If
         lInfo.Text = If(_local <> "", "", net & If(_file = "", "", " · " & _stats.Percent & "%"))

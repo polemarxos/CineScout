@@ -104,7 +104,7 @@ class AppTest {
         NetEngine.folder = java.nio.file.Files.createTempDirectory("cs").toFile()
         fun code(f: suspend () -> Unit) = try { runBlocking { f() }; "" } catch (e: NetException) { e.code }
         assertTrue(NetEngine.up())
-        assertEquals(Triple(0, 0, 0), NetEngine.stats())
+        assertEquals(Stats(), NetEngine.stats())
         assertEquals("torrent", code { NetEngine.open(Target(data = byteArrayOf(1, 2, 3)), 0, 0) })
         assertEquals("https://example.org/a", NetEngine.route("https://example.org/a"))
         NetEngine.use("[Interface]\n[Peer]")

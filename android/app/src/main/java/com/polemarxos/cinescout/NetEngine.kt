@@ -22,6 +22,9 @@ class NetException(val code: String, detail: String = "") : IOException(detail)
 
 data class Tv(val name: String, val address: String, val port: Int)
 
+/** speed in bytes a second, people connected, percent of the file, people known, bytes that came. */
+data class Stats(val speed: Int = 0, val peers: Int = 0, val percent: Int = 0, val known: Int = 0, val got: Long = 0)
+
 /**
  * Runs the bundled network engine. With WireGuard on, everything that leaves the app goes through
  * its tunnel; there is no other way out, so when the tunnel is down requests fail.
@@ -149,7 +152,7 @@ object NetEngine {
     }
 
     /** Speed in bytes, connections, percent of the video that is here. */
-    suspend fun stats(): Triple<Int, Int, Int> = call("GET", "/stats").let { Triple(it.optInt("speed"), it.optInt("peers"), it.optInt("percent")) }
+    suspend fun stats(): Stats = call("GET", "/stats").let { Stats(it.optInt("speed"), it.optInt("peers"), it.optInt("percent"), it.optInt("known"), it.optLong("got")) }
 
     /** Stops the torrent and deletes its files. Blocks: not for the main thread. */
     fun stopWatching(id: String) {
