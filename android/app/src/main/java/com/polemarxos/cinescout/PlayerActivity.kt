@@ -42,8 +42,6 @@ import kotlinx.coroutines.withContext
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
-import org.videolan.libvlc.RendererDiscoverer
-import org.videolan.libvlc.RendererItem
 import org.videolan.libvlc.interfaces.IMedia
 import org.videolan.libvlc.util.VLCVideoLayout
 import java.io.File
@@ -117,9 +115,8 @@ class PlayerActivity : ComponentActivity() {
     private var shownSub = ""
     private var look = ""
     private val choices by lazy { Choices(this) }
-    private var tv by mutableStateOf<RendererItem?>(null)
-    private val tvs = mutableStateListOf<RendererItem>()
-    private var finder: RendererDiscoverer? = null
+    private var tv by mutableStateOf<Tv?>(null)
+    private val tvs = mutableStateListOf<Tv>()
     private var multicast: WifiManager.MulticastLock? = null
     private var switching = false
 
@@ -128,7 +125,7 @@ class PlayerActivity : ComponentActivity() {
 
     private fun start(at: Int) {
         val now = "${choices.size}|${choices.color}|${choices.box}"
-        if (vlc != null && look != now) { stopFinder(); vlc?.release(); vlc = null }
+        if (vlc != null && look != now) { vlc?.release(); vlc = null }
         look = now
         val v = vlc ?: LibVLC(this, arrayListOf("--network-caching=2500", "--subsdec-encoding=UTF-8", "--sout-chromecast-show-perf-warning=0", "--freetype-rel-fontsize=${Choices.sizes[choices.size]}", "--freetype-color=${Choices.colors[choices.color]}", "--freetype-background-opacity=${if (choices.box) 170 else 0}")).also { vlc = it }
         val p = MediaPlayer(v)
@@ -145,11 +142,11 @@ class PlayerActivity : ComponentActivity() {
                 MediaPlayer.Event.EncounteredError -> error = getString(R.string.play_bad)
             }
         }
-        tv?.let { p.setRenderer(it) }
         val m = Media(v, Uri.parse(address))
         m.setHWDecoderEnabled(true, false)
         if (req.target == null) m.addOption(":no-sub-autodetect-file")
         if (at > 0) m.addOption(":start-time=$at")
+        tv?.let { m.addOption(":sout=#chromecast{ip=${it.address},port=${it.port}}"); m.addOption(":demux-filter=demux_chromecast") }
         p.media = m; m.release()
         player = p
         if (tv != null) p.play() // otherwise the video view attaches itself and starts it
@@ -172,21 +169,22 @@ class PlayerActivity : ComponentActivity() {
             withContext(Dispatchers.IO) { old.stop(); old.release() }
             change()
             start((at - 2).coerceAtLeast(0))
-            CastService.show(this@PlayerActivity, tv?.let { it.displayName ?: it.name })
+            CastService.show(this@PlayerActivity, tv?.let { it.name })
             switching = false
         }
     }
 
-    private fun findTvs() {
-        if (finder != null) return
-        multicast = (applicationContext.getSystemService(WIFI_SERVICE) as WifiManager).createMulticastLock("CineScout:tv").apply { setReferenceCounted(false); acquire() }
-        finder = RendererDiscoverer(vlc ?: return, "microdns_renderer").apply {
-            setEventListener { e -> if (e.type == RendererDiscoverer.Event.ItemAdded) { val i = e.item; if (tvs.none { it.name == i.name }) { i.retain(); tvs += i } } }
-            start()
-        }
+    /** Looks for as long as the menu is open. */
+    private suspend fun findTvs() {
+        multicast = multicast ?: (applicationContext.getSystemService(WIFI_SERVICE) as WifiManager).createMulticastLock("CineScout:tv").apply { setReferenceCounted(false) }
+        multicast?.acquire()
+        try {
+            while (true) { NetEngine.tvs().forEach { t -> if (tvs.none { it.name == t.name }) tvs += t } }
+        } catch (_: IOException) { } finally { multicast?.release() }
     }
 
-    private fun stopFinder() { finder?.setEventListener(null); finder?.stop(); finder?.release(); finder = null; multicast?.takeIf { it.isHeld }?.release() }
+    /** For the check on a real Android system. */
+    internal fun castTo(t: Tv) = again { tv = t }
 
     private fun use(s: Subtitle) {
         lifecycleScope.launch {
@@ -217,7 +215,7 @@ class PlayerActivity : ComponentActivity() {
         super.onDestroy()
         if (!::req.isInitialized) return
 Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(), req.release.title, req.target, req.following)
-        CastService.show(this, null); stopFinder(); tvs.forEach { it.release() }
+        CastService.show(this, null)
         val p = player; val v = vlc; val id = engineId
         p?.setEventListener(null); p?.detachViews()
         thread { p?.stop(); p?.release(); v?.release(); if (id.isNotEmpty()) NetEngine.stopWatching(id) }
@@ -242,7 +240,7 @@ Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(),
             if (p != null && tv == null) key(p) { AndroidView({ c -> VLCVideoLayout(c).also { p.attachViews(it, null, true, false); p.play() } }, Modifier.fillMaxSize()) }
             tv?.let { t -> if (time > 0) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Default.Cast, null, Modifier.size(64.dp), tint = Color.White)
-                Text(stringResource(R.string.tv_on, t.displayName ?: t.name), Modifier.padding(top = 12.dp), color = Color.White)
+                Text(stringResource(R.string.tv_on, t.name), Modifier.padding(top = 12.dp), color = Color.White)
             } }
             if (error != null || time <= 0) Column(Modifier.align(Alignment.Center).padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (error == null) CircularProgressIndicator()
@@ -264,10 +262,11 @@ Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(),
                         IconButton({ jump(10); touched++ }) { Icon(Icons.Default.Forward10, stringResource(R.string.play_forward), tint = Color.White) }
                         Text(clock(drag?.let { (it * length).toLong() } ?: time) + " / " + clock(length), Modifier.weight(1f).padding(start = 8.dp), color = Color.White)
                         Box {
-                            IconButton({ findTvs(); tvMenu = true }) { Icon(if (tv != null) Icons.Default.CastConnected else Icons.Default.Cast, stringResource(R.string.tv), tint = Color.White) }
+                            if (tvMenu) LaunchedEffect(Unit) { findTvs() }
+                            IconButton({ tvMenu = true }) { Icon(if (tv != null) Icons.Default.CastConnected else Icons.Default.Cast, stringResource(R.string.tv), tint = Color.White) }
                             DropdownMenu(tvMenu, { tvMenu = false }) {
                                 Pick(stringResource(R.string.tv_phone), tv == null) { tvMenu = false; if (tv != null) again { tv = null } }
-                                tvs.forEach { t -> Pick(t.displayName ?: t.name, tv?.name == t.name) { tvMenu = false; if (tv?.name != t.name) again { tv = t } } }
+                                tvs.forEach { t -> Pick(t.name, tv?.name == t.name) { tvMenu = false; if (tv?.name != t.name) again { tv = t } } }
                                 DropdownMenuItem({ Text(stringResource(R.string.tv_looking)) }, { }, enabled = false)
                             }
                         }

@@ -122,7 +122,6 @@ Partial Public Class PlayerForm
         _source = source
         Dim v = Vlc(_set)
         _player = New MediaPlayer(v) With {.EnableKeyInput = False, .EnableMouseInput = False}
-        If _tv IsNot Nothing Then _player.SetRenderer(_tv)
         view.MediaPlayer = _player
         view.Visible = True : _started = True
         AddHandler _player.EndReached, Sub() Later(AddressOf Ended)
@@ -132,7 +131,7 @@ Partial Public Class PlayerForm
         Dim start = 0
         If from >= 0 Then start = If(from > 3, from + 3, 0) Else _set.Positions.TryGetValue(_item.Key(), start)
         If start > 60 OrElse from > 3 Then m.AddOption(":start-time=" & Math.Max(0, start - 5))
-        If _tvAddress <> "" Then m.AddOption($":sout=#chromecast{{ip={_tvAddress},port=8009}}") : m.AddOption(":demux-filter=demux_chromecast")
+        If _tv IsNot Nothing Then m.AddOption($":sout=#chromecast{{ip={_tv.Address},port={_tv.Port}}}") : m.AddOption(":demux-filter=demux_chromecast")
         _player.Play(m)
         m.Dispose()
         For Each b As Control In New Control() {bPlay, bSub, bAudio, bTv, seek}
@@ -348,7 +347,6 @@ Partial Public Class PlayerForm
                                p.Dispose()
                            End Sub)
         End If
-        EndCast()
         If _target IsNot Nothing Then Await NetEngine.StopWatchingAsync()
         Close()
     End Sub

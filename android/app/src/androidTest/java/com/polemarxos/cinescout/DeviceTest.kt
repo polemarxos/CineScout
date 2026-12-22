@@ -141,11 +141,20 @@ class DeviceTest {
         Library.forget(Library.latest().first().item)
     }
 
-    /** Looking for TVs starts and stops without trouble, also where there is none. */
-    @Test fun looksForTvs() {
-        val v = LibVLC(app, arrayListOf("--sout-chromecast-show-perf-warning=0"))
-        val d = org.videolan.libvlc.RendererDiscoverer(v, "microdns_renderer")
-        assertTrue(d.start()); Thread.sleep(2000); d.stop(); d.release(); v.release()
+    /** The search ends without trouble where there is no TV. The program windows/tests/cast/fake_tv.py on the computer plays the TV; its report tells whether the video was offered to it. */
+    @Test fun castsToATv() {
+        NetEngine.setUp(app)
+        android.util.Log.i("CineScoutTest", "TVs: " + runBlocking { NetEngine.tvs() })
+        val f = File(app.cacheDir, "cast.mp4")
+        InstrumentationRegistry.getInstrumentation().context.assets.open("sample.mp4").use { i -> f.outputStream().use { i.copyTo(it) } }
+        PlayRequest.next = PlayRequest(MediaItem("Cast"), Release("", 0, "", "Cast", 0, 0, 0), null, f.path)
+        ActivityScenario.launch<PlayerActivity>(android.content.Intent(app, PlayerActivity::class.java)).use { s ->
+            var t = 0L
+            for (i in 1..120) { s.onActivity { t = it.time }; if (t > 300) break; Thread.sleep(250) }
+            s.onActivity { it.castTo(Tv("Test", "10.0.2.2", 8009)) }
+            Thread.sleep(12_000)
+            try { s.onActivity { it.finish() } } catch (_: IllegalStateException) { }
+        }
     }
 
     @Test fun newEpisodesAreChecked() = runBlocking {

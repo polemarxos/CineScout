@@ -530,3 +530,48 @@ func TestRealInterface(t *testing.T) {
 		}
 	}
 }
+
+// TestFindsTVs: a TV answers the question, speakers and strangers are left out.
+func TestFindsTVs(t *testing.T) {
+	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+	answer := func(name, fn, ca string, port uint16) []byte {
+		n := dnsmessage.MustNewName(name + "." + castName)
+		h := func(ty dnsmessage.Type) dnsmessage.ResourceHeader {
+			return dnsmessage.ResourceHeader{Name: n, Type: ty, Class: dnsmessage.ClassINET}
+		}
+		m := dnsmessage.Message{Header: dnsmessage.Header{Response: true}, Answers: []dnsmessage.Resource{{Header: dnsmessage.ResourceHeader{Name: dnsmessage.MustNewName(castName), Type: dnsmessage.TypePTR, Class: dnsmessage.ClassINET}, Body: &dnsmessage.PTRResource{PTR: n}}},
+			Additionals: []dnsmessage.Resource{{Header: h(dnsmessage.TypeTXT), Body: &dnsmessage.TXTResource{TXT: []string{"id=1", "fn=" + fn, "ca=" + ca}}}, {Header: h(dnsmessage.TypeSRV), Body: &dnsmessage.SRVResource{Port: port, Target: dnsmessage.MustNewName("x.local.")}}}}
+		b, err := m.Pack()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	go func() {
+		b := make([]byte, 2000)
+		for {
+			n, from, err := pc.ReadFrom(b)
+			if err != nil {
+				return
+			}
+			var m dnsmessage.Message
+			if m.Unpack(b[:n]) != nil || m.Questions[0].Name.String() != castName {
+				t.Error("bad question")
+			}
+			pc.WriteTo([]byte("nonsense"), from)
+			pc.WriteTo(answer("TV-1", "Σαλόνι", "4101", 8009), from)
+			pc.WriteTo(answer("Speaker-1", "Kitchen", "2052", 8010), from)
+		}
+	}()
+	got := findTVs(context.Background(), []string{"127.0.0.1", "", "bad", "10.255.255.1"}, time.Second, pc.LocalAddr().String())
+	if len(got) != 1 || got[0] != (TV{"Σαλόνι", "127.0.0.1", 8009}) {
+		t.Fatal(got)
+	}
+	if _, ok := readTV(answer("TV", "x", "1", 8009), netip.MustParseAddr("8.8.8.8")); ok {
+		t.Fatal("a stranger from the internet was taken for a TV")
+	}
+}

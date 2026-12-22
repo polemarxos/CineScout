@@ -9,7 +9,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
-from zeroconf import ServiceInfo, Zeroconf
+from zeroconf import ServiceBrowser, ServiceInfo, Zeroconf
 
 report = sys.argv[1]
 log = []
@@ -158,6 +158,19 @@ info = ServiceInfo("_googlecast._tcp.local.", "Fake-TV-1._googlecast._tcp.local.
 zc = Zeroconf(interfaces=[ip])
 zc.register_service(info)
 note("ready at " + ip)
+
+
+class Seen:
+    def add_service(self, z, t, n):
+        note("seen in the network: " + n)
+
+    def update_service(self, *a):
+        pass
+
+    remove_service = update_service
+
+
+ServiceBrowser(Zeroconf(), "_googlecast._tcp.local.", Seen())
 
 
 def serve(c):

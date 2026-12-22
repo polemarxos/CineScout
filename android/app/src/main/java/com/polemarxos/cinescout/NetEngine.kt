@@ -20,6 +20,8 @@ import java.util.concurrent.TimeUnit
 /** code: start, wgconfig, wgendpoint, novideo, space, torrent */
 class NetException(val code: String, detail: String = "") : IOException(detail)
 
+data class Tv(val name: String, val address: String, val port: Int)
+
 /**
  * Runs the bundled network engine. With WireGuard on, everything that leaves the app goes through
  * its tunnel; there is no other way out, so when the tunnel is down requests fail.
@@ -132,6 +134,13 @@ object NetEngine {
     /** Ends a download. With a folder its parts are deleted too. */
     suspend fun drop(id: String, folder: String) {
         if (process?.isAlive == true) call("POST", "/drop?id=$id" + if (folder.isEmpty()) "" else "&delete=1&folder=" + URLEncoder.encode(folder, "UTF-8"), "")
+    }
+
+    /** TVs with Chromecast in the home network. It asks on every card of the phone: Wi-Fi, hotspot, cable. */
+    suspend fun tvs(): List<Tv> {
+        val ips = runInterruptible(Dispatchers.IO) { java.net.NetworkInterface.getNetworkInterfaces()?.toList().orEmpty().filter { it.isUp }.flatMap { it.inetAddresses.toList() }.filterIsInstance<java.net.Inet4Address>().mapNotNull { it.hostAddress } }
+        val a = call("GET", "/tvs?ips=" + ips.take(30).joinToString(",")).getJSONArray("tvs")
+        return (0 until a.length()).map { a.getJSONObject(it) }.map { Tv(it.getString("name"), it.getString("ip"), it.getInt("port")) }.distinctBy { it.name }
     }
 
     /** Speed in bytes, connections, percent of the video that is here. */

@@ -119,6 +119,7 @@ func (a *App) routes() http.Handler {
 	m.HandleFunc(p+"/fetch", a.fetch)
 	m.HandleFunc("POST "+p+"/open", a.open)
 	m.HandleFunc("GET "+p+"/stats", a.stats)
+	m.HandleFunc("GET "+p+"/tvs", a.tvs)
 	m.HandleFunc("GET "+p+"/video/{name}", a.video)
 	m.HandleFunc("POST "+p+"/stop", func(w http.ResponseWriter, r *http.Request) {
 		// With an id only that video ends, not one that was opened meanwhile.

@@ -222,6 +222,8 @@ Public Module Program
         Dim text = ""
         Try
             Using f As New PlayerForm(New MediaItem With {.Title = "Test"}, New Release(), Nothing, New Settings())
+                Dim engine = Task.Run(Function() NetEngine.StartAsync(NetMode.Direct, "", "", Path.Combine(Settings.DataDir, "stream"), False))
+                engine.Wait(20000)
                 f.Show()
                 f.PlayFile(Path.GetFullPath(video))
                 For i = 1 To 200
@@ -235,6 +237,7 @@ Public Module Program
                 text = t.Result
                 f.Close()
                 Pump(3000)
+                Task.Run(Function() NetEngine.StopAsync()).Wait(8000)
             End Using
         Catch ex As Exception
             text = ex.ToString()

@@ -28,6 +28,12 @@ Public Class NetException
     End Sub
 End Class
 
+Public Class TvInfo
+    Public Property Name As String = ""
+    Public Property Address As String = ""
+    Public Property Port As Integer
+End Class
+
 ''' <summary>What the engine says about one download.</summary>
 Public Class EngineJob
     Public Property State As String = ""
@@ -232,6 +238,18 @@ Public Module NetEngine
         If peers IsNot Nothing Then body("peers") = New JsonArray(peers.Select(Function(p) CType(JsonValue.Create(p), JsonNode)).ToArray())
         Dim n = Await CallAsync(HttpMethod.Post, "/open", body, ct).ConfigureAwait(False)
         Return (ControlUrl.Substring(0, ControlUrl.LastIndexOf("/"c)) & n("path").ToString(), n("file").ToString())
+    End Function
+
+    ''' <summary>TVs with Chromecast in the home network. It asks on every connected card, because the home can hide behind virtual ones.</summary>
+    Public Async Function TvsAsync(ct As CancellationToken) As Task(Of List(Of TvInfo))
+        Dim ips = Cards2().Distinct().Take(30)
+        Dim n = Await CallAsync(HttpMethod.Get, "/tvs?ips=" & String.Join(",", ips), Nothing, ct).ConfigureAwait(False)
+        Return n("tvs").AsArray().Select(Function(t) New TvInfo With {.Name = t("name").ToString(), .Address = t("ip").ToString(), .Port = t("port").GetValue(Of Integer)()}).DistinctBy(Function(t) t.Name).ToList()
+    End Function
+
+    Private Function Cards2() As List(Of String)
+        Return AllCards().Where(Function(n) n.OperationalStatus = OperationalStatus.Up).SelectMany(Function(n) n.GetIPProperties().UnicastAddresses).
+            Where(Function(a) a.Address.AddressFamily = AddressFamily.InterNetwork).Select(Function(a) a.Address.ToString()).ToList()
     End Function
 
     Public Async Function StatsAsync(ct As CancellationToken) As Task(Of (Speed As Long, Peers As Integer, Percent As Integer, File As String))

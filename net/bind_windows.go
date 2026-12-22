@@ -18,3 +18,7 @@ func bindTo(_ string, index int) func(string, string, syscall.RawConn) error {
 		return err
 	}
 }
+
+func setMulticastIP(fd uintptr, ip [4]byte) {
+	syscall.SetsockoptInet4Addr(syscall.Handle(fd), syscall.IPPROTO_IP, syscall.IP_MULTICAST_IF, ip)
+}

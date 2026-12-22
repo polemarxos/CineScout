@@ -3,10 +3,9 @@ Imports LibVLCSharp.Shared
 ''' <summary>Showing the video on a TV (Chromecast), and the look of the subtitles.</summary>
 Partial Public Class PlayerForm
     Private Shared _look As String = ""
-    Private _finder As RendererDiscoverer
-    Private ReadOnly _tvs As New List(Of RendererItem)
-    Private _tv As RendererItem
-    Private _tvAddress As String = "" ' only for the automatic check
+    Private ReadOnly _tvs As New List(Of TvInfo)
+    Private _tv As TvInfo
+    Private _finding As Boolean
     Private _tvMenu As ContextMenuStrip
     Private _source As System.Uri
     Private _shownSub As String = ""
@@ -50,14 +49,6 @@ Partial Public Class PlayerForm
     End Function
 
     Private Sub TvClick(o As Object, e As EventArgs)
-        If _finder Is Nothing Then
-            _finder = New RendererDiscoverer(Vlc(_set), "microdns_renderer")
-            AddHandler _finder.ItemAdded, Sub(x, a)
-                                              Dim r = a.RendererItem
-                                              Later(Sub() Found(r))
-                                          End Sub
-            _finder.Start()
-        End If
         Dim m As New ContextMenuStrip()
         CType(m.Items.Add(L("This computer", "Αυτός ο υπολογιστής"), Nothing, Async Sub() Await UseTvAsync(Nothing)), ToolStripMenuItem).Checked = _tv Is Nothing
         m.Items.Add(New ToolStripSeparator())
@@ -68,10 +59,27 @@ Partial Public Class PlayerForm
         Next
         KeepOpen(m)
         m.Show(bTv, 0, -m.PreferredSize.Height)
+        FindTvs()
     End Sub
 
-    Private Sub Found(r As RendererItem)
-        If Not r.CanRenderVideo OrElse _tvs.Any(Function(x) x.Name = r.Name) Then Return
+    ''' <summary>Looks for as long as the menu is open.</summary>
+    Private Async Sub FindTvs()
+        If _finding Then Return
+        _finding = True
+        Try
+            For i = 1 To 10
+                If _closing OrElse _tvMenu Is Nothing OrElse _tvMenu.IsDisposed OrElse Not _tvMenu.Visible Then Exit For
+                For Each t In Await NetEngine.TvsAsync(_cts.Token)
+                    Found(t)
+                Next
+            Next
+        Catch ex As Exception When TypeOf ex Is Net.Http.HttpRequestException OrElse TypeOf ex Is OperationCanceledException OrElse TypeOf ex Is NetException
+        End Try
+        _finding = False
+    End Sub
+
+    Private Sub Found(r As TvInfo)
+        If _closing OrElse _tvs.Any(Function(x) x.Name = r.Name) Then Return
         _tvs.Add(r)
         If _tvMenu IsNot Nothing AndAlso Not _tvMenu.IsDisposed AndAlso _tvMenu.Visible Then
             Offer(r)
@@ -79,13 +87,13 @@ Partial Public Class PlayerForm
         End If
     End Sub
 
-    Private Sub Offer(r As RendererItem)
+    Private Sub Offer(r As TvInfo)
         Dim i As New ToolStripMenuItem(r.Name.Replace("&", "&&"), Nothing, Async Sub() Await UseTvAsync(r)) With {.Checked = _tv IsNot Nothing AndAlso _tv.Name = r.Name}
         _tvMenu.Items.Insert(_tvMenu.Items.Count - 1, i)
     End Sub
 
-    Private Async Function UseTvAsync(r As RendererItem) As Task
-        If r Is _tv Then Return
+    Private Async Function UseTvAsync(r As TvInfo) As Task
+        If If(r?.Name, "") = If(_tv?.Name, "") Then Return
         Await AgainAsync(Sub() _tv = r)
     End Function
 
@@ -108,32 +116,27 @@ Partial Public Class PlayerForm
         m.Items.Add(New ToolStripMenuItem(L("Dark box", "Σκούρο πλαίσιο"), Nothing, Async Sub() Await AgainAsync(Sub() _set.SubBox = Not _set.SubBox)) With {.Checked = _set.SubBox})
     End Sub
 
-    Private Sub EndCast()
-        _finder?.Stop() : _finder?.Dispose() : _finder = Nothing
-    End Sub
-
-    ''' <summary>For the automatic check: waits for a TV and sends the video to it.</summary>
+    ''' <summary>For the automatic check: waits for a TV, or takes the address, and sends the video to it.</summary>
     Friend Async Function CastTest(seconds As Integer, address As String) As Task(Of String)
         Dim before = _at
-        If address <> "" Then
-            Await AgainAsync(Sub() _tvAddress = address)
-            Await Task.Delay(15000)
-            Return $"tv={address} from={before} at={_at}"
-        End If
         _player.Pause() ' the test video is short
-        TvClick(Me, EventArgs.Empty)
-        For i = 1 To seconds * 5
-            If _tvs.Count > 0 Then Exit For
-            Await Task.Delay(200)
-        Next
-        If _tvs.Count = 0 Then Return "no TV found"
-        _tvMenu.Close()
+        If address <> "" Then
+            _tvs.Add(New TvInfo With {.Name = address, .Address = address, .Port = 8009})
+        Else
+            TvClick(Me, EventArgs.Empty)
+            For i = 1 To seconds * 5
+                If _tvs.Count > 0 Then Exit For
+                Await Task.Delay(200)
+            Next
+            If _tvs.Count = 0 Then Return "no TV found"
+            _tvMenu.Close()
+        End If
         Await UseTvAsync(_tvs(0))
-        Dim from = _at
-        For i = 1 To 100
+        For i = 1 To 75
             Await Task.Delay(200)
-            If _tv IsNot Nothing AndAlso _player IsNot Nothing AndAlso _at > from + 1500 Then Exit For
+            If _closing OrElse (_player IsNot Nothing AndAlso _showed AndAlso _at > before + 3000) Then Exit For
         Next
-        Return $"tv={_tv?.Name} from={from} at={_at} text={lWait.Text.Replace(vbCrLf, " ")}"
+        Await Task.Delay(2000)
+        Return $"tv={_tv?.Name} address={_tv?.Address} from={before} at={_at} text={lWait.Text.Replace(vbCrLf, " ")}"
     End Function
 End Class
