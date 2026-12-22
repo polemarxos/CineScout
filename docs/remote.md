@@ -35,7 +35,7 @@ The server has no movie window. It stays next to the clock and keeps the compute
 | After I sign in to Windows | after signing in | the computer you use every day |
 | When the computer turns on, without sign-in | about half a minute after it turns on | a server where nobody sits |
 
-The second one asks once for administrator rights. Windows looks every five minutes whether it runs, and starts it again if needed. To connect a **new** phone, sign in to Windows and open CineScout, because somebody has to press Allow.
+The second one asks once for administrator rights. Windows looks every five minutes whether it runs, and starts it again if needed. So if you press Exit, it comes back by itself: to stop it for good, first choose "No" here. To connect a **new** phone, sign in to Windows and open CineScout, because somebody has to press Allow.
 
 To have the computer come back after a power cut, find *Restore on AC Power Loss* (or similar) in the BIOS and set it to *Power On*.
 
