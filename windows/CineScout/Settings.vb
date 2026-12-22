@@ -10,7 +10,6 @@ Public Class Settings
     Public Property KeepServer As Boolean = False
     Public Property Language As String = ""
     Public Property Quality As Integer = 1080
-    Public Property OnlyMatching As Boolean = True
     Public Property AutoSubtitles As Boolean = True
     Public Property StreamNoticeSeen As Boolean = False
     Public Property Discover As Boolean = True
@@ -50,6 +49,8 @@ Public Class Settings
     Public Property SubColor As Integer = 0
     Public Property SubBox As Boolean = False
     Public Property Alerts As Boolean = True
+    ' <summary>New versions come and are installed by themselves.</summary>
+    Public Property AutoUpdate As Boolean = True
     Public Property Told As New Dictionary(Of String, String)
     Public Property SyncOn As Boolean = False
     Public Property SyncKey As String = ""

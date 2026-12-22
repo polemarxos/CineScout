@@ -86,6 +86,17 @@ class AppTest {
         assertEquals(listOf("https://x/3", "https://x/2", "https://x/1"), s.map { it.url })
     }
 
+    /** The same file as in the Windows tests: the lists keep the order that their name promises. */
+    @Test fun catalogOrder() {
+        val n = org.json.JSONObject(java.io.File(System.getProperty("fixtures"), "order.json").readText()); val now = java.time.Instant.parse("2026-06-01T00:00:00Z")
+        val all = Catalog.parse(n.getJSONObject("list").toString(), false, now).first; val found = Catalog.parse(n.getJSONObject("found").toString(), false, now).first
+        fun ids(l: List<Entry>) = l.joinToString(" ") { it.imdb.drop(2) }
+        assertEquals(n.getString("popular"), ids(Catalog.sort(all, 0, "", 0))); assertEquals(n.getString("newest"), ids(Catalog.sort(all, 1, "", 2026)))
+        assertEquals(n.getString("newestHorror"), ids(Catalog.sort(all, 1, "Horror", 2026))); assertEquals(n.getString("best"), ids(Catalog.sort(all, 2, "", 0)))
+        listOf("foundMatch", "foundNewest", "foundOldest").forEachIndexed { i, k -> assertEquals(n.getString(k), ids(Catalog.sortFound(found, n.getString("search"), i))) }
+        assertTrue(Catalog.listUrl(false, 1, "Horror", "", 50, 2025).endsWith("/catalog/movie/year/genre=2025&skip=50.json"))
+    }
+
     /** The same engine as in the phone, built for this computer. Its own tests cover the tunnel and torrents. */
     @Test fun engine() = runBlocking {
         NetEngine.program = System.getProperty("engine")!!
@@ -183,6 +194,11 @@ class AppTest {
         var digits = ""
         val text = Finder.pair(c) { digits = it }
         assertTrue(digits, Regex("\\d{6}").matches(digits)); assertEquals(digits, Server.fromCode(text!!)!!.key)
+        // the four digits of a TV: a wrong try, the right one, and then they are used up
+        val four = code.substringAfter("&d=")
+        try { Finder.byCode(c, if (four == "1234") "4321" else "1234"); fail() } catch (_: CodeWrong) { }
+        assertEquals("four", Server.fromCode(Finder.byCode(c, four))!!.key)
+        try { Finder.byCode(c, four); fail() } catch (_: CodeGone) { }
         try { Sync.trade(p.copy(key = "0".repeat(64)), items); fail() } catch (_: SyncRefused) { }
     }
 
@@ -303,6 +319,7 @@ class AppTest {
     }
 
     @Test fun screens() {
+        org.robolectric.Shadows.shadowOf(RuntimeEnvironment.getApplication().packageManager).setSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY, true)
         val m = demo()
         rule.activity.runOnUiThread { rule.activity.setContentView(androidx.compose.ui.platform.ComposeView(rule.activity).apply { setContent { App(m) } }) }
         rule.activity.runOnUiThread { m.update = Update("1.3.0", "", "", "") }; shot("update")
@@ -325,7 +342,8 @@ class AppTest {
         val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("positions", 0)
         prefs.edit().putBoolean("w:" + show.copy(season = 1, episode = 1).key, true).putBoolean("w:" + show.copy(season = 1, episode = 2).key, true).putInt(show.key, 1390).commit()
         m.episodes[m.seriesKey(show)] = (1..4).flatMap { s -> names.mapIndexed { i, t -> Episode(s, i + 1, t, java.time.Instant.parse("${1948 + s}-09-15T12:00:00Z").plusSeconds(604800L * i)) } }
-        rule.onNodeWithText("The Lone Ranger").performClick(); shot("episodes")
+        rule.onNodeWithText("Σειρές").performClick(); rule.onNodeWithText("Nosferatu").assertDoesNotExist(); rule.onNodeWithText("Όλα").performClick()
+        rule.onAllNodesWithText("The Lone Ranger")[0].performClick(); shot("episodes")
         rule.onNodeWithText("Σεζόν 2").performClick(); rule.onNodeWithText("Σεζόν 1").performClick()
         rule.onNodeWithText("Ο κρυμμένος θησαυρός").performClick(); shot("series")
         rule.onNodeWithContentDescription("Επόμενο επεισόδιο").performClick(); rule.onNodeWithText("The Lone Ranger S01E04").assertExists()
@@ -349,9 +367,10 @@ class AppTest {
         rule.onNodeWithText("Τίποτα ακόμα", substring = true).assertExists()
         fun d(id: String, t: String, y: Int, st: Load, z: Double, p: Double, sp: Double = 0.0, subs: List<String> = emptyList()) = Download(id, MediaItem(t, year = y), t, "", "", t, st, size = (z * 1073741824).toLong(), have = (z * p * 1073741824).toLong(), speed = (sp * 1048576).toLong(), subs = subs, tries = 6)
         rule.activity.runOnUiThread {
-            Downloads.items += listOf(d("a", "Nosferatu", 1922, Load.WAITING, 0.0, 0.0), d("b", "Metropolis", 1927, Load.LOADING, 9.8, 0.62, 6.4), d("c", "The General", 1926, Load.PAUSED, 4.1, 0.27), d("e", "The Kid", 1921, Load.FAILED, 1.0, 0.0).copy(code = "space"), d("f", "Night of the Living Dead", 1968, Load.DONE, 5.5, 1.0, subs = listOf("x.el.srt", "x.en.srt")))
+            m.wgOn1(); m.demoAddress = "203.0.113.24 (NL)"
+            Downloads.items += listOf(d("a", "Nosferatu", 1922, Load.WAITING, 0.0, 0.0), d("b", "Metropolis", 1927, Load.LOADING, 9.8, 0.62, 6.4).copy(seen = "203.0.113.24", seenBy = 17), d("c", "The General", 1926, Load.PAUSED, 4.1, 0.27), d("e", "The Kid", 1921, Load.FAILED, 1.0, 0.0).copy(code = "space"), d("f", "Night of the Living Dead", 1968, Load.DONE, 5.5, 1.0, subs = listOf("x.el.srt", "x.en.srt")))
         }
-        rule.waitForIdle(); shot("downloads")
+        rule.waitForIdle(); rule.onNodeWithText("τη βλέπουν 17", substring = true).assertExists(); shot("downloads")
         rule.activity.runOnUiThread { Downloads.items.clear() }
     }
 }

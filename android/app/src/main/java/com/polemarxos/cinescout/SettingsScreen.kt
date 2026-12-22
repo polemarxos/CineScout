@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -45,7 +46,7 @@ fun SettingsScreen(m: AppModel, snack: SnackbarHostState, code: (String) -> Unit
     }) { pad ->
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(20.dp, 4.dp, 20.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             FindComputer(m)
-            OutlinedButton({ scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false).setOrientationLocked(false).setPrompt("")) }, Modifier.fillMaxWidth()) {
+            if (hasCamera()) OutlinedButton({ scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false).setOrientationLocked(false).setPrompt("")) }, Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.QrCodeScanner, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.scan))
             }
             Text(stringResource(R.string.set_scan), color = Dim, style = MaterialTheme.typography.bodySmall)
@@ -73,7 +74,9 @@ fun SettingsScreen(m: AppModel, snack: SnackbarHostState, code: (String) -> Unit
             var tmdb by remember { mutableStateOf(c.tmdb) }
             val site = androidx.compose.ui.platform.LocalContext.current
             Text(stringResource(R.string.ti_key_how), color = Dim, style = MaterialTheme.typography.bodySmall)
-            OutlinedTextField(tmdb, { tmdb = it; m.changeTmdb(it) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ti_key)) }, singleLine = true)
+            var typing by remember { mutableStateOf(false) } // hidden otherwise, so that the key is not in a screenshot
+            OutlinedTextField(tmdb, { tmdb = it; m.changeTmdb(it) }, Modifier.fillMaxWidth().onFocusChanged { typing = it.isFocused },
+                visualTransformation = if (typing) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(), label = { Text(stringResource(R.string.ti_key)) }, singleLine = true)
             TextButton({ outside(m, site, "https://www.themoviedb.org/settings/api") }) { Text(stringResource(R.string.ti_get_key)) }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             var debug by remember { mutableStateOf(c.debug) }
@@ -88,6 +91,15 @@ fun SettingsScreen(m: AppModel, snack: SnackbarHostState, code: (String) -> Unit
             Text(stringResource(R.string.log_note), color = Dim, style = MaterialTheme.typography.bodySmall)
             Text("CineScout ${m.version}", color = Dim)
             UpdateCard(m)
+            var auto by remember { mutableStateOf(c.autoUpdate) }
+            Row(Modifier.fillMaxWidth().clickable { auto = !auto; m.changeAuto(auto) }, verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.up_auto), Modifier.weight(1f)); Switch(auto, null)
+            }
+            val may = ctx.packageManager.canRequestPackageInstalls()
+            if (auto && !may && android.os.Build.VERSION.SDK_INT >= 31) {
+                Text(stringResource(R.string.up_allow_how), color = Dim, style = MaterialTheme.typography.bodySmall)
+                TextButton({ try { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + ctx.packageName))) } catch (_: android.content.ActivityNotFoundException) { } }) { Text(stringResource(R.string.up_allow)) }
+            }
             OutlinedButton({ m.lookForUpdate(true) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.up_check)) }
         }
     }

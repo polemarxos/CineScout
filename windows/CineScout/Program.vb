@@ -5,6 +5,8 @@ Public Module Program
     Public Property Restart As Boolean
     ''' <summary>The downloaded new version, to be started when this one has closed.</summary>
     Public Property NextExe As String = ""
+    ''' <summary>After the update: "" opens the window again, "background" opens without it, "quiet" does not open.</summary>
+    Public Property AfterUpdate As String = ""
 
     Public ReadOnly Property Current As Version
         Get
@@ -19,7 +21,11 @@ Public Module Program
     End Property
 
     ''' <summary>Different for every folder, so that a copy elsewhere is another program.</summary>
-    Public ReadOnly Property Mark As String = Convert.ToHexString(Security.Cryptography.SHA256.HashData(Text.Encoding.UTF8.GetBytes(AppContext.BaseDirectory.ToLowerInvariant()))).Substring(0, 16)
+    Public ReadOnly Property Mark As String = MarkOf(AppContext.BaseDirectory)
+
+    Private Function MarkOf(folder As String) As String
+        Return Convert.ToHexString(Security.Cryptography.SHA256.HashData(Text.Encoding.UTF8.GetBytes(folder.ToLowerInvariant()))).Substring(0, 16)
+    End Function
 
     <STAThread>
     Public Sub Main(args As String())
@@ -33,7 +39,7 @@ Public Module Program
             Environment.ExitCode = If(Task.Run(Function() WithWindows.ApplyAsync(Integer.Parse(args(1)), Integer.Parse(args(2)))).Result, 0, 1)
             Return
         End If
-        If args.Length >= 3 AndAlso args(0) = "--finish-update" Then FinishUpdate(args(1), args(2), args.Length < 4) : Return
+        If args.Length >= 3 AndAlso args(0) = "--finish-update" Then FinishUpdate(args(1), args(2), If(args.Length < 4, "", args(3))) : Return
         Ui.Greek = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName = "el"
         Dim boot = args.Contains("--boot"), hidden = boot OrElse args.Contains("--background"), mine As Boolean
         Dim m As Mutex, ask As EventWaitHandle
@@ -93,7 +99,7 @@ Public Module Program
             If Not NetEngine.Detached OrElse NextExe <> "" Then NetEngine.StopAsync().Wait(8000)
             If Not ServerNet.Detached OrElse NextExe <> "" Then ServerNet.StopAsync().Wait(8000)
         End Using
-        If NextExe <> "" Then Process.Start(New ProcessStartInfo(NextExe) With {.UseShellExecute = False, .Arguments = $"--finish-update ""{AppContext.BaseDirectory.TrimEnd("\"c)}"" {Environment.ProcessId}"})?.Dispose()
+        If NextExe <> "" Then Process.Start(New ProcessStartInfo(NextExe) With {.UseShellExecute = False, .Arguments = $"--finish-update ""{AppContext.BaseDirectory.TrimEnd("\"c)}"" {Environment.ProcessId} {AfterUpdate}".Trim()})?.Dispose()
     End Sub
 
     Private _told As Boolean
@@ -114,12 +120,21 @@ Public Module Program
     End Sub
 
     ''' <summary>Runs in the new version, from the update folder.</summary>
-    Private Sub FinishUpdate(target As String, oldId As String, start As Boolean)
+    Private Sub FinishUpdate(target As String, oldId As String, after As String)
+        Dim start = after = "" OrElse after = "background"
         Try
             Using p = Process.GetProcessById(Integer.Parse(oldId))
                 p.WaitForExit(30000)
             End Using
         Catch ex As ArgumentException
+        End Try
+        ' While files change places, the program must not start. Whoever opens it now gets it right afterwards.
+        Dim held As Mutex = Nothing, ask As EventWaitHandle = Nothing
+        Try
+            Dim mine As Boolean, k = MarkOf(target.TrimEnd("\"c) & "\")
+            held = New Mutex(True, "Global\CineScout-" & k, mine)
+            ask = New EventWaitHandle(False, EventResetMode.AutoReset, "Global\CineScout-show-" & k)
+        Catch ex As Exception When TypeOf ex Is UnauthorizedAccessException OrElse TypeOf ex Is IOException
         End Try
         Try
             Updater.Replace(AppContext.BaseDirectory, target)
@@ -127,7 +142,9 @@ Public Module Program
             Environment.ExitCode = 1
             If start Then MessageBox.Show("CineScout: " & ex.Message & vbCrLf & "https://github.com/" & Updater.Repo & "/releases", "CineScout", MessageBoxButtons.OK, MessageBoxIcon.Error)
         End Try
-        If start Then Process.Start(New ProcessStartInfo(Path.Combine(target, "CineScout.exe")) With {.UseShellExecute = False, .WorkingDirectory = target})?.Dispose()
+        Dim wanted = ask IsNot Nothing AndAlso ask.WaitOne(0)
+        held?.Dispose() : ask?.Dispose()
+        If start OrElse wanted Then Process.Start(New ProcessStartInfo(Path.Combine(target, "CineScout.exe")) With {.UseShellExecute = False, .WorkingDirectory = target, .Arguments = If(after = "background" AndAlso Not wanted, "--background", "")})?.Dispose()
     End Sub
 
     Private Sub RemoveUpdate()
@@ -254,8 +271,8 @@ Public Module Program
             Using f As New ServerForm(New Settings(), New PortableServer(Path.Combine(dir, "none")), Sub(w) Return)
                 f.Show() : Pump(300) : f.Demo() : Pump(200) : Snap(f, Path.Combine(dir, "server-" & tag & ".png"))
             End Using
-            Using f As New DownloadsForm(New Settings(), DemoDownloads(el), Sub(d) Return)
-                f.Show() : Pump(300) : f.Demo() : Pump(200) : Snap(f, Path.Combine(dir, "downloads-" & tag & ".png"))
+            Using f As New MainForm(New Settings With {.Discover = False, .Net = NetMode.WireGuard})
+                f.DemoMode() : f.Show() : Pump(300) : f.Demo(found, Conn, Nothing) : f.DemoNet() : f.DemoDownloads(DemoDownloads(el)) : Pump(200) : Snap(f, Path.Combine(dir, "downloads-" & tag & ".png"))
             End Using
             Using f As New NetworkForm(New Settings(), Function() Task.CompletedTask)
                 f.Show() : Pump(300) : f.Demo() : Pump(200) : Snap(f, Path.Combine(dir, "network-" & tag & ".png"))
@@ -269,17 +286,17 @@ Public Module Program
             Using f As New ServerForm(New Settings With {.ServerOnly = True, .WithWindows = 2}, New PortableServer(Path.Combine(dir, "none")), Sub(w) Return)
                 f.Show() : Pump(300) : f.Demo() : Pump(200) : Snap(f, Path.Combine(dir, "server-only-" & tag & ".png"))
             End Using
-            Using f As New SettingsForm(New Settings With {.Language = tag, .SyncOn = True}, Sub() Return, Function() Task.CompletedTask)
+            Using f As New SettingsForm(New Settings With {.Language = tag, .SyncOn = True}, Function() Task.CompletedTask)
                 f.Show() : Pump(300) : Snap(f, Path.Combine(dir, "settings-" & tag & ".png"))
             End Using
-            Using f As New PhoneForm(Pairing.Create("http://192.168.1.10:9696", "example"), "192.168.1.10", True)
-                f.Show() : Pump(300) : Snap(f, Path.Combine(dir, "phone-" & tag & ".png"))
+            Using f As New ConnectForm(Pairing.Create("http://192.168.1.10:9696", "example"), "192.168.1.10", True, Nothing)
+                f.Show() : f.Demo() : Pump(300) : Snap(f, Path.Combine(dir, "phone-" & tag & ".png"))
             End Using
         Next
     End Sub
 
     ''' <summary>A drawn skyline, so that no picture of a real film is needed.</summary>
-    Private Function Scene(n As Integer, Optional w As Integer = 480, Optional h As Integer = 270) As Bitmap
+    Friend Function Scene(n As Integer, Optional w As Integer = 480, Optional h As Integer = 270) As Bitmap
         Dim b As New Bitmap(w, h), rnd As New Random(n + 7), hue = {Color.FromArgb(214, 140, 84), Color.FromArgb(74, 132, 158), Color.FromArgb(150, 96, 140), Color.FromArgb(96, 146, 110)}(n Mod 4)
         Using g = Graphics.FromImage(b), sky As New Drawing2D.LinearGradientBrush(New Rectangle(0, 0, w, h), Look.Mix(hue, Color.Black, 0.55), hue, 90)
             g.FillRectangle(sky, 0, 0, w, h)
@@ -302,7 +319,8 @@ Public Module Program
 
     Private Function DemoDownloads(el As Boolean) As DownloadManager
         Dim show = Function(t As String, s As DownloadState, size As Double, part As Double, speed As Double) New DownloadItem With {
-            .Id = "demo" & t.Length, .Item = ListParser.Parse(t)(0), .State = s, .Size = CLng(size * 1073741824), .Have = CLng(size * part * 1073741824), .Speed = CLng(speed * 1048576), .SubtitleTries = 6}
+            .Id = "demo" & t.Length, .Item = ListParser.Parse(t)(0), .State = s, .Size = CLng(size * 1073741824), .Have = CLng(size * part * 1073741824), .Speed = CLng(speed * 1048576), .SubtitleTries = 6,
+            .Seen = If(speed > 0, "203.0.113.24", ""), .SeenBy = 17, .Peers = 23}
         Dim l As New List(Of DownloadItem) From {show("Nosferatu (1922)", DownloadState.Waiting, 0, 0, 0), show("The Lone Ranger S01E03", DownloadState.Finding, 0, 0, 0), show("Metropolis (1927)", DownloadState.Loading, 9.8, 0.62, 6.4),
             show("The General (1926)", DownloadState.Paused, 4.1, 0.27, 0), show("Night of the Living Dead (1968)", DownloadState.Done, 5.5, 1, 0)}
         l(4).Subtitles.AddRange({"a.el.srt", "a.en.srt"})

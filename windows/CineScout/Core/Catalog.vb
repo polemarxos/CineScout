@@ -10,7 +10,7 @@ Imports System.Threading.Tasks
 Public Enum CatalogKind
     Popular
     Newest
-    Featured
+    Best
 End Enum
 
 Public Class CatalogEntry
@@ -22,6 +22,20 @@ Public Class CatalogEntry
     Public Property Rating As String = ""
     Public Property Description As String = ""
     Public Property Genres As String = ""
+    Public Property Released As Date?
+    Public Property Popularity As Double
+    ''' <summary>Only for my list: the title it stands for, the line below it and its state.</summary>
+    Public Property Item As MediaItem
+    Public Property Note As String = ""
+    Public Property Badge As String = ""
+    Public Property BadgeKind As Integer
+
+    ''' <summary>Titles from a plain text list have no IMDb number yet.</summary>
+    Public ReadOnly Property Key As String
+        Get
+            Return If(Imdb <> "", Imdb, Title & "|" & Year)
+        End Get
+    End Property
 
     Public Function ToItem() As MediaItem
         Return New MediaItem With {.Title = Title, .Year = Year, .Kind = Kind, .ImdbId = Imdb}
@@ -49,23 +63,82 @@ Public Module Catalog
 
     Public ReadOnly Genres As String() = {"Action", "Adventure", "Animation", "Biography", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "History", "Horror", "Mystery", "Romance", "Sci-Fi", "Sport", "Thriller", "War", "Western"}
 
-    Public Function ListUrl(kind As MediaKind, list As CatalogKind, genre As String, search As String, skip As Integer) As String
+    Private Const PageSize As Integer = 50
+
+    Public Function ListUrl(kind As MediaKind, list As CatalogKind, genre As String, search As String, skip As Integer, Optional year As Integer = 0) As String
         Dim type = If(kind = MediaKind.Series, "series", "movie")
         If search <> "" Then Return $"{Base}/catalog/{type}/top/search={Uri.EscapeDataString(search)}.json"
-        Dim id = {"top", "year", "imdbRating"}(CInt(list))
         Dim extra As New List(Of String)
         If list = CatalogKind.Newest Then
-            extra.Add("genre=" & Date.Now.Year.ToString(CultureInfo.InvariantCulture))
+            extra.Add("genre=" & year.ToString(CultureInfo.InvariantCulture))
         ElseIf genre <> "" Then
             extra.Add("genre=" & Uri.EscapeDataString(genre))
         End If
         If skip > 0 Then extra.Add("skip=" & skip.ToString(CultureInfo.InvariantCulture))
-        Return $"{Base}/catalog/{type}/{id}" & If(extra.Count > 0, "/" & String.Join("&", extra), "") & ".json"
+        Return $"{Base}/catalog/{type}/{If(list = CatalogKind.Newest, "year", "top")}" & If(extra.Count > 0, "/" & String.Join("&", extra), "") & ".json"
     End Function
 
-    ''' <summary>Raw is how many the server sent, which is what the next page skips.</summary>
-    Public Async Function ListAsync(kind As MediaKind, list As CatalogKind, genre As String, search As String, skip As Integer, ct As CancellationToken) As Task(Of (Items As List(Of CatalogEntry), Raw As Integer))
-        Return Parse(Await Http.GetStringAsync(ListUrl(kind, list, genre, search, skip), ct).ConfigureAwait(False), kind, Date.UtcNow)
+    ''' <summary>
+    ''' One part of a list, really in order, and whether there is more. The source sends its pages in an order of its own, so enough pages are read
+    ''' together and sorted here: popular in parts of 200, best rated among the 500 most watched, newest one whole year after the other.
+    ''' </summary>
+    Public Async Function ListAsync(kind As MediaKind, list As CatalogKind, genre As String, search As String, part As Integer, ct As CancellationToken) As Task(Of (Items As List(Of CatalogEntry), More As Boolean))
+        Dim now = Date.UtcNow
+        If search <> "" Then Return (SortFound((Await PageAsync(ListUrl(kind, list, "", search, 0), kind, now, ct).ConfigureAwait(False)).Items, search, list), False)
+        Dim year = Date.Now.Year - part, count = {4, 12, 10}(CInt(list)), first = If(list = CatalogKind.Popular, part * count, 0)
+        Dim all As New List(Of CatalogEntry), more = True
+        ' Four at a time; a page with nothing in it is the end.
+        For i = first To first + count - 1 Step 4
+            Dim some = Enumerable.Range(i, Math.Min(4, first + count - i)).Select(Function(n) PageAsync(ListUrl(kind, list, genre, "", n * PageSize, year), kind, now, ct)).ToArray()
+            For Each p In Await Task.WhenAll(some).ConfigureAwait(False)
+                all.AddRange(p.Items)
+                If p.Raw = 0 Then more = False
+            Next
+            If Not more Then Exit For
+        Next
+        If list = CatalogKind.Newest Then more = part < 40
+        If list = CatalogKind.Best Then more = False
+        Return (Sort(all, list, genre, year), more)
+    End Function
+
+    ''' <summary>The order that the name of the list promises.</summary>
+    Public Function Sort(all As IEnumerable(Of CatalogEntry), list As CatalogKind, genre As String, year As Integer) As List(Of CatalogEntry)
+        Dim one = all.DistinctBy(Function(e) e.Imdb)
+        Select Case list
+            Case CatalogKind.Newest
+                ' The source also sends a few of other years. What has no day comes last in its year.
+                Return one.Where(Function(e) e.Year = year AndAlso (genre = "" OrElse e.Genres.Split(", ").Contains(genre))).
+                    OrderByDescending(Function(e) If(e.Released, Date.MinValue)).ThenByDescending(Function(e) e.Popularity).ToList()
+            Case CatalogKind.Best
+                Return one.Where(Function(e) Stars(e) > 0).OrderByDescending(Function(e) Stars(e)).ThenByDescending(Function(e) e.Popularity).ToList()
+            Case Else
+                Return one.OrderByDescending(Function(e) e.Popularity).ToList()
+        End Select
+    End Function
+
+    ''' <summary>A search: as the source sends it (best match first), newest first, or oldest first. What only resembles the words comes last.</summary>
+    Public Function SortFound(all As List(Of CatalogEntry), search As String, list As CatalogKind) As List(Of CatalogEntry)
+        If list = CatalogKind.Popular Then Return all
+        Dim q = TextTools.Normalize(search).Replace(" ", "")
+        Dim o = all.OrderBy(Function(e) If(TextTools.Normalize(e.Title).Replace(" ", "").Contains(q), 0, 1))
+        Return If(list = CatalogKind.Newest, o.ThenByDescending(Function(e) e.Year), o.ThenBy(Function(e) If(e.Year = 0, 9999, e.Year))).ToList()
+    End Function
+
+    Private Function Stars(e As CatalogEntry) As Double
+        Dim d As Double
+        Return If(Double.TryParse(e.Rating, NumberStyles.Float, CultureInfo.InvariantCulture, d), d, 0)
+    End Function
+
+    Private ReadOnly Pages As New Concurrent.ConcurrentDictionary(Of String, (At As Date, Items As List(Of CatalogEntry), Raw As Integer))
+
+    ''' <summary>Raw is how many the server sent. A page is kept for half an hour, so changing between lists is quick.</summary>
+    Private Async Function PageAsync(url As String, kind As MediaKind, now As Date, ct As CancellationToken) As Task(Of (Items As List(Of CatalogEntry), Raw As Integer))
+        Dim have As (At As Date, Items As List(Of CatalogEntry), Raw As Integer) = Nothing
+        If Pages.TryGetValue(url, have) AndAlso (now - have.At).TotalMinutes < 30 Then Return (have.Items, have.Raw)
+        Dim p = Parse(Await Http.GetStringAsync(url, ct).ConfigureAwait(False), kind, now)
+        If Pages.Count > 300 Then Pages.Clear()
+        Pages(url) = (now, p.Items, p.Raw)
+        Return p
     End Function
 
     Public Function Parse(json As String, kind As MediaKind, now As Date) As (Items As List(Of CatalogEntry), Raw As Integer)
@@ -75,12 +148,10 @@ Public Module Catalog
         For Each n In arr
             Dim o = TryCast(n, JsonObject)
             If o Is Nothing Then Continue For
-            ' Films that are not out yet can't be found anywhere, so they are left out.
-            If kind = MediaKind.Movie AndAlso o.ContainsKey("released") Then
-                Dim d As Date
-                If Not Date.TryParse(If(o("released")?.ToString(), ""), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, d) OrElse d > now Then Continue For
-            End If
             Dim e = Entry(o, kind)
+            ' What is not out yet can't be found anywhere, so it is left out.
+            If (e.Released.HasValue AndAlso e.Released.Value > now) OrElse e.Year > now.Year Then Continue For
+            If kind = MediaKind.Movie AndAlso o.ContainsKey("released") AndAlso Not e.Released.HasValue Then Continue For
             If e.Title <> "" AndAlso e.Imdb.StartsWith("tt", StringComparison.Ordinal) Then res.Add(e)
         Next
         Return (res, arr.Count)
@@ -91,8 +162,12 @@ Public Module Catalog
         Dim y = Regex.Match(If(s("year") <> "", s("year"), s("releaseInfo")), "\d{4}")
         Dim g = TryCast(If(o("genres"), o("genre")), JsonArray)
         Dim id = If(s("imdb_id") <> "", s("imdb_id"), s("id"))
+        Dim day As Date, pop As Double
+        Dim known = Date.TryParse(s("released"), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, day)
+        Double.TryParse(If(TryCast(o("popularities"), JsonObject)?("moviedb")?.ToString(), ""), NumberStyles.Float, CultureInfo.InvariantCulture, pop)
         Return New CatalogEntry With {
             .Imdb = id, .Title = s("name"), .Year = If(y.Success, Integer.Parse(y.Value), 0), .Kind = kind, .Poster = PosterUrl(id),
+            .Released = If(known, day, CType(Nothing, Date?)), .Popularity = pop,
             .Rating = s("imdbRating"), .Description = s("description"), .Genres = If(g Is Nothing, "", String.Join(", ", g.Select(Function(x) x?.ToString())))}
     End Function
 

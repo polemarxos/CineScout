@@ -1,6 +1,7 @@
 package com.polemarxos.cinescout
 
 import android.content.Intent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -11,6 +12,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -24,12 +27,17 @@ import java.io.File
 fun DownloadsScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    /** "" = not asked yet, null = no answer. Asked through the very same way that the torrents take. */
+    var address by remember { mutableStateOf<String?>(if (m.offline) m.demoAddress else "") }
+    val some = Downloads.items.any { it.active }
+    LaunchedEffect(some, m.wgOn) { if (!m.offline) while (some) { address = try { NetEngine.check() } catch (_: java.io.IOException) { null }; kotlinx.coroutines.delay(if (address == null) 8000 else 30_000) } }
     var gone by remember { mutableStateOf<Download?>(null) }
     Scaffold(snackbarHost = { SnackbarHost(snack) }, topBar = { TopAppBar(title = { Text(stringResource(R.string.downloads)) }) }, bottomBar = nav) { pad ->
         if (Downloads.items.isEmpty()) Column(Modifier.padding(pad).fillMaxSize().padding(40.dp), Arrangement.Center, Alignment.CenterHorizontally) {
             Icon(Icons.Default.Download, null, Modifier.size(64.dp), tint = Dim)
             Text(stringResource(R.string.dl_none), Modifier.padding(top = 16.dp), color = Dim, textAlign = TextAlign.Center)
         } else LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+            if (Downloads.items.any { it.active }) item(key = "ip") { AddressCard(m, address) }
             items(Downloads.items, key = { it.id }) { d ->
                 val ready = d.state == Load.DONE
                 fun play() {
@@ -46,6 +54,11 @@ fun DownloadsScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () -
                     supportingContent = {
                         Column {
                             Text(Downloads.status(ctx, d), color = if (ready) Good else if (d.state == Load.FAILED) Bad else Dim)
+                            if (d.active && d.state != Load.WAITING) {
+                                val same = address.isNullOrEmpty() || address!!.startsWith(d.seen + " ")
+                                Text(if (d.seen.isEmpty()) stringResource(R.string.ip_nobody) else "IP " + listOf(d.seen, d.seenElse).filter(String::isNotEmpty).joinToString(", ") + " · " + stringResource(R.string.ip_by, d.seenBy),
+                                    color = if (d.seen.isEmpty()) Dim else if (m.wgOn && same && d.seenElse.isEmpty()) Good else Tan, style = MaterialTheme.typography.bodySmall)
+                            }
                             if (d.state == Load.LOADING || (d.state == Load.PAUSED && d.percent > 0)) LinearProgressIndicator({ d.percent / 100f }, Modifier.fillMaxWidth().padding(top = 8.dp))
                         }
                     },
@@ -69,5 +82,18 @@ fun DownloadsScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () -
                     TextButton({ gone = null }) { Text(stringResource(R.string.cancel)) }
                 }
             })
+    }
+}
+
+/** Under which address the torrents go out, and what that means. */
+@Composable
+private fun AddressCard(m: AppModel, address: String?) {
+    val c = if (address == "") Dim else if (address == null) Bad else if (m.wgOn) Good else Tan
+    Row(Modifier.fillMaxWidth().padding(16.dp, 0.dp, 16.dp, 8.dp).clip(RoundedCornerShape(12.dp)).background(Panel).padding(14.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(if (m.wgOn) Icons.Default.VpnLock else Icons.Default.Public, null, tint = c); Spacer(Modifier.width(12.dp))
+        Column {
+            Text(if (address == "") stringResource(R.string.ip_checking) else if (address == null) stringResource(R.string.ip_silent) else stringResource(R.string.ip_torrents, address), style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(if (!m.wgOn) R.string.ip_normal else if (address == null) R.string.ip_waits else R.string.ip_only_wg), color = Dim, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }

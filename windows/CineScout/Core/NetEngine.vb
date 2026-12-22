@@ -44,6 +44,9 @@ Public Class EngineJob
     Public Property Have As Long
     Public Property Speed As Long
     Public Property Peers As Integer
+    Public Property Seen As String = ""
+    Public Property SeenBy As Integer
+    Public Property SeenElse As String = ""
 End Class
 
 ''' <summary>
@@ -96,7 +99,7 @@ Public Module NetEngine
     End Class
 
     Public Function Handler(Optional redirects As Boolean = True) As HttpMessageHandler
-        Return New DebugLog.HttpNotes(New HttpClientHandler With {.AllowAutoRedirect = redirects, .UseProxy = True, .Proxy = New Route()})
+        Return New DebugLog.HttpNotes(New HttpClientHandler With {.AllowAutoRedirect = redirects, .AutomaticDecompression = DecompressionMethods.All, .UseProxy = True, .Proxy = New Route()})
     End Function
 
     Public Function IsHome(host As String) As Boolean
@@ -295,7 +298,8 @@ Public Module NetEngine
             Dim n = Await CallAsync(HttpMethod.Get, "/jobs", Nothing, cts.Token).ConfigureAwait(False)
             Return n("jobs").AsArray().ToDictionary(Function(j) j("id").ToString(), Function(j) New EngineJob With {
                 .State = j("state").ToString(), .ErrorCode = j("error").ToString(), .Detail = j("detail").ToString(), .File = j("file").ToString(),
-                .Size = j("size").GetValue(Of Long)(), .Have = j("have").GetValue(Of Long)(), .Speed = j("speed").GetValue(Of Long)(), .Peers = j("peers").GetValue(Of Integer)()})
+                .Size = j("size").GetValue(Of Long)(), .Have = j("have").GetValue(Of Long)(), .Speed = j("speed").GetValue(Of Long)(), .Peers = j("peers").GetValue(Of Integer)(),
+                .Seen = If(j("seen")?.ToString(), ""), .SeenBy = If(j("seenBy")?.GetValue(Of Integer)(), 0), .SeenElse = If(j("others")?.ToString(), "")})
         End Using
     End Function
 

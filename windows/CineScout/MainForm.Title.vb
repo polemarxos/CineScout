@@ -48,19 +48,21 @@ Partial Public Class MainForm
     ''' <summary>Back to the whole wall of posters.</summary>
     Private Sub ClosePicked()
         If _cts IsNot Nothing Then Return
-        _picked = Nothing : grid.Choose(-1) : ShowItem() : grid.Focus()
+        Dim g = If(_discover, grid, mine)
+        If _discover Then _picked = Nothing Else _mine = Nothing
+        g.Choose(-1) : ShowItem() : g.Focus()
     End Sub
 
     ' The page is there only when there is a title to show.
     Private Sub ArrangePages()
         Dim open = Current IsNot Nothing
-        bClose.Visible = _discover
-        Dim a = If(Not open, 100.0F, If(_discover, 42.0F, 40.0F))
+        Dim a = If(Not open, 100.0F, 42.0F)
         If body.ColumnStyles(0).Width <> a Then
             body.SuspendLayout()
             body.ColumnStyles(0).Width = a : body.ColumnStyles(1).Width = 100 - a
             body.ResumeLayout()
-            If open AndAlso _discover Then grid.Reveal()
+            Dim wallNow = If(_discover, grid, mine)
+            If open Then wallNow.Reveal()
         End If
         pDetail.Visible = open
     End Sub

@@ -88,7 +88,6 @@ Partial Public Class MainForm
         Dim it = Library.Copy(e.Item), have = _set.Items.FirstOrDefault(Function(x) x.Key() = it.Key())
         _picked = If(have, it)
         ShowItem()
-        If _client IsNot Nothing AndAlso Not _cache.ContainsKey(it.Key()) Then SearchClick(Me, EventArgs.Empty)
     End Sub
 
     Private Async Function NetworkReadyAsync() As Task(Of Boolean)
@@ -99,7 +98,11 @@ Partial Public Class MainForm
 
     ' ---- a whole season
 
+    Private _seasonBusy As Boolean
+    Private ReadOnly _seasonText As String = L("Download season", "Λήψη σεζόν")
+
     Private Async Sub SeasonClick(o As Object, e As EventArgs)
+        If _seasonBusy Then _cts?.Cancel() : Return
         Dim it = Current, s = TryCast(cSeason.SelectedItem, SeasonEntry)
         If it Is Nothing OrElse s Is Nothing OrElse _shown Is Nothing OrElse _client Is Nothing OrElse _cts IsNot Nothing Then Return
         Dim todo = _shown.Where(Function(x) x.Season = s.Number AndAlso (Not x.Aired.HasValue OrElse x.Aired.Value <= Date.UtcNow)).
@@ -108,7 +111,7 @@ Partial Public Class MainForm
         If Not Agreed() Then Return
         Dim name = Library.Copy(it, s.Number, 0).Display()
         Dim plan As New List(Of (Item As MediaItem, Rel As Release)), pack As Release = Nothing, packTarget As DownloadTarget = Nothing
-        _cts = New CancellationTokenSource()
+        _cts = New CancellationTokenSource() : _seasonBusy = True
         bar.Value = 0 : bar.Maximum = todo.Count + 1 : bar.Style = ProgressBarStyle.Blocks : bar.Visible = True
         Buttons()
         Try
@@ -133,7 +136,7 @@ Partial Public Class MainForm
             Dim failed = 0
             For Each x In plan
                 Try
-                    _down.Add(x.Item, x.Rel.Title, If(packTarget, Await _client.ResolveAsync(x.Rel, _cts.Token)), DownloadsForm.Root(_set))
+                    _down.Add(x.Item, x.Rel.Title, If(packTarget, Await _client.ResolveAsync(x.Rel, _cts.Token)), DownloadsPage.Root(_set))
                 Catch ex As Exception When (TypeOf ex Is ProwlarrException OrElse TypeOf ex Is Net.Http.HttpRequestException) AndAlso Not _cts.IsCancellationRequested
                     failed += 1
                 End Try
@@ -145,7 +148,7 @@ Partial Public Class MainForm
         Catch ex As Exception
             If Not _closing Then Say(Ui.Explain(ex), True)
         Finally
-            _cts.Dispose() : _cts = Nothing
+            _cts.Dispose() : _cts = Nothing : _seasonBusy = False
             If Not _closing Then bar.Visible = False : Buttons()
         End Try
     End Sub
@@ -185,7 +188,6 @@ Partial Public Class MainForm
         If _trayItem Is Nothing OrElse _cts IsNot Nothing OrElse Not CanFocus Then Return
         ShowTab(True)
         _picked = _trayItem : ShowItem()
-        If _client IsNot Nothing AndAlso Not _cache.ContainsKey(_trayItem.Key()) Then SearchClick(Me, EventArgs.Empty)
         _trayItem = Nothing
     End Sub
 
@@ -194,7 +196,7 @@ Partial Public Class MainForm
     Private Sub SettingsClick(o As Object, e As EventArgs)
         Dim lang = Ui.Greek, tmdb = _set.TmdbKey
         Dim f As SettingsForm = Nothing
-        f = New SettingsForm(_set, Sub() ConnectPhone(f), Function() SaveLogAsync(f))
+        f = New SettingsForm(_set, Function() SaveLogAsync(f))
         f.ShowDialog(Me) : f.Dispose()
         Catalog.SubtitleLanguages = _set.Languages()
         DebugLog.Enabled = _set.DebugLog
@@ -215,7 +217,7 @@ Partial Public Class MainForm
             Return
         End If
         Dim text = PairText(ip)
-        Using f As New PhoneForm(text, ip, text.Contains("&k="))
+        Using f As New ConnectForm(text, ip, text.Contains("&k="), _sync)
             f.ShowDialog(owner)
         End Using
     End Sub

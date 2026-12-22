@@ -56,7 +56,7 @@ Public Class ServerForm
         bOpen = Ui.Btn(L("Open Prowlarr", "Άνοιγμα Prowlarr"), Sub() _tools.Open.Invoke())
         bFire = Ui.Btn(L("Allow in the Windows firewall", "Άδεια στο τείχος προστασίας"), AddressOf FireClick)
         bFire.Visible = False : lFire.Visible = False : lFire.MaximumSize = New Size(640, 0)
-        bPhone = Ui.Btn(L("Connect phone…", "Σύνδεση κινητού…"), AddressOf PhoneClick)
+        bPhone = Ui.Btn(L("Connect Android…", "Σύνδεση Android…"), AddressOf PhoneClick)
         bPass = Ui.Btn(L("New password", "Νέος κωδικός"), AddressOf PassClick)
         bImport = Ui.Btn(L("Import settings…", "Εισαγωγή ρυθμίσεων…"), AddressOf ImportClick)
         bBackup = Ui.Btn(L("Save backup…", "Αποθήκευση αντιγράφου…"), AddressOf BackupClick)
@@ -463,30 +463,99 @@ Public Class ServerForm
     End Sub
 End Class
 
-Public Class PhoneForm
+''' <summary>The two ways to connect: four digits for a TV or a box without a camera, a QR code for a phone.</summary>
+Public Class ConnectForm
     Inherits Form
 
-    Private ReadOnly lMsg As Label = Ui.Lbl("", Ui.Dim2)
+    Private ReadOnly lMsg As Label = Ui.Lbl("", Ui.Dim2), lDigits As Label = Ui.Lbl("", Ui.Tan, 40, True), lLeft As Label = Ui.Lbl("", Ui.Dim2)
+    Private ReadOnly bNew As Button
+    Private ReadOnly _sync As SyncServer
+    Private ReadOnly _timer As New System.Windows.Forms.Timer With {.Interval = 500}
+    Private _code As TempCode
+    Private _joined As Boolean
 
-    Public Sub New(code As String, ip As String, server As Boolean)
+    Public Sub New(code As String, ip As String, server As Boolean, sync As SyncServer)
+        _sync = sync
         Ui.Dress(Me)
-        Text = L("Connect phone", "Σύνδεση κινητού")
+        Text = L("Connect Android", "Σύνδεση Android")
         FormBorderStyle = FormBorderStyle.FixedDialog : MaximizeBox = False : MinimizeBox = False : StartPosition = FormStartPosition.CenterParent
         Dim img As Image
         Using g As New QRCodeGenerator(), d = g.CreateQrCode(code, QRCodeGenerator.ECCLevel.M)
             img = Image.FromStream(New MemoryStream(New PngByteQRCode(d).GetGraphic(8)))
         End Using
-        Dim how = Ui.Lbl(L("In CineScout on the phone: Settings, Scan QR code. The phone must be on the same Wi-Fi.", "Στο CineScout του κινητού: Ρυθμίσεις, Σάρωση QR. Το κινητό πρέπει να είναι στο ίδιο Wi-Fi.") & vbCrLf &
-            If(server, L("It connects the searches and the sync.", "Συνδέει τις αναζητήσεις και τον συγχρονισμό."), L("It connects only the sync, because Prowlarr is not open to the home network.", "Συνδέει μόνο τον συγχρονισμό, γιατί το Prowlarr δεν είναι ανοιχτό στο δίκτυο του σπιτιού.")))
-        Dim warn = Ui.Lbl(L("The code contains your keys. Don't share a picture of it.", "Ο κωδικός περιέχει τα κλειδιά σου. Μη μοιράζεσαι φωτογραφία του."), Ui.Tan)
-        For Each x In {how, warn, lMsg}
-            x.MaximumSize = New Size(400, 0)
+        bNew = Ui.Btn(L("New code", "Νέος κωδικός"), Sub() NewCode())
+        lDigits.Margin = New Padding(0, 2, 0, 0) : lDigits.AccessibleName = L("Four-digit code", "Τετραψήφιος κωδικός")
+        Dim tv = Ui.Stack(Head(L("TV, or any device", "Τηλεόραση ή όποια συσκευή")),
+            Wide(L("In CineScout on the TV or phone: Settings, Type the 4 digits.", "Στο CineScout της τηλεόρασης ή του κινητού: Ρυθμίσεις, Γράψε τα 4 ψηφία.")),
+            lDigits, lLeft, bNew,
+            Wide(L("If it asks for the address of this computer: ", "Αν ζητήσει τη διεύθυνση αυτού του υπολογιστή: ") & ip))
+        Dim phone = Ui.Stack(Head(L("Phone with a camera", "Κινητό με κάμερα")),
+            Wide(L("In CineScout on the phone: Settings, Scan QR code.", "Στο CineScout του κινητού: Ρυθμίσεις, Σάρωση QR.")),
+            New PictureBox With {.Image = img, .SizeMode = PictureBoxSizeMode.Zoom, .Size = New Size(230, 230), .BackColor = Color.White, .Margin = New Padding(0, 6, 0, 6)},
+            Wide(L("The picture contains your keys. Don't share it.", "Η εικόνα περιέχει τα κλειδιά σου. Μην τη μοιράζεσαι.")))
+        For Each x In {tv, phone}
+            x.BackColor = Ui.Panel : x.Padding = New Padding(16, 12, 16, 12) : x.Dock = DockStyle.Fill : x.Margin = New Padding(0, 0, If(x Is tv, 12, 0), 12)
         Next
-        Dim s = Ui.Stack(how, New PictureBox With {.Image = img, .SizeMode = PictureBoxSizeMode.Zoom, .Size = New Size(340, 340), .BackColor = Color.White}, warn,
-            Ui.Flow(Ui.Btn(L("Close", "Κλείσιμο"), Sub() Close(), True), Ui.Btn(L("Copy code", "Αντιγραφή κωδικού"), Sub() Clipboard.SetText(code)), Ui.Btn(L("It doesn't connect", "Δεν συνδέεται"), Sub() Allow())), lMsg)
+        Dim two As New TableLayoutPanel With {.AutoSize = True, .AutoSizeMode = AutoSizeMode.GrowAndShrink, .ColumnCount = 2, .RowCount = 1, .Margin = New Padding(0)}
+        two.Controls.Add(tv, 0, 0) : two.Controls.Add(phone, 1, 0)
+        Dim how = Ui.Lbl(L("The device must be on the same home network. ", "Η συσκευή πρέπει να είναι στο ίδιο δίκτυο του σπιτιού. ") &
+            If(server, L("It connects the searches and the sync.", "Συνδέει τις αναζητήσεις και τον συγχρονισμό."), L("It connects only the sync, because Prowlarr is not open to the home network.", "Συνδέει μόνο τον συγχρονισμό, γιατί το Prowlarr δεν είναι ανοιχτό στο δίκτυο του σπιτιού.")), Ui.Dim2)
+        For Each x In {how, lMsg}
+            x.MaximumSize = New Size(600, 0)
+        Next
+        Dim s = Ui.Stack(how, two, lMsg, Ui.Flow(Ui.Btn(L("Close", "Κλείσιμο"), Sub() Close(), True), Ui.Btn(L("Copy as text", "Αντιγραφή ως κείμενο"), Sub() Clipboard.SetText(code)),
+            Ui.Btn(L("It doesn't connect", "Δεν συνδέεται"), Sub() Allow())))
         s.Padding = New Padding(18)
         Controls.Add(s)
+        If _sync IsNot Nothing Then AddHandler _sync.Joined, AddressOf Joined
+        NewCode()
         Ui.Fit(Me, s)
+        AddHandler _timer.Tick, Sub() Tell()
+        _timer.Start()
+    End Sub
+
+    Private Shared Function Head(t As String) As Label
+        Return Ui.Lbl(t, size:=12, bold:=True)
+    End Function
+
+    Private Shared Function Wide(t As String) As Label
+        Dim x = Ui.Lbl(t, Ui.Dim2) : x.MaximumSize = New Size(260, 0)
+        Return x
+    End Function
+
+    Private Sub NewCode()
+        _code = New TempCode() : _joined = False
+        If _sync IsNot Nothing Then _sync.Code = _code
+        lDigits.Text = String.Join(" ", _code.Digits.ToCharArray())
+        Tell()
+    End Sub
+
+    Private Sub Tell()
+        If _joined Then Return
+        ' Time that ran out brings new digits; wrong tries do not, so that nobody can go on guessing.
+        If Date.UtcNow >= _code.Until Then NewCode() : Return
+        Dim t = _code.Until - Date.UtcNow
+        lLeft.ForeColor = If(_code.Alive, Ui.Dim2, Ui.Tan)
+        lLeft.Text = If(_code.Alive, L($"Works for {t.Minutes}:{t.Seconds:00} more", $"Ισχύει για {t.Minutes}:{t.Seconds:00} ακόμα"), L("Too many wrong tries. Press New code.", "Πολλές λάθος προσπάθειες. Πάτησε «Νέος κωδικός»."))
+        If Not _code.Alive Then lDigits.Text = "– – – –"
+    End Sub
+
+    Private Sub Joined(name As String)
+        If IsDisposed OrElse Not IsHandleCreated Then Return
+        BeginInvoke(Sub()
+                        _joined = True
+                        lDigits.Text = "✓" : lLeft.ForeColor = Ui.Good : lLeft.Text = L("Connected: ", "Συνδέθηκε: ") & name
+                    End Sub)
+    End Sub
+
+    Friend Sub Demo()
+        _timer.Stop() : lDigits.Text = "4 0 7 2" : lLeft.Text = L("Works for 4:31 more", "Ισχύει για 4:31 ακόμα")
+    End Sub
+
+    Protected Overrides Sub OnFormClosed(e As FormClosedEventArgs)
+        MyBase.OnFormClosed(e)
+        _timer.Dispose()
+        If _sync IsNot Nothing Then RemoveHandler _sync.Joined, AddressOf Joined : _sync.Code = Nothing
     End Sub
 
     ''' <summary>The only step that needs administrator rights, and only if the user presses it.</summary>

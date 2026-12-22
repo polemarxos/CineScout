@@ -29,7 +29,7 @@ Partial Public Class MainForm
         If _sync Is Nothing Then
             Try
                 LoadTable()
-                _sync = New SyncServer(_set.SyncKey, If(_set.SyncPort > 0, _set.SyncPort, 9797), AddressOf MergeAsync) With {.Find = AddressOf Here, .Pair = AddressOf AskPhoneAsync}
+                _sync = New SyncServer(_set.SyncKey, If(_set.SyncPort > 0, _set.SyncPort, 9797), AddressOf MergeAsync) With {.Find = AddressOf Here, .Pair = AddressOf AskPhoneAsync, .CodeText = AddressOf PairText}
                 If _set.SyncPort <> _sync.Port Then _set.SyncPort = _sync.Port : SaveNow()
                 DebugLog.Write("home", "answers phones on port " & _sync.Port)
             Catch ex As IOException
@@ -110,8 +110,11 @@ Partial Public Class MainForm
 
     Private ReadOnly _noted As New Dictionary(Of String, String)
 
+    Private ReadOnly _seenNoted As New HashSet(Of String)
+
     Private Sub NoteDownloads()
         For Each d In _down.Items
+            If d.Seen <> "" AndAlso _seenNoted.Add(d.Id & d.Seen & d.SeenElse) Then DebugLog.Write("download", $"{d.Id}: {d.SeenBy} others see this computer as {d.Seen}{If(d.SeenElse = "", "", ", some as " & d.SeenElse)}")
             Dim t = d.State.ToString() & If(d.State = DownloadState.Failed, " " & d.ErrorCode & " " & d.ErrorText, If(d.State = DownloadState.Done, $" with {d.Subtitles.Count} subtitles, tries {d.SubtitleTries}", "")), old = ""
             If _noted.TryGetValue(d.Id, old) AndAlso old = t Then Continue For
             _noted(d.Id) = t

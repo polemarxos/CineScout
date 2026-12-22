@@ -63,20 +63,23 @@ fun DiscoverScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             UpdateCard(m)
             OutlinedTextField(
-                m.wallSearch, { m.wallSearch = it; if (it.isEmpty()) m.loadWall(true) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), singleLine = true,
+                m.wallSearch, { m.typed(it) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), singleLine = true,
                 placeholder = { Text(stringResource(R.string.find)) }, leadingIcon = { Icon(Icons.Default.Search, null) },
-                trailingIcon = if (m.wallSearch.isEmpty()) null else ({ IconButton({ m.wallSearch = ""; m.loadWall(true) }) { Icon(Icons.Default.Close, stringResource(R.string.clear_text)) } }),
+                trailingIcon = if (m.wallSearch.isEmpty()) null else ({ IconButton({ m.typed("") }) { Icon(Icons.Default.Close, stringResource(R.string.clear_text)) } }),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus(); m.loadWall(true) }),
             )
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(16.dp, 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 FilterChip(!m.wallSeries, { m.wallSeries = false; m.loadWall(true) }, { Text(stringResource(R.string.movies)) })
                 FilterChip(m.wallSeries, { m.wallSeries = true; m.loadWall(true) }, { Text(stringResource(R.string.series_many)) })
                 VerticalDivider(Modifier.height(24.dp))
-                listOf(R.string.popular, R.string.newest, R.string.recommended).forEachIndexed { i, t ->
+                // A search has no numbers about popularity or stars, so it offers the orders that it can keep.
+                if (m.wallSearch.isBlank()) listOf(R.string.popular, R.string.newest, R.string.best).forEachIndexed { i, t ->
                     FilterChip(m.wallList == i, { m.wallList = i; m.loadWall(true) }, { Text(stringResource(t)) })
+                } else listOf(R.string.or_match, R.string.newest, R.string.or_oldest).forEachIndexed { i, t ->
+                    FilterChip(m.foundOrder == i, { m.foundOrder = i; m.loadWall(true) }, { Text(stringResource(t)) })
                 }
-                Box {
-                    FilterChip(m.wallGenre >= 0, { genres = true }, { Text(if (m.wallGenre < 0) stringResource(R.string.genre) else names[m.wallGenre]) }, enabled = m.wallList != 1, trailingIcon = { Icon(Icons.Default.ArrowDropDown, null) })
+                if (m.wallSearch.isBlank()) Box {
+                    FilterChip(m.wallGenre >= 0, { genres = true }, { Text(if (m.wallGenre < 0) stringResource(R.string.genre) else names[m.wallGenre]) }, trailingIcon = { Icon(Icons.Default.ArrowDropDown, null) })
                     DropdownMenu(genres, { genres = false }) {
                         DropdownMenuItem({ Text(stringResource(R.string.all_genres)) }, { genres = false; m.wallGenre = -1; m.loadWall(true) })
                         names.forEachIndexed { i, t -> DropdownMenuItem({ Text(t) }, { genres = false; m.wallGenre = i; m.loadWall(true) }) }
@@ -121,17 +124,18 @@ private fun ContinueRow(m: AppModel, l: List<ContinueEntry>, start: (PlayRequest
 }
 
 @Composable
-private fun Poster(e: Entry, pictures: Boolean, go: () -> Unit) {
+fun Poster(e: Entry, pictures: Boolean, note: String = if (e.year > 0) "${e.year}" else "", badge: String = "", badgeColor: Color = Dim, go: () -> Unit) {
     Column(Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = go)) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3).clip(RoundedCornerShape(10.dp)).background(Panel), Alignment.Center) {
             Text(e.title, Modifier.padding(8.dp), color = Dim, textAlign = TextAlign.Center, maxLines = 4, style = MaterialTheme.typography.labelLarge)
             var none by remember(e.imdb) { mutableStateOf(false) }
             if (pictures) PosterImage(e.imdb) { none = true }
             if (none) Text(stringResource(R.string.no_poster), Modifier.align(Alignment.BottomCenter).padding(bottom = 26.dp), color = Dim.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall)
+            if (badge.isNotEmpty()) Text(badge, Modifier.align(Alignment.TopStart).padding(5.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xDD0C1118)).padding(6.dp, 1.dp), color = badgeColor, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
             if (e.rating.isNotEmpty()) Text("★ ${e.rating}", Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xDD0C1118)).padding(6.dp, 1.dp), color = Tan, style = MaterialTheme.typography.labelMedium)
         }
         Text(e.title, Modifier.padding(4.dp, 5.dp, 4.dp, 0.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-        Text(if (e.year > 0) "${e.year}" else "", Modifier.padding(horizontal = 4.dp), color = Dim, style = MaterialTheme.typography.labelSmall)
+        Text(note, Modifier.padding(horizontal = 4.dp), color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
     }
 }
 

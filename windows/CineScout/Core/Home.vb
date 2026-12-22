@@ -172,3 +172,54 @@ Public Class PhonePairing
         _own.Dispose()
     End Sub
 End Class
+
+''' <summary>
+''' The four digits for a TV, which has no camera. They live five minutes, connect one device, and end after five wrong tries.
+''' The digits never travel: the TV proves that it knows them with the key that both sides just made, and gets its answer sealed with it.
+''' </summary>
+Public Class TempCode
+    Public Const Purpose As String = "cinescout-code"
+    Public Const Most As Integer = 5
+    Public ReadOnly Property Digits As String = RandomNumberGenerator.GetInt32(10000).ToString("0000", CultureInfo.InvariantCulture)
+    Public ReadOnly Property Until As Date = Date.UtcNow.AddMinutes(5)
+    Private _wrong As Integer
+    Private _used As Boolean
+    Private ReadOnly _waiting As New List(Of (Id As String, Key As String, Name As String))
+
+    Public ReadOnly Property Alive As Boolean
+        Get
+            Return Not _used AndAlso _wrong < Most AndAlso Date.UtcNow < Until
+        End Get
+    End Property
+
+    ''' <summary>First step: both public keys. Gives back what the TV needs.</summary>
+    Public Function Meet(name As String, theirs As Byte()) As (Id As String, PublicKey As Byte())
+        Using own = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256), p = ECDiffieHellman.Create()
+            Dim n As Integer
+            p.ImportSubjectPublicKeyInfo(theirs, n)
+            Dim key = Convert.ToHexString(SHA256.HashData(own.DeriveRawSecretAgreement(p.PublicKey).Concat(Encoding.ASCII.GetBytes(Purpose)).ToArray())).ToLowerInvariant()
+            Dim id = Convert.ToHexString(RandomNumberGenerator.GetBytes(12)).ToLowerInvariant()
+            SyncLock _waiting
+                If _waiting.Count >= 8 Then _waiting.RemoveAt(0)
+                _waiting.Add((id, key, String.Concat(name.Where(Function(c) Not Char.IsControl(c)).Take(40))))
+            End SyncLock
+            Return (id, own.ExportSubjectPublicKeyInfo())
+        End Using
+    End Function
+
+    Public Shared Function Proof(key As String, digits As String) As String
+        Return Convert.ToHexString(HMACSHA256.HashData(Convert.FromHexString(key), Encoding.ASCII.GetBytes("code|" & digits))).ToLowerInvariant()
+    End Function
+
+    ''' <summary>Second step: the key and the name of the device, or Nothing when the digits were wrong.</summary>
+    Public Function Check(id As String, proof1 As String) As (Key As String, Name As String)?
+        SyncLock _waiting
+            Dim w = _waiting.FirstOrDefault(Function(x) x.Id = id)
+            If Not Alive OrElse w.Id Is Nothing Then Return Nothing
+            _waiting.Remove(w) ' every try needs new keys
+            If Not CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(Proof(w.Key, Digits)), Encoding.ASCII.GetBytes(proof1.ToLowerInvariant())) Then _wrong += 1 : Return Nothing
+            _used = True
+            Return (w.Key, w.Name)
+        End SyncLock
+    End Function
+End Class

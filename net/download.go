@@ -32,6 +32,7 @@ type Job struct {
 	Have    int64  `json:"have"`
 	Speed   int64  `json:"speed"`
 	Peers   int    `json:"peers"`
+	w       *Watch
 	dir     string
 	stop    chan struct{}
 	stopped chan struct{}
@@ -96,6 +97,7 @@ func (a *App) download(j *Job, q addRequest) (string, error) {
 	if err != nil {
 		return "engine", err
 	}
+	a.set(j, func() { j.w = w })
 	open := true
 	end := func() {
 		if open {
@@ -239,7 +241,11 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	all := make([]map[string]any, 0, len(a.jobs))
 	for _, j := range a.jobs {
-		all = append(all, map[string]any{"id": j.ID, "state": j.State, "error": j.Error, "detail": j.Detail, "file": j.File, "size": j.Size, "have": j.Have, "speed": j.Speed, "peers": j.Peers})
+		seen, by, others := "", 0, []string(nil)
+		if j.w != nil {
+			seen, by, others = j.w.seen.top()
+		}
+		all = append(all, map[string]any{"seen": seen, "seenBy": by, "others": strings.Join(others, ", "), "id": j.ID, "state": j.State, "error": j.Error, "detail": j.Detail, "file": j.File, "size": j.Size, "have": j.Have, "speed": j.Speed, "peers": j.Peers})
 	}
 	a.mu.Unlock()
 	reply(w, 200, map[string]any{"jobs": all})

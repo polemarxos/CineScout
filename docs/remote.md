@@ -56,7 +56,7 @@ Tailscale puts the computer and the phone in one private network wherever they a
 **In CineScout**
 
 5. **Server… → Use from outside the home…** Next to Tailscale there must be an address that starts with `100.`. Leave the box empty.
-6. If you had allowed CineScout in the firewall with an older version, press **Connect phone… → It doesn't connect**, so that Tailscale is allowed too.
+6. If you had allowed CineScout in the firewall with an older version, press **Connect Android → It doesn't connect**, so that Tailscale is allowed too.
 7. Connect the phone **once more** (Find my computer, or the QR code), so that it learns the address.
 8. Test: turn Wi-Fi off on the phone. After a few seconds the connection says "from outside".
 

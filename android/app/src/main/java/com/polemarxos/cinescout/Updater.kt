@@ -60,7 +60,12 @@ object Updater {
     fun sumOf(sums: String, name: String): String =
         sums.lines().map { it.trim().split(Regex("[ *]+")) }.firstOrNull { it.size == 2 && it[1] == name && it[0].length == 64 }?.get(0) ?: ""
 
-    suspend fun download(c: Context, u: Update, progress: (Float) -> Unit): Intent {
+    suspend fun download(c: Context, u: Update, progress: (Float) -> Unit): Intent =
+        Intent(Intent.ACTION_VIEW).setDataAndType(FileProvider.getUriForFile(c, c.packageName + ".files", fetch(c, u, progress)), "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    /** Downloads the APK and compares it with the published SHA-256. */
+    suspend fun fetch(c: Context, u: Update, progress: (Float) -> Unit): File {
         val s = open(u.sums)
         val want = withContext(Dispatchers.IO) { try { sumOf(s.inputStream.use { String(it.readBytes()) }, ASSET) } finally { s.disconnect() } }
         if (want.isEmpty()) throw IOException("SHA256SUMS.txt")
@@ -76,8 +81,7 @@ object Updater {
                 } }
             } finally { d.disconnect() }
             if (!md.digest().joinToString("") { "%02x".format(it) }.equals(want, true)) { f.delete(); throw IOException("SHA-256") }
-            Intent(Intent.ACTION_VIEW).setDataAndType(FileProvider.getUriForFile(c, c.packageName + ".files", f), "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            f
         }
     }
 }

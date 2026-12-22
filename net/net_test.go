@@ -153,8 +153,9 @@ func TestDownload(t *testing.T) {
 	folder := t.TempDir()
 	os.WriteFile(filepath.Join(folder, "Show S01E02.mkv"), []byte("mine"), 0o644)
 	type job struct {
-		State, Error, File string
-		Have, Size         int64
+		State, Error, File, Seen string
+		Have, Size               int64
+		SeenBy                   int
 	}
 	post := func(h *helper, path string, v any) int {
 		b, _ := json.Marshal(v)
@@ -195,6 +196,9 @@ func TestDownload(t *testing.T) {
 	half := wait(h, "half", func(j job) bool { return j.Have > 15<<20 })
 	if half.State == "done" {
 		t.Fatal("too fast for this test")
+	}
+	if half.Seen != "127.0.0.1" || half.SeenBy < 1 {
+		t.Fatal("seen as", half.Seen, half.SeenBy)
 	}
 	h.cmd.Process.Kill() // like a crash
 	h.cmd.Wait()
@@ -435,6 +439,10 @@ func TestEverythingGoesThroughWireGuard(t *testing.T) {
 	root := strings.TrimSuffix(h.base, "/"+h.token)
 	q, _ = http.NewRequestWithContext(ctx, "GET", root+o.Path, nil)
 	q.Header.Set("Range", fmt.Sprintf("bytes=%d-", len(video)-70000))
+	// the other side of the torrent sees the address inside the tunnel, not this computer's
+	if _, b := get(t, h.base+"/stats"); !strings.Contains(b, `"seen":"10.9.0.2"`) {
+		t.Fatal(b)
+	}
 	resp, err = http.DefaultClient.Do(q)
 	if err != nil || resp.StatusCode != 206 {
 		t.Fatal(err, resp)
@@ -590,5 +598,27 @@ func TestLogHasNoSecrets(t *testing.T) {
 	}
 	if bytes.Contains(b, []byte("verysecret")) || bytes.Contains(b, []byte(h.token)) {
 		t.Fatal("a secret is in the log")
+	}
+}
+
+func TestSeenAs(t *testing.T) {
+	var s seenAs
+	if ip, by, _ := s.top(); ip != "" || by != 0 {
+		t.Fatal(ip, by)
+	}
+	for i := 0; i < 5; i++ {
+		s.add(net.ParseIP("203.0.113.7")) // sixteen bytes long, as some programs send it
+	}
+	s.add(net.IP{203, 0, 113, 7})
+	s.add(net.IP{198, 51, 100, 1}) // one that is wrong
+	s.add(nil)
+	s.add(net.IP{1, 2})
+	if ip, by, o := s.top(); ip != "203.0.113.7" || by != 6 || len(o) != 0 {
+		t.Fatal(ip, by, o)
+	}
+	s.add(net.IP{198, 51, 100, 1})
+	s.add(net.IP{198, 51, 100, 1})
+	if _, _, o := s.top(); len(o) != 1 || o[0] != "198.51.100.1" {
+		t.Fatal(o)
 	}
 }

@@ -38,7 +38,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var link by mutableStateOf(Link.NONE)
     var linkText by mutableStateOf("")
     var quality by mutableStateOf(prefs.getInt("quality", 1080)); private set
-    var onlyMatch by mutableStateOf(prefs.getBoolean("only", true)); private set
     var progress by mutableStateOf<Pair<Int, Int>?>(null)
     var progressText by mutableStateOf("")
     private var msg by mutableStateOf<String?>(null)
@@ -54,6 +53,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val foundIds = mutableStateMapOf<String, String>()
     /** 0 = what can be watched, 1 = details, 2 = pictures, 3 = reviews */
     var titlePage by mutableStateOf(0)
+
+    suspend fun idOf(it: MediaItem): String = it.imdb.ifEmpty {
+        val k = seriesKey(it)
+        foundIds[k] ?: try { Catalog.findImdb(it).also { x -> foundIds[k] = x } } catch (_: IOException) { "" } catch (_: JSONException) { "" }
+    }
 
     suspend fun loadInfo(it: MediaItem) {
         val k = seriesKey(it)
@@ -99,6 +103,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun changeAuto(on: Boolean) { choices.autoUpdate = on; UpdateWorker.plan(ctx, on) }
+
     private val netPrefs = app.getSharedPreferences("network", 0)
     var wgText by mutableStateOf(netPrefs.getString("wg", "") ?: ""); private set
     var wgOn by mutableStateOf(netPrefs.getBoolean("on", false)); private set
@@ -139,7 +145,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             netBusy = false
         }
     }
-    private var wallSkip = 0
+    private var wallPart = 0
     private var wallEnd = false
     private var wallJob: Job? = null
     private var job: Job? = null
@@ -151,7 +157,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (offline) return
         syncSoon(300)
         if (server == null && !offered && Lan.home()) { offered = true; look(true) }
-        EpisodeWorker.plan(getApplication(), choices.alerts)
+        EpisodeWorker.plan(getApplication(), choices.alerts); UpdateWorker.plan(ctx, choices.autoUpdate)
         if (link == Link.ERROR) connect() else moved(0)
         if (wallError && wall.isEmpty()) loadWall(true)
         Downloads.start()
@@ -262,6 +268,35 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** The dialog for the four digits: open, busy, what went wrong, and whether the address of the computer is needed. */
+    var coding by mutableStateOf(false)
+    var codeBusy by mutableStateOf(false)
+    var codeNote by mutableStateOf("")
+    var codeAddress by mutableStateOf(false)
+
+    /** Finds the computers of the home network by itself and shows them the four digits that the person read on one of them. */
+    fun joinCode(digits: String, address: String) {
+        if (codeBusy || digits.length != 4) return
+        codeBusy = true; codeNote = ""
+        viewModelScope.launch {
+            try {
+                val typed = address.trim()
+                val all = if (typed.isNotEmpty()) listOf(Computer(typed, typed.substringBefore(':'), 0, typed.substringAfter(':', "").toIntOrNull() ?: 9797, false)) else Finder.find(peer?.key ?: "").filter { it.sync > 0 }
+                if (all.isEmpty()) { codeAddress = true; codeNote = text(R.string.co_none); return@launch }
+                var note = R.string.fi_failed
+                for (c in all) try {
+                    val t = Finder.byCode(c, digits)
+                    val srv = Server.fromCode(t); val p = Peer.fromCode(t)
+                    DebugLog.hide(srv?.key ?: ""); DebugLog.hide(p?.key ?: "")
+                    takeTmdb(t); if (p != null) pair(p); if (srv != null) connect(srv)
+                    coding = false; offer = null; message = text(R.string.fi_yes, c.name)
+                    return@launch
+                } catch (_: CodeWrong) { note = R.string.co_wrong } catch (_: CodeGone) { if (note != R.string.co_wrong) note = R.string.co_gone } catch (e: IOException) { DebugLog.error("home", "four digits at ${c.address}", e) }
+                codeNote = text(note)
+            } finally { codeBusy = false }
+        }
+    }
+
     /** The computer's TMDB key comes along with the connection. */
     fun takeTmdb(code: String) { Regex("[?&]t=([^&]+)").find(code)?.let { changeTmdb(java.net.URLDecoder.decode(it.groupValues[1], "UTF-8")) } }
 
@@ -313,7 +348,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             val t = withContext(Dispatchers.IO) { Library.target(e) }
             if (t != null && wgOn && netUp != true) message = text(R.string.net_down)
             else if (t != null) start(PlayRequest(e.item, Release("", 0, "", e.release, 0, 0, 0), t, following = next))
-            else { opened = items.firstOrNull { it.key == e.item.key } ?: e.item; direct(opened!!); if (server != null && e.item.key !in results) search(listOf(opened!!)) }
+            else { opened = items.firstOrNull { it.key == e.item.key } ?: e.item; direct(opened!!) }
         }
     }
     /** The series whose page opens at the results of one episode and not at the list of episodes. */
@@ -443,8 +478,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         results.keys.toList().forEach { k -> results[k] = results.getValue(k).sortedByDescending { Matcher.rank(it, q) } }
     }
 
-    fun changeOnly(v: Boolean) { onlyMatch = v; prefs.edit().putBoolean("only", v).apply() }
-
     fun loadUri(uri: Uri) {
         viewModelScope.launch {
             try {
@@ -473,17 +506,31 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         message = text(R.string.added, fresh.size, found.size - fresh.size)
     }
 
+    /** The order of a search: 0 = best match, 1 = newest first, 2 = oldest first. */
+    var foundOrder by mutableStateOf(0)
+    private var typing: Job? = null
+
+    /** The search starts by itself when the typing pauses. */
+    fun typed(t: String) {
+        if (wallSearch.isEmpty() && t.isNotEmpty()) foundOrder = if (wallList == 1) 1 else 0
+        wallSearch = t; typing?.cancel()
+        typing = viewModelScope.launch { delay(if (t.isBlank()) 0 else 500); loadWall(true) }
+    }
+
     fun loadWall(fresh: Boolean) {
         if (offline || (!fresh && (wallBusy || wallEnd))) return
-        if (fresh) { wallJob?.cancel(); wall.clear(); wallSkip = 0; wallEnd = false; wallKey++ }
+        if (fresh) { wallJob?.cancel(); wall.clear(); wallPart = 0; wallEnd = false; wallKey++ }
         wallBusy = true; wallError = false
         val find = wallSearch.trim()
         wallJob = viewModelScope.launch {
             try {
-                val (l, raw) = Catalog.list(wallSeries, wallList, Catalog.genres.getOrElse(wallGenre) { "" }, find, wallSkip)
-                wallSkip += raw; wallEnd = raw == 0 || find.isNotEmpty()
-                val have = wall.map { it.imdb }.toHashSet()
-                wall.addAll(l.filter { have.add(it.imdb) })
+                val many = wall.size + 40
+                do { // a genre has few titles in one year: then the next year comes at once
+                    val (l, more) = Catalog.list(wallSeries, if (find.isEmpty()) wallList else foundOrder, Catalog.genres.getOrElse(wallGenre) { "" }, find, wallPart)
+                    wallPart++; wallEnd = !more
+                    val have = wall.map { it.imdb }.toHashSet()
+                    wall.addAll(l.filter { have.add(it.imdb) })
+                } while (more && wall.size < many)
                 wallBusy = false
             } catch (e: CancellationException) { throw e } catch (_: Exception) { wallBusy = false; wallEnd = true; wallError = true }
         }
@@ -495,7 +542,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val it = items.firstOrNull { x -> x.key == n.key } ?: n
         directFor = ""; titlePage = 0
         opened = it
-        if (!it.series && server != null && it.key !in results && !offline) search(listOf(it))
     }
 
     /** By series, see seriesKey. */
@@ -540,35 +586,40 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         update(it.key) { n }; opened = n; save()
     }
 
-    fun searchAll() {
-        val todo = items.filter { it.status != Status.SENT && it.status != Status.READY && it.key !in results }
-        if (todo.isEmpty()) message = text(R.string.all_done) else search(todo)
-    }
+    /** The title that is searched now, by key, and what went wrong with the last one. */
+    var looking by mutableStateOf(""); private set
+    var lookError by mutableStateOf<Pair<String, String>?>(null); private set
+    private var lookJob: Job? = null
+    private val lookedAt = HashMap<String, Long>()
 
-    fun search(todo: List<MediaItem>) {
-        val s = server ?: run { message = text(R.string.no_server); return }
-        if (job?.isActive == true) return
-        job = viewModelScope.launch {
-            var found = 0; var last: String? = null; var bad = 0
+    /**
+     * Searches the open title when its results are not known yet or are older than half an hour. It waits a moment, so that going quickly
+     * through many titles asks the indexers only for the last one. Another title ends the search of the one before.
+     */
+    fun auto(it: MediaItem, again: Boolean = false) {
+        val s = server; val key = it.key
+        if (s == null || offline || (it.series && (it.season <= 0 || it.episode <= 0))) { lookJob?.cancel(); looking = ""; return }
+        if (!again && (looking == key || (key in results && System.currentTimeMillis() - (lookedAt[key] ?: 0) < 1_800_000))) return
+        lookJob?.cancel(); looking = key; lookError = null
+        lookJob = viewModelScope.launch {
             try {
-                for ((i, it) in todo.withIndex()) {
-                    progress = i to todo.size; progressText = text(R.string.searching, i + 1, todo.size, it.display)
-                    try {
-                        val r = Prowlarr(s).search(it, quality)
-                        results[it.key] = r; bad = 0
-                        val ok = r.any { x -> x.match > 0 }
-                        if (ok) found++
-                        update(it.key) { x -> if (x.status == Status.SENT || x.status == Status.READY) x else x.copy(status = if (ok) Status.FOUND else Status.NOT_FOUND) }
-                    } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                        last = explain(e); bad++
-                        update(it.key) { x -> x.copy(status = Status.FAILED) }
-                        if (bad >= 3) break
-                    }
-                }
-                message = last ?: if (todo.size > 1) text(R.string.done, found, todo.size) else null
-            } finally { progress = null; save() }
+                delay(if (again) 0 else 300)
+                val r = Prowlarr(s).search(it, quality)
+                results[key] = r; lookedAt[key] = System.currentTimeMillis()
+                val ok = r.any { x -> x.match > 0 }
+                update(key) { x -> if (x.status == Status.SENT || x.status == Status.READY) x else x.copy(status = if (ok) Status.FOUND else Status.NOT_FOUND) }
+                save()
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                lookError = key to explain(e)
+                update(key) { x -> if (x.status == Status.SENT || x.status == Status.READY) x else x.copy(status = Status.FAILED) }
+            }
+            looking = ""
         }
     }
+
+    /** Only for the pictures. */
+    var demoAddress: String? = ""
+    internal fun wgOn1() { wgOn = true }
 
     fun stop() { job?.cancel() }
 

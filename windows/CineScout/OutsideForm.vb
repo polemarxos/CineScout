@@ -38,7 +38,7 @@ Public Class OutsideForm
         Next
         Dim t = Ui.Stack(easy, own, Ui.Flow(Ui.Btn(L("Open the step by step guide", "Άνοιγμα αναλυτικού οδηγού"), Sub() Ui.OpenShell(GuideUrl))), lNow,
             Ui.Lbl(L("Address from outside", "Διεύθυνση από έξω"), size:=12, bold:=True), tOut, after,
-            Ui.Flow(bTest, Ui.Btn(L("Connect phone…", "Σύνδεση κινητού…"), Sub()
+            Ui.Flow(bTest, Ui.Btn(L("Connect Android…", "Σύνδεση Android…"), Sub()
                                                                                 _set.Outside = tOut.Text.Trim()
                                                                                 phone(Me)
                                                                             End Sub), Ui.Btn(L("Close", "Κλείσιμο"), Sub() Close())), lMsg)

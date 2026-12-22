@@ -4,13 +4,13 @@ Public Class SettingsForm
 
     Private ReadOnly _set As Settings
     Private ReadOnly cLang, cFirst, cSecond, cSize, cColor As ComboBox
-    Private ReadOnly cBox, cAlerts, cSync, cLog As CheckBox
+    Private ReadOnly cBox, cAlerts, cSync, cLog, cUpdate As CheckBox
     Private ReadOnly tTmdb As TextBox = Ui.Txt(330)
     Private ReadOnly lSync As Label = Ui.Lbl("", Ui.Dim2)
     Private ReadOnly sample As New Panel With {.Size = New Size(560, 84), .Margin = New Padding(0, 4, 0, 10)}
     Private ReadOnly _timer As New System.Windows.Forms.Timer With {.Interval = 1500}
 
-    Public Sub New(s As Settings, phone As Action, saveLog As Func(Of Task))
+    Public Sub New(s As Settings, saveLog As Func(Of Task))
         _set = s
         Ui.Dress(Me)
         Text = L("Settings", "Ρυθμίσεις")
@@ -24,10 +24,15 @@ Public Class SettingsForm
         cColor = Ui.Combo(220, L("White", "Λευκό"), L("Yellow", "Κίτρινο"), L("Light green", "Ανοιχτό πράσινο"), L("Light blue", "Γαλάζιο")) : cColor.SelectedIndex = Math.Clamp(s.SubColor, 0, 3)
         cBox = Ui.Chk(L("Dark box behind the letters", "Σκούρο πλαίσιο πίσω από τα γράμματα"), s.SubBox)
         cAlerts = Ui.Chk(L("Tell me about new episodes of my series, while CineScout is open", "Να ενημερώνομαι για νέα επεισόδια των σειρών μου, όσο είναι ανοιχτό το CineScout"), s.Alerts)
-        cSync = Ui.Chk(L("Keep my list and what I watched the same on my phone", "Η λίστα και όσα είδα να είναι ίδια και στο κινητό"), s.SyncOn)
+        cSync = Ui.Chk(L("Keep my list and what I watched the same on my Android devices", "Η λίστα και όσα είδα να είναι ίδια και στις συσκευές Android"), s.SyncOn)
+        cUpdate = Ui.Chk(L("Install new versions by themselves, when CineScout closes", "Οι νέες εκδόσεις να μπαίνουν μόνες τους, όταν κλείνει το CineScout"), s.AutoUpdate)
         cLog = Ui.Chk(L("Keep a debug log, also in Prowlarr", "Να κρατιέται αρχείο σφαλμάτων (debug log), και στο Prowlarr"), s.DebugLog)
         lSync.MaximumSize = New Size(560, 0)
         tTmdb.Text = s.TmdbKey : tTmdb.PlaceholderText = L("TMDB key", "Κλειδί TMDB") : tTmdb.AccessibleName = tTmdb.PlaceholderText
+        ' A key is hidden until its box is used, so that it isn't in a screenshot.
+        tTmdb.UseSystemPasswordChar = True
+        AddHandler tTmdb.Enter, Sub() tTmdb.UseSystemPasswordChar = False
+        AddHandler tTmdb.Leave, Sub() tTmdb.UseSystemPasswordChar = True
         Dim lKey = Ui.Lbl(L("Optional. Make a free account on themoviedb.org, copy its API key and paste it here. CineScout uses the TMDB API but is not endorsed or certified by TMDB.",
             "Προαιρετικό. Φτιάξε δωρεάν λογαριασμό στο themoviedb.org, αντίγραψε το API key και επικόλλησέ το εδώ. Το CineScout χρησιμοποιεί το TMDB API, αλλά δεν έχει έγκριση ή πιστοποίηση από το TMDB."), Ui.Dim2)
         lKey.MaximumSize = New Size(560, 0)
@@ -38,12 +43,9 @@ Public Class SettingsForm
         Dim t = Ui.Stack(
             Row(L("Language", "Γλώσσα"), cLang),
             Head(L("Subtitles", "Υπότιτλοι")), Row(L("First choice", "Πρώτη επιλογή"), cFirst), Row(L("Second choice", "Δεύτερη επιλογή"), cSecond), Row(L("Size", "Μέγεθος"), cSize), Row(L("Colour", "Χρώμα"), cColor), cBox, sample,
-            Head(L("Series and phone", "Σειρές και κινητό")), cAlerts, cSync, lSync, cLog,
+            Head(L("Series and Android", "Σειρές και Android")), cAlerts, cSync, lSync, cUpdate, cLog,
             Head(L("Images, reviews and Greek texts", "Εικόνες, κριτικές και ελληνικά κείμενα")), lKey, Ui.Flow(tTmdb, Ui.Btn(L("Get a free key", "Δωρεάν κλειδί"), Sub() Ui.OpenShell("https://www.themoviedb.org/settings/api"))),
-            Ui.Flow(Ui.Btn(L("Close", "Κλείσιμο"), Sub() Close(), True), Ui.Btn(L("Connect phone…", "Σύνδεση κινητού…"), Sub()
-                                                                                                                      cSync.Checked = True
-                                                                                                                      Take() : phone() : ShowSync()
-                                                                                                                  End Sub),
+            Ui.Flow(Ui.Btn(L("Close", "Κλείσιμο"), Sub() Close(), True),
                 Ui.Btn(L("Save debug log…", "Αποθήκευση debug log…"), Async Sub()
                                                                          Take() : Await saveLog()
                                                                      End Sub)))
@@ -71,7 +73,7 @@ Public Class SettingsForm
 
     Private Sub ShowSync()
         lSync.Text = If(_set.LastSync > Date.MinValue, L("Last sync: ", "Τελευταίος συγχρονισμός: ") & _set.LastSync.ToString("g", Globalization.CultureInfo.GetCultureInfo(If(Ui.Greek, "el-GR", "en-GB"))),
-            L("Works on the home Wi-Fi while both apps are open. Press Connect phone and scan the code once.", "Λειτουργεί στο Wi-Fi του σπιτιού όσο είναι ανοιχτές και οι δύο εφαρμογές. Πάτησε «Σύνδεση κινητού» και σκάναρε τον κωδικό μία φορά."))
+            L("Works on the home Wi-Fi while both apps are open. Press Connect Android in the side menu once.", "Λειτουργεί στο Wi-Fi του σπιτιού όσο είναι ανοιχτές και οι δύο εφαρμογές. Πάτησε μία φορά «Σύνδεση Android» στο μενού αριστερά."))
     End Sub
 
     Private Sub PaintSample(o As Object, e As PaintEventArgs)
@@ -99,7 +101,7 @@ Public Class SettingsForm
         _set.SubFirst = Languages.All(cFirst.SelectedIndex).Code
         _set.SubSecond = If(cSecond.SelectedIndex = 0, "", Languages.All(cSecond.SelectedIndex - 1).Code)
         _set.SubSize = cSize.SelectedIndex : _set.SubColor = cColor.SelectedIndex : _set.SubBox = cBox.Checked
-        _set.Alerts = cAlerts.Checked : _set.SyncOn = cSync.Checked : _set.DebugLog = cLog.Checked : _set.TmdbKey = tTmdb.Text.Trim()
+        _set.Alerts = cAlerts.Checked : _set.AutoUpdate = cUpdate.Checked : _set.SyncOn = cSync.Checked : _set.DebugLog = cLog.Checked : _set.TmdbKey = tTmdb.Text.Trim()
     End Sub
 
     Protected Overrides Sub OnFormClosed(e As FormClosedEventArgs)

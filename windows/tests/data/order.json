@@ -1,0 +1,161 @@
+{
+ "note": "Invented titles. The list is mixed, as the source sends it.",
+ "list": {
+  "metas": [
+   {
+    "imdb_id": "tt1",
+    "name": "Quiet Harbour",
+    "year": "2026",
+    "imdbRating": "6.1",
+    "genres": [
+     "Drama"
+    ],
+    "released": "2026-02-10T00:00:00.000Z",
+    "popularities": {
+     "moviedb": 12.5
+    }
+   },
+   {
+    "imdb_id": "tt2",
+    "name": "Old Lighthouse",
+    "year": "1994",
+    "imdbRating": "8.9",
+    "genres": [
+     "Drama"
+    ],
+    "released": "1994-05-01T00:00:00.000Z",
+    "popularities": {
+     "moviedb": 80
+    }
+   },
+   {
+    "imdb_id": "tt3",
+    "name": "Paper Moonlight",
+    "year": "2026",
+    "imdbRating": "",
+    "genres": [
+     "Horror",
+     "Drama"
+    ],
+    "released": "2026-05-20T00:00:00.000Z",
+    "popularities": {
+     "moviedb": 3
+    }
+   },
+   {
+    "imdb_id": "tt4",
+    "name": "Not Yet",
+    "year": "2026",
+    "imdbRating": "",
+    "genres": [],
+    "released": "2026-12-18T00:00:00.000Z",
+    "popularities": {
+     "moviedb": 900
+    }
+   },
+   {
+    "imdb_id": "tt5",
+    "name": "No Day Known",
+    "year": "2026",
+    "imdbRating": "7.0",
+    "genres": [
+     "Horror"
+    ],
+    "popularities": {
+     "moviedb": 40
+    }
+   },
+   {
+    "imdb_id": "tt1",
+    "name": "Quiet Harbour",
+    "year": "2026",
+    "imdbRating": "6.1",
+    "genres": [
+     "Drama"
+    ],
+    "released": "2026-02-10T00:00:00.000Z",
+    "popularities": {
+     "moviedb": 12.5
+    }
+   },
+   {
+    "imdb_id": "tt6",
+    "name": "Next Year",
+    "year": "2027",
+    "imdbRating": "",
+    "genres": [],
+    "popularities": {
+     "moviedb": 70
+    }
+   },
+   {
+    "imdb_id": "tt7",
+    "name": "Night Ferry",
+    "year": "2026",
+    "imdbRating": "7.0",
+    "genres": [
+     "Horror"
+    ],
+    "released": "2026-05-02T00:00:00.000Z",
+    "popularities": {
+     "moviedb": 200
+    }
+   },
+   {
+    "imdb_id": "tt8",
+    "name": "No Numbers",
+    "year": "2025",
+    "imdbRating": "",
+    "genres": [],
+    "released": "2025-11-01T00:00:00.000Z"
+   }
+  ]
+ },
+ "popular": "7 2 5 1 3 8",
+ "newest": "3 7 1 5",
+ "newestHorror": "3 7 5",
+ "best": "2 7 5 1",
+ "search": "night ferry",
+ "found": {
+  "metas": [
+   {
+    "imdb_id": "tt11",
+    "name": "Night-Ferry",
+    "year": "2019",
+    "imdbRating": "",
+    "genres": []
+   },
+   {
+    "imdb_id": "tt12",
+    "name": "Nightly Fairy",
+    "year": "2025",
+    "imdbRating": "",
+    "genres": []
+   },
+   {
+    "imdb_id": "tt13",
+    "name": "The Night Ferry II",
+    "year": "2024",
+    "imdbRating": "",
+    "genres": []
+   },
+   {
+    "imdb_id": "tt14",
+    "name": "Night Ferry",
+    "year": "1977",
+    "imdbRating": "",
+    "genres": []
+   },
+   {
+    "imdb_id": "tt15",
+    "name": "NightFerry",
+    "year": "",
+    "imdbRating": "",
+    "genres": []
+   }
+  ]
+ },
+ "foundMatch": "11 12 13 14 15",
+ "foundNewest": "13 11 14 15 12",
+ "foundOldest": "14 11 13 15 12"
+}

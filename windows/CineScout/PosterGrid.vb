@@ -54,6 +54,15 @@ Public Class PosterGrid
         Measure()
     End Sub
 
+    ''' <summary>Another set of titles; the pictures and the place stay.</summary>
+    Public Sub SetAll(all As List(Of CatalogEntry), chosen As MediaItem)
+        Dim y = -AutoScrollPosition.Y
+        Items.Clear() : Items.AddRange(all) : _hover = -1
+        _index = If(chosen Is Nothing, -1, all.FindIndex(Function(x) x.Item Is chosen))
+        Measure()
+        AutoScrollPosition = New Point(0, y)
+    End Sub
+
     Private Sub Measure()
         Dim c = Cols()
         AutoScrollMinSize = New Size(0, If(Items.Count = 0, 0, ((Items.Count + c - 1) \ c) * Px(236) + Px(12)))
@@ -90,13 +99,13 @@ Public Class PosterGrid
             Dim it = Items(i)
             Dim p As New Rectangle(r.X + (r.Width - Px(120)) \ 2, r.Y + Px(4), Px(120), Px(180))
             Dim img As Image = Nothing
-            If _pics.TryGetValue(it.Imdb, img) Then
+            If _pics.TryGetValue(it.Key, img) Then
                 Look.Picture(g, img, p, Px(7))
             Else
                 Look.Fill(g, p, Px(7), Ui.Field)
                 TextRenderer.DrawText(g, it.Title, Font, Rectangle.Inflate(p, -Px(6), -Px(6)), Ui.Dim2, TextFormatFlags.HorizontalCenter Or TextFormatFlags.VerticalCenter Or TextFormatFlags.WordBreak Or TextFormatFlags.NoPrefix)
-                If _none.Contains(it.Imdb) Then TextRenderer.DrawText(g, L("No poster", "Χωρίς αφίσα"), Font, New Rectangle(p.X, p.Bottom - Px(48), p.Width, Px(20)), Color.FromArgb(104, 118, 134), TextFormatFlags.HorizontalCenter)
-                If _asked.Add(it.Imdb) Then Fetch(it)
+                If _none.Contains(it.Key) Then TextRenderer.DrawText(g, L("No poster", "Χωρίς αφίσα"), Font, New Rectangle(p.X, p.Bottom - Px(48), p.Width, Px(20)), Color.FromArgb(104, 118, 134), TextFormatFlags.HorizontalCenter)
+                If _asked.Add(it.Key) Then Fetch(it)
             End If
             If i = _index OrElse i = _hover Then
                 Look.Outline(g, Rectangle.Inflate(p, Px(2), Px(2)), Px(9), If(i = _index, Ui.Tan, Ui.Teal), Px(3))
@@ -107,8 +116,14 @@ Public Class PosterGrid
                 Look.Fill(g, q, Px(5), Color.FromArgb(215, 12, 17, 24))
                 TextRenderer.DrawText(g, t, Font, q, Ui.Tan)
             End If
+            If it.Badge <> "" Then
+                Dim sz = TextRenderer.MeasureText(it.Badge, Font), q As New Rectangle(p.X + Px(5), p.Y + Px(5), Math.Min(sz.Width, p.Width - Px(10)), sz.Height)
+                Look.Fill(g, q, Px(5), Color.FromArgb(225, 12, 17, 24))
+                TextRenderer.DrawText(g, it.Badge, Font, q, {Ui.Dim2, Ui.Good, Ui.Bad, Ui.Tan}(it.BadgeKind), TextFormatFlags.HorizontalCenter Or TextFormatFlags.EndEllipsis Or TextFormatFlags.NoPrefix)
+            End If
             TextRenderer.DrawText(g, it.Title, Font, New Rectangle(p.X - Px(4), p.Bottom + Px(3), p.Width + Px(8), Px(22)), Ui.Fore, TextFormatFlags.HorizontalCenter Or TextFormatFlags.EndEllipsis Or TextFormatFlags.NoPrefix)
-            If it.Year > 0 Then TextRenderer.DrawText(g, it.Year.ToString(), Font, New Rectangle(p.X, p.Bottom + Px(22), p.Width, Px(20)), Ui.Dim2, TextFormatFlags.HorizontalCenter)
+            Dim below = If(it.Note <> "", it.Note, If(it.Year > 0, it.Year.ToString(), ""))
+            TextRenderer.DrawText(g, below, Font, New Rectangle(p.X - Px(4), p.Bottom + Px(22), p.Width + Px(8), Px(20)), Ui.Dim2, TextFormatFlags.HorizontalCenter Or TextFormatFlags.EndEllipsis)
         Next
     End Sub
 
@@ -117,22 +132,28 @@ Public Class PosterGrid
         Await Gate.WaitAsync()
         Dim again = False
         Try
-            Dim b = Await Catalog.PosterAsync(it.Imdb, CancellationToken.None)
-            If b Is Nothing Then _none.Add(it.Imdb) : Invalidate() : Return
-            Dim img = Await Task.Run(Function() ToImage(b))
-            If img Is Nothing Then Return
-            If IsDisposed OrElse Not Items.Contains(it) Then img.Dispose() : Return
-            SetPicture(it.Imdb, img)
-        Catch ex As Exception When TypeOf ex Is Net.Http.HttpRequestException OrElse TypeOf ex Is OperationCanceledException OrElse TypeOf ex Is IOException
+            Dim img = Await PictureAsync(it.Imdb, it.Item)
+            If img Is Nothing Then _none.Add(it.Key) : Invalidate() : Return
+            If IsDisposed OrElse _pics.ContainsKey(it.Key) OrElse Not Items.Any(Function(x) x.Key = it.Key) Then img.Dispose() : Return
+            SetPicture(it.Key, img)
+        Catch ex As Exception When TypeOf ex Is Net.Http.HttpRequestException OrElse TypeOf ex Is OperationCanceledException OrElse TypeOf ex Is IOException OrElse TypeOf ex Is Text.Json.JsonException
             again = True
         Finally
             Gate.Release()
         End Try
         ' The connection failed, not the poster: once more a little later.
-        If Not again OrElse Not _twice.Add(it.Imdb) Then Return
+        If Not again OrElse Not _twice.Add(it.Key) Then Return
         Await Task.Delay(4000)
-        If Not IsDisposed Then _asked.Remove(it.Imdb) : Invalidate()
+        If Not IsDisposed Then _asked.Remove(it.Key) : Invalidate()
     End Sub
+
+    ''' <summary>The poster of a title, or Nothing when nobody has one.</summary>
+    Public Shared Async Function PictureAsync(imdb As String, item As MediaItem) As Task(Of Image)
+        If imdb = "" AndAlso item IsNot Nothing Then imdb = Await Catalog.FindImdbAsync(item, CancellationToken.None)
+        If imdb = "" Then Return Nothing
+        Dim b = Await Catalog.PosterAsync(imdb, CancellationToken.None)
+        Return If(b Is Nothing, Nothing, Await Task.Run(Function() ToImage(b)))
+    End Function
 
     Public Sub SetPicture(id As String, img As Image)
         _pics(id) = img

@@ -122,6 +122,11 @@ Public Class SyncServer
     Public Property Find As Func(Of String, String)
     ''' <summary>Asks the person: name of the phone, six digits, address of this computer that the phone reached. Gives back the text of the QR code, "" for no.</summary>
     Public Property Pair As Func(Of String, String, String, Task(Of String))
+    ''' <summary>The four digits on the screen now, or Nothing. CodeText gives the text of the QR code for the address that the device reached.</summary>
+    Public Property Code As TempCode
+    Public Property CodeText As Func(Of String, String)
+    ''' <summary>A device connected with the digits; its name.</summary>
+    Public Event Joined(name As String)
     Private _pairing As PhonePairing
     Private _notBefore As Date
 
@@ -171,35 +176,60 @@ Public Class SyncServer
                 For Each row In lines
                     If row.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase) Then Integer.TryParse(row.Substring(15).Trim(), size)
                 Next
-                Dim code = 404, body = Array.Empty(Of Byte)()
+                Dim answer = 404, body = Array.Empty(Of Byte)()
                 If lines(0).StartsWith("POST /find ", StringComparison.Ordinal) AndAlso size > 0 AndAlso size <= 500 AndAlso Find IsNot Nothing Then
                     Dim b(size - 1) As Byte
                     Await s.ReadExactlyAsync(b.AsMemory(), stop1.Token).ConfigureAwait(False)
                     Dim x = Home.Nonce(Encoding.UTF8.GetString(b))
-                    If x <> "" Then body = Encoding.UTF8.GetBytes(Find(x)) : code = 200
+                    If x <> "" Then body = Encoding.UTF8.GetBytes(Find(x)) : answer = 200
                 ElseIf lines(0).StartsWith("POST /pair", StringComparison.Ordinal) AndAlso size > 0 AndAlso size <= 4000 AndAlso Pair IsNot Nothing Then
                     Dim b(size - 1) As Byte
                     Await s.ReadExactlyAsync(b.AsMemory(), stop1.Token).ConfigureAwait(False)
                     stop1.CancelAfter(120000)
                     Dim a = Await PairAsync(lines(0).StartsWith("POST /pair2 ", StringComparison.Ordinal), Encoding.UTF8.GetString(b), CType(client.Client.LocalEndPoint, IPEndPoint).Address.ToString()).ConfigureAwait(False)
-                    code = a.Code : body = a.Body
+                    answer = a.Code : body = a.Body
+                ElseIf lines(0).StartsWith("POST /code", StringComparison.Ordinal) AndAlso size > 0 AndAlso size <= 4000 Then
+                    Dim b(size - 1) As Byte
+                    Await s.ReadExactlyAsync(b.AsMemory(), stop1.Token).ConfigureAwait(False)
+                    Dim a = ByCode(lines(0).StartsWith("POST /code2 ", StringComparison.Ordinal), Encoding.UTF8.GetString(b), CType(client.Client.LocalEndPoint, IPEndPoint).Address.ToString())
+                    answer = a.Code : body = a.Body
                 ElseIf lines(0).StartsWith("POST /sync ", StringComparison.Ordinal) AndAlso size > 0 AndAlso size <= Most Then
                     Dim b(size - 1) As Byte
                     Await s.ReadExactlyAsync(b.AsMemory(), stop1.Token).ConfigureAwait(False)
                     Try
-                        body = SyncCrypt.Seal(_key, Await _merge(SyncCrypt.Open(_key, b, SyncCrypt.Ask)).ConfigureAwait(False), SyncCrypt.Answer) : code = 200
+                        body = SyncCrypt.Seal(_key, Await _merge(SyncCrypt.Open(_key, b, SyncCrypt.Ask)).ConfigureAwait(False), SyncCrypt.Answer) : answer = 200
                     Catch ex As CryptographicException
-                        code = 403
+                        answer = 403
                     Catch ex As Exception When TypeOf ex Is JsonException OrElse TypeOf ex Is InvalidOperationException OrElse TypeOf ex Is FormatException
-                        code = 400
+                        answer = 400
                     End Try
                 End If
-                Await s.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {code} {If(code = 200, "OK", "No")}{vbCrLf}Content-Type: application/octet-stream{vbCrLf}Content-Length: {body.Length}{vbCrLf}Connection: close{vbCrLf}{vbCrLf}"), stop1.Token).ConfigureAwait(False)
+                Await s.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {answer} {If(answer = 200, "OK", "No")}{vbCrLf}Content-Type: application/octet-stream{vbCrLf}Content-Length: {body.Length}{vbCrLf}Connection: close{vbCrLf}{vbCrLf}"), stop1.Token).ConfigureAwait(False)
                 Await s.WriteAsync(body, stop1.Token).ConfigureAwait(False)
             End Using
         Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is SocketException OrElse TypeOf ex Is OperationCanceledException OrElse TypeOf ex Is ObjectDisposedException
         Finally
             If entered Then _gate.Release()
+        End Try
+    End Function
+
+    ''' <summary>410 = no digits are shown or they ended, 403 = wrong digits.</summary>
+    Private Function ByCode(second As Boolean, json As String, address As String) As (Code As Integer, Body As Byte())
+        Dim none = Array.Empty(Of Byte)(), t = Code
+        If t Is Nothing OrElse CodeText Is Nothing OrElse Not t.Alive Then Return (410, none)
+        Try
+            Dim n = JsonNode.Parse(json)
+            If Not second Then
+                Dim m = t.Meet(If(n("n")?.ToString(), "?"), Convert.FromBase64String(n("p").ToString()))
+                Return (200, Encoding.UTF8.GetBytes(New JsonObject From {{"id", m.Id}, {"p", Convert.ToBase64String(m.PublicKey)}}.ToJsonString()))
+            End If
+            Dim ok = t.Check(If(n("id")?.ToString(), ""), If(n("m")?.ToString(), ""))
+            If Not ok.HasValue Then Return (If(t.Alive, 403, 410), none)
+            Dim sealed = SyncCrypt.Seal(ok.Value.Key, CodeText(address), TempCode.Purpose)
+            RaiseEvent Joined(ok.Value.Name)
+            Return (200, sealed)
+        Catch ex As Exception When TypeOf ex Is JsonException OrElse TypeOf ex Is InvalidOperationException OrElse TypeOf ex Is FormatException OrElse TypeOf ex Is CryptographicException OrElse TypeOf ex Is NullReferenceException OrElse TypeOf ex Is ArgumentException
+            Return (400, none)
         End Try
     End Function
 

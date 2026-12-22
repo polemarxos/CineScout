@@ -11,15 +11,14 @@ Partial Public Class MainForm
     Private _closing As Boolean
     Private _loading As Boolean
 
-    Private ReadOnly gList As DataGridView = Ui.Grid(), gRes As DataGridView = Ui.Grid()
+    Private ReadOnly gRes As DataGridView = Ui.Grid()
     Private ReadOnly lTitle As Label = Ui.Lbl("", size:=15, bold:=True), lConn As Label = Ui.Lbl("", Ui.Dim2), lStatus As Label = Ui.Lbl("", Ui.Dim2)
     Private ReadOnly lSeason As Label = Ui.Lbl(""), lEpisode As Label = Ui.Lbl(""), lEmpty As Label = Ui.Lbl("", Ui.Dim2, 11)
     Private ReadOnly tFilter As TextBox = Ui.Txt(200)
     Private ReadOnly nSeason As New NumericUpDown With {.Maximum = 99, .Width = 60, .BackColor = Ui.Field, .ForeColor = Ui.Fore, .Margin = New Padding(0, 4, 12, 8)}
     Private ReadOnly nEpisode As New NumericUpDown With {.Maximum = 999, .Width = 66, .BackColor = Ui.Field, .ForeColor = Ui.Fore, .Margin = New Padding(0, 4, 12, 8)}
     Private ReadOnly cQuality As ComboBox
-    Private ReadOnly cMatch As CheckBox
-    Private ReadOnly bLoad, bAdd, bRemove, bAll, bServer, bNet, bLang, bSearch, bGrab As Button
+    Private ReadOnly bAdd, bServer, bNet, bLang, bPhone, bGrab As Button
     Private ReadOnly bar As New ProgressBar With {.Width = 180, .Height = 8, .Visible = False, .Margin = New Padding(8, 12, 0, 0)}
 
     Public Sub New(s As Settings)
@@ -31,17 +30,13 @@ Partial Public Class MainForm
 
         cQuality = Ui.Combo(120, L("Any quality", "Όλες"), "4K", "1080p", "720p")
         cQuality.SelectedIndex = Math.Max(0, Array.IndexOf({0, 2160, 1080, 720}, s.Quality))
-        cMatch = Ui.Chk(L("Only the right title", "Μόνο ο σωστός τίτλος"), s.OnlyMatching)
-        bLoad = Ui.Btn(L("Load…", "Φόρτωση…"), AddressOf LoadClick, True)
-        bAdd = Ui.Btn(L("Add…", "Προσθήκη…"), AddressOf AddClick)
-        bRemove = Ui.Btn(L("Remove", "Αφαίρεση"), AddressOf RemoveClick)
-        bAll = Ui.Btn(L("Search all", "Αναζήτηση όλων"), AddressOf AllClick)
+        bAdd = Ui.Btn(L("Add…", "Προσθήκη…"), AddressOf AddMenu, True)
+        bPhone = New NavButton(L("Connect Android", "Σύνδεση Android"), ChrW(&HE8EA), Sub() ConnectPhone(Me))
         bServer = New NavButton(L("Server", "Διακομιστής"), ChrW(&HE968), AddressOf ServerClick)
         bUpdate = Ui.Btn("", AddressOf UpdateClick, True) : bUpdate.Visible = False
         AddHandler lVersion.LinkClicked, AddressOf VersionClick
         bNet = New NavButton(L("Network", "Δίκτυο"), ChrW(&HE774), AddressOf NetClick)
         bLang = New NavButton(L("Settings", "Ρυθμίσεις"), ChrW(&HE713), AddressOf SettingsClick)
-        bSearch = Ui.Btn(L("Search", "Αναζήτηση"), AddressOf SearchClick, True)
         bGrab = Ui.Btn(L("Download", "Λήψη"), AddressOf DownloadClick)
         MakeDownloads()
         MakeWatch()
@@ -51,21 +46,18 @@ Partial Public Class MainForm
         tFilter.PlaceholderText = L("Filter the list", "Φίλτρο λίστας")
         nSeason.AccessibleName = lSeason.Text : nEpisode.AccessibleName = lEpisode.Text
 
-        Ui.Col(gList, L("Title", "Τίτλος"), 100) : Ui.Col(gList, L("Year", "Έτος"), 0) : Ui.Col(gList, L("Status", "Κατάσταση"), 0)
         Ui.Col(gRes, L("Quality", "Ποιότητα"), 0) : Ui.Col(gRes, L("Release", "Έκδοση"), 100) : Ui.Col(gRes, L("Size", "Μέγεθος"), 0, True)
         Ui.Col(gRes, "Seeds", 0, True) : Ui.Col(gRes, "Indexer", 0) : Ui.Col(gRes, L("Days", "Ημέρες"), 0, True)
 
         Dim left As New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 1, .RowCount = 3}
         left.RowStyles.Add(New RowStyle(SizeType.AutoSize)) : left.RowStyles.Add(New RowStyle(SizeType.AutoSize)) : left.RowStyles.Add(New RowStyle(SizeType.Percent, 100))
-        left.Controls.Add(Ui.Flow(bLoad, bAdd, bRemove, bAll), 0, 0)
-        Dim filter As New RoundBox(tFilter) With {.Dock = DockStyle.Fill, .Margin = New Padding(0, 0, 0, 10)}
-        left.Controls.Add(filter, 0, 1) : left.Controls.Add(gList, 0, 2)
+        MakeMine(left)
 
         Dim watch As New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 1, .RowCount = 4, .Margin = New Padding(0)}
         For Each r In {SizeType.AutoSize, SizeType.Percent, SizeType.Percent, SizeType.AutoSize}
             watch.RowStyles.Add(New RowStyle(r, 100))
         Next
-        watch.Controls.Add(Ui.Flow(lSeason, cSeason, nSeason, lEpisode, nEpisode, cQuality, bSearch, bSeason, cMatch), 0, 0)
+        watch.Controls.Add(Ui.Flow(lSeason, cSeason, nSeason, lEpisode, nEpisode, cQuality, bSeason), 0, 0)
         Dim host As New Panel With {.Dock = DockStyle.Fill, .Margin = New Padding(0, 0, 0, 8), .BackColor = Ui.Panel}
         lEmpty.AutoSize = False : lEmpty.Dock = DockStyle.Fill : lEmpty.TextAlign = ContentAlignment.MiddleCenter : lEmpty.BackColor = Ui.Panel : lEmpty.Padding = New Padding(40)
         host.Controls.Add(lEmpty) : host.Controls.Add(gRes)
@@ -80,7 +72,9 @@ Partial Public Class MainForm
         Dim foot = Ui.Flow(lStatus, bar) : foot.WrapContents = False : foot.Padding = New Padding(16, 0, 14, 6)
         Dim page As New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 1, .RowCount = 2, .Margin = New Padding(0)}
         page.RowStyles.Add(New RowStyle(SizeType.Percent, 100)) : page.RowStyles.Add(New RowStyle(SizeType.AutoSize))
-        page.Controls.Add(body, 0, 0) : page.Controls.Add(foot, 0, 1)
+        Dim pages As New Panel With {.Dock = DockStyle.Fill, .Margin = New Padding(0)}
+        pages.Controls.Add(body) : pages.Controls.Add(pDowns)
+        page.Controls.Add(pages, 0, 0) : page.Controls.Add(foot, 0, 1)
         Dim root As New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 2, .RowCount = 1}
         root.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 206)) : root.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100))
         root.RowStyles.Add(New RowStyle(SizeType.Percent, 100))
@@ -88,8 +82,6 @@ Partial Public Class MainForm
         Controls.Add(root)
 
         AddHandler tFilter.TextChanged, Sub() FillList(Current)
-        AddHandler gList.SelectionChanged, Sub() If Not _loading Then ShowItem()
-        AddHandler gList.CellDoubleClick, Sub(o, e) If e.RowIndex >= 0 Then SearchClick(o, e)
         AddHandler gRes.SelectionChanged, Sub() Buttons()
         AddHandler gRes.CellDoubleClick, Sub(o, e) If e.RowIndex >= 0 Then WatchClick(o, e)
         AddHandler cQuality.SelectedIndexChanged, Sub()
@@ -99,17 +91,14 @@ Partial Public Class MainForm
                                                       Next
                                                       FillResults()
                                                   End Sub
-        AddHandler cMatch.CheckedChanged, Sub()
-                                              _set.OnlyMatching = cMatch.Checked
-                                              FillResults()
-                                          End Sub
         AddHandler nSeason.ValueChanged, AddressOf EpisodeChanged
         AddHandler nEpisode.ValueChanged, AddressOf EpisodeChanged
         AddHandler DragEnter, Sub(o, e) If e.Data.GetDataPresent(DataFormats.FileDrop) Then e.Effect = DragDropEffects.Copy
         AddHandler DragDrop, Sub(o, e) LoadFiles(CType(e.Data.GetData(DataFormats.FileDrop), String()))
         AddHandler KeyDown, Sub(o, e)
-                                If e.KeyCode = Keys.F5 Then SearchClick(o, e)
-                                If e.KeyCode = Keys.Delete AndAlso gList.Focused Then RemoveClick(o, e)
+                                If e.KeyCode = Keys.F5 Then _failedKey = "" : AutoSearch(True)
+                                If e.KeyCode = Keys.Delete AndAlso mine.Focused Then RemoveClick(o, e)
+                                If e.KeyCode = Keys.Escape AndAlso _page < 2 AndAlso Current IsNot Nothing Then ClosePicked()
                             End Sub
         Catalog.SubtitleLanguages = s.Languages()
         FillList(Nothing)
@@ -126,7 +115,7 @@ Partial Public Class MainForm
         lConn.MaximumSize = New Size(178, 0) : lNet.MaximumSize = New Size(178, 0) : lConn.Margin = New Padding(6, 8, 0, 0) : lNet.Margin = New Padding(6, 4, 0, 0)
         lConn.Font = New Font(lConn.Font.FontFamily, 8.75F) : lNet.Font = lConn.Font : lVersion.Font = lConn.Font : lVersion.Margin = New Padding(3, 8, 0, 0)
         bUpdate.Margin = New Padding(4, 8, 0, 0)
-        Dim t = Ui.Stack(head, bTabFind, bTabList, bDowns, New Panel With {.Height = 1, .Dock = DockStyle.Fill, .Margin = New Padding(0)}, bServer, bNet, bLang, lConn, lNet, bUpdate, lVersion)
+        Dim t = Ui.Stack(head, bTabFind, bTabList, bDowns, New Panel With {.Height = 1, .Dock = DockStyle.Fill, .Margin = New Padding(0)}, bPhone, bServer, bNet, bLang, lConn, lNet, bUpdate, lVersion)
         t.AutoSize = False : t.BackColor = Ui.Panel : t.Padding = New Padding(10, 16, 10, 12)
         t.RowStyles(4) = New RowStyle(SizeType.Percent, 100)
         Return t
@@ -206,12 +195,12 @@ Partial Public Class MainForm
             _connecting = False
         End Try
         DebugLog.Write("prowlarr", lConn.Text)
-        If Not quiet OrElse _client IsNot Nothing Then ShowItem()
+        If Not quiet OrElse _client IsNot Nothing Then _failedKey = "" : ShowItem()
     End Function
 
     Private ReadOnly Property Current As MediaItem
         Get
-            Return If(_discover, _picked, TryCast(gList.CurrentRow?.Tag, MediaItem))
+            Return If(_discover, _picked, _mine)
         End Get
     End Property
 
@@ -237,35 +226,6 @@ Partial Public Class MainForm
         End Select
     End Function
 
-    Private Sub PaintRow(r As DataGridViewRow)
-        Dim it = CType(r.Tag, MediaItem)
-        r.Cells(0).Value = it.Title & If(it.Kind = MediaKind.Series, "  · " & If(it.Season > 0, it.EpisodeCode(), L("series", "σειρά")), "")
-        r.Cells(1).Value = If(it.Year > 0, it.Year.ToString(), "")
-        Dim fresh = it.Kind = MediaKind.Series AndAlso _news.Contains(Library.SeriesKey(it))
-        r.Cells(2).Value = If(fresh, L("New episode", "Νέο επεισόδιο"), StatusText(it.Status))
-        r.Cells(2).Style.ForeColor = If(it.Status = ItemStatus.Found OrElse it.Status = ItemStatus.Sent OrElse it.Status = ItemStatus.Ready, Ui.Good, If(it.Status = ItemStatus.Failed, Ui.Bad, Ui.Dim2))
-    End Sub
-
-    Private Sub FillList(keep As MediaItem)
-        _loading = True
-        Dim f = TextTools.Normalize(tFilter.Text)
-        gList.Rows.Clear()
-        For Each it In _set.Items
-            If f <> "" AndAlso Not TextTools.Normalize(it.Title & " " & it.AltTitle).Contains(f) Then Continue For
-            Dim r = gList.Rows(gList.Rows.Add())
-            r.Tag = it : PaintRow(r)
-            If it Is keep Then gList.CurrentCell = r.Cells(0)
-        Next
-        _loading = False
-        If Not _discover Then ShowItem()
-    End Sub
-
-    Private Sub Repaint(it As MediaItem)
-        For Each r As DataGridViewRow In gList.Rows
-            If r.Tag Is it Then PaintRow(r)
-        Next
-    End Sub
-
     Private Sub ShowItem()
         Dim it = Current
         lTitle.Text = If(it IsNot Nothing, it.Display(), "")
@@ -278,6 +238,7 @@ Partial Public Class MainForm
             _loading = False
         End If
         FillResults()
+        AutoSearch()
     End Sub
 
     Private Sub EpisodeChanged(o As Object, e As EventArgs)
@@ -286,6 +247,7 @@ Partial Public Class MainForm
         it.Season = CInt(nSeason.Value) : it.Episode = If(it.Season > 0, CInt(nEpisode.Value), 0)
         it.Status = ItemStatus.Waiting
         lTitle.Text = it.Display() : Repaint(it) : FillResults()
+        AutoSearch()
     End Sub
 
     Private Sub FillResults()
@@ -296,7 +258,7 @@ Partial Public Class MainForm
         Dim hidden = 0
         If have Then
             For Each x In list
-                If _set.OnlyMatching AndAlso x.Match = 0 Then hidden += 1 : Continue For
+                If x.Match = 0 Then hidden += 1 : Continue For
                 Dim r = gRes.Rows(gRes.Rows.Add(x.Quality, x.Title, TextTools.FormatSize(x.Size), If(x.Protocol = "torrent", x.Seeders.ToString(), "NZB"), x.Indexer, x.AgeDays.ToString()))
                 r.Tag = x
                 If x.Match < 2 Then r.DefaultCellStyle.ForeColor = Ui.Dim2
@@ -306,12 +268,13 @@ Partial Public Class MainForm
         End If
         lEmpty.Visible = gRes.Rows.Count = 0
         gRes.Visible = gRes.Rows.Count > 0
-        lEmpty.Text = If(_discover AndAlso it Is Nothing, L("Pick a poster to see where it can be found.", "Διάλεξε μια αφίσα για να δεις πού υπάρχει."), If(Not _discover AndAlso _set.Items.Count = 0,
-            L("Load a list or drop a file here." & vbCrLf & "IMDb, Letterboxd and Trakt exports, CSV, or a text file with one title per line.",
-              "Φόρτωσε μια λίστα ή σύρε εδώ ένα αρχείο." & vbCrLf & "Εξαγωγές από IMDb, Letterboxd και Trakt, CSV ή κείμενο με έναν τίτλο ανά γραμμή."),
-            If(Not have, If(_client Is Nothing, L("Connect to Prowlarr first, from the Server button.", "Σύνδεσε πρώτα το Prowlarr από το «Διακομιστής»."), L("Press Search to look for this title.", "Πάτησε «Αναζήτηση» για αυτόν τον τίτλο.")),
-            If(hidden > 0, L($"{hidden} results, but none is surely this title. Untick ""Only the right title"" to see them.", $"{hidden} αποτελέσματα, αλλά κανένα δεν είναι σίγουρα αυτός ο τίτλος. Ξετσέκαρε το «Μόνο ο σωστός τίτλος» για να τα δεις."),
-            L("Nothing found on your indexers.", "Δεν βρέθηκε τίποτα στους indexers σου.")))))
+        Dim key = it?.Key()
+        lEmpty.Text = If(it Is Nothing, "",
+            If(have AndAlso hidden > 0, L($"{hidden} results, but none is surely this title.", $"{hidden} αποτελέσματα, αλλά κανένα δεν είναι σίγουρα αυτός ο τίτλος."),
+            If(have, L("Nothing found on your indexers.", "Δεν βρέθηκε τίποτα στους indexers σου."),
+            If(_client Is Nothing, L("Waiting for Prowlarr. The search starts by itself.", "Αναμονή για το Prowlarr. Η αναζήτηση ξεκινά μόνη της."),
+            If(key = _failedKey, _findError & vbCrLf & vbCrLf & L("Click the title again or press F5 to try once more.", "Πάτησε ξανά τον τίτλο ή F5 για νέα προσπάθεια."),
+            If(it.Kind = MediaKind.Series AndAlso (it.Season <= 0 OrElse it.Episode <= 0), L("Choose an episode.", "Διάλεξε επεισόδιο."), L("Searching your indexers…", "Αναζήτηση στους indexers σου…")))))))
         Buttons()
     End Sub
 
@@ -319,15 +282,13 @@ Partial Public Class MainForm
         Dim busy = _cts IsNot Nothing, r = Chosen
         bGrab.Enabled = r IsNot Nothing AndAlso _client IsNot Nothing AndAlso Not busy
         bWatch.Enabled = bGrab.Enabled AndAlso r.Protocol = "torrent"
-        bKeep.Visible = _discover AndAlso Current IsNot Nothing
-        bKeep.Enabled = bKeep.Visible AndAlso Not _set.Items.Contains(Current)
+        Dim kept = Current IsNot Nothing AndAlso InList(Current) IsNot Nothing
+        bKeep.Text = If(kept, L("Remove from my list", "Αφαίρεση από τη λίστα"), L("Add to my list", "Στη λίστα μου"))
+        bKeep.Enabled = Current IsNot Nothing AndAlso Not busy
         bMore.Enabled = bGrab.Enabled
-        bSearch.Enabled = Current IsNot Nothing AndAlso _client IsNot Nothing AndAlso Not busy
-        bSeason.Enabled = bSearch.Enabled
-        bAll.Enabled = busy OrElse (_set.Items.Count > 0 AndAlso _client IsNot Nothing)
-        bAll.Text = If(busy, L("Stop", "Διακοπή"), L("Search all", "Αναζήτηση όλων"))
-        bRemove.Enabled = Not _discover AndAlso Current IsNot Nothing AndAlso Not busy
-        For Each c As Control In New Control() {bLoad, bAdd, bServer, bNet, bLang, nSeason, nEpisode, cSeason, gEp, tFilter, bTabFind, bTabList, grid}
+        bSeason.Enabled = _seasonBusy OrElse (Current IsNot Nothing AndAlso _client IsNot Nothing AndAlso Not busy)
+        bSeason.Text = If(_seasonBusy, L("Stop", "Διακοπή"), _seasonText)
+        For Each c As Control In New Control() {bAdd, bPhone, bServer, bNet, bLang, nSeason, nEpisode, cSeason, gEp, tFilter, bTabFind, bTabList, bDowns, grid, mine}
             c.Enabled = Not busy
         Next
     End Sub
@@ -359,7 +320,7 @@ Partial Public Class MainForm
         _set.Items.AddRange(fresh)
         SaveNow()
         ShowTab(False)
-        FillList(If(fresh.FirstOrDefault(), Current))
+        FillList(If(fresh.Count = 1, fresh(0), Nothing))
         Say(L($"{fresh.Count} added, {found.Count - fresh.Count} already in the list. Total {_set.Items.Count}.", $"Προστέθηκαν {fresh.Count}, υπήρχαν ήδη {found.Count - fresh.Count}. Σύνολο {_set.Items.Count}."), found.Count = 0)
     End Sub
 
@@ -370,64 +331,14 @@ Partial Public Class MainForm
     End Sub
 
     Private Sub RemoveClick(o As Object, e As EventArgs)
-        Dim it = Current
-        If _discover OrElse it Is Nothing OrElse _cts IsNot Nothing Then Return
-        Dim i = gList.CurrentRow.Index
-        Dim nextRow = If(i + 1 < gList.Rows.Count, gList.Rows(i + 1), If(i > 0, gList.Rows(i - 1), Nothing))
-        _set.Items.Remove(it) : _cache.Remove(it.Key())
+        If Current Is Nothing OrElse _cts IsNot Nothing Then Return
+        Dim it = InList(Current)
+        If it Is Nothing Then Return
+        _set.Items.Remove(it)
         SaveNow()
-        FillList(TryCast(nextRow?.Tag, MediaItem))
+        FillList(Nothing) : Buttons()
         Say(L("Removed: ", "Αφαιρέθηκε: ") & it.Display())
     End Sub
-
-    Private Async Function SearchOne(it As MediaItem, ct As CancellationToken) As Task
-        Dim key = it.Key()
-        Dim list = Await _client.SearchAsync(it, _set.Quality, ct)
-        _cache(key) = list
-        If it.Status <> ItemStatus.Sent AndAlso it.Status <> ItemStatus.Ready Then it.Status = If(list.Any(Function(r) r.Match > 0), ItemStatus.Found, ItemStatus.NotFound)
-    End Function
-
-    Private Async Sub SearchClick(o As Object, e As EventArgs)
-        If Current IsNot Nothing Then Await SearchMany({Current})
-    End Sub
-
-    Private Async Sub AllClick(o As Object, e As EventArgs)
-        If _cts IsNot Nothing Then _cts.Cancel() : Return
-        Dim todo = _set.Items.Where(Function(i) i.Status <> ItemStatus.Sent AndAlso i.Status <> ItemStatus.Ready AndAlso Not _cache.ContainsKey(i.Key())).ToArray()
-        If todo.Length = 0 Then Say(L("Everything has been searched. Use Search to repeat one title.", "Όλα έχουν αναζητηθεί. Με το «Αναζήτηση» ψάχνεις ξανά έναν τίτλο.")) : Return
-        Await SearchMany(todo)
-    End Sub
-
-    Private Async Function SearchMany(todo As MediaItem()) As Task
-        If _client Is Nothing OrElse _cts IsNot Nothing Then Return
-        _cts = New CancellationTokenSource()
-        bar.Value = 0 : bar.Maximum = todo.Length : bar.Style = If(todo.Length = 1, ProgressBarStyle.Marquee, ProgressBarStyle.Blocks) : bar.Visible = True
-        Buttons()
-        Dim found = 0, last = "", errorsInRow = 0
-        Try
-            For i = 0 To todo.Length - 1
-                Dim it = todo(i)
-                Say(L("Searching", "Αναζήτηση") & $" {i + 1}/{todo.Length}: {it.Display()}")
-                Try
-                    Await SearchOne(it, _cts.Token)
-                    errorsInRow = 0
-                    If it.Status <> ItemStatus.NotFound Then found += 1
-                Catch ex As Exception When Not _cts.IsCancellationRequested
-                    it.Status = ItemStatus.Failed : last = Ui.Explain(ex) : errorsInRow += 1
-                End Try
-                If _closing Then Return
-                Repaint(it) : bar.Value = i + 1
-                If it Is Current Then FillResults()
-                If errorsInRow >= 3 Then Exit For
-            Next
-            If last <> "" Then Say(last, True) Else Say(L($"Found {found} of {todo.Length}", $"Βρέθηκαν {found} από {todo.Length}"))
-        Catch ex As OperationCanceledException
-            If Not _closing Then Say(L("Stopped", "Διακόπηκε"))
-        Finally
-            _cts.Dispose() : _cts = Nothing
-            If Not _closing Then bar.Visible = False : SaveNow() : Buttons()
-        End Try
-    End Function
 
     Private Async Function WithRelease(work As Func(Of Release, Task(Of String))) As Task
         Dim r = Chosen, it = Current
@@ -515,6 +426,10 @@ Partial Public Class MainForm
             e.Cancel = True
             Return
         End If
+        ' A version that waits goes in now. Not while Windows shuts down, and not while the engine has to stay on for Prowlarr.
+        If _ready <> "" AndAlso Program.NextExe = "" AndAlso Not Program.Restart AndAlso e.CloseReason <> CloseReason.WindowsShutDown AndAlso Not NetEngine.Detached AndAlso Not ServerNet.Detached Then
+            _afterClose = _ready
+        End If
         _closing = True
         NetTimer.Stop() : DownTimer.Stop()
         _sync?.Dispose() : _beacon?.Dispose() : _tray?.Dispose()
@@ -525,7 +440,7 @@ Partial Public Class MainForm
         ' An engine that stays on for Prowlarr must not go on downloading unseen.
         Dim endDowns = NetEngine.Detached AndAlso Program.NextExe = "" AndAlso _down.ActiveCount > 0
         Dim endServer = Program.NextExe = "" AndAlso Not _set.KeepServer AndAlso _set.UsePortable AndAlso _server.IsInstalled
-        If Not endDowns AndAlso Not endServer Then Return
+        If Not endDowns AndAlso Not endServer Then GoQuietly() : Return
         e.Cancel = True
         Enabled = False : lConn.Text = L("Closing…", "Κλείνει…")
         Try
@@ -533,7 +448,13 @@ Partial Public Class MainForm
             If endServer Then Await _server.StopAsync()
         Catch ex As Exception
         End Try
+        GoQuietly()
         Close()
+    End Sub
+
+    Private Sub GoQuietly()
+        If _afterClose = "" OrElse Program.NextExe <> "" Then Return
+        Program.AfterUpdate = "quiet" : Program.NextExe = _afterClose
     End Sub
 End Class
 

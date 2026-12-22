@@ -22,6 +22,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
@@ -235,15 +236,41 @@ Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(),
         thread { p?.stop(); p?.release(); v?.release(); if (id.isNotEmpty()) NetEngine.stopWatching(id) }
     }
 
+    private var shown by mutableStateOf(true)
+    private var touched by mutableLongStateOf(0)
+    /** Keys were used, so the focus has to be on a button. */
+    private var remote by mutableStateOf(false)
+
+    /** The remote control of a TV, a keyboard or a headset. Without the bar on the screen the arrows jump and OK stops. */
+    @android.annotation.SuppressLint("RestrictedApi") // a mistake of the check: this is a normal method of every activity
+    override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean {
+        val p = player
+        val k = e.keyCode
+        val media = when (k) { android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_MEDIA_PLAY, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE, android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, android.view.KeyEvent.KEYCODE_MEDIA_REWIND -> true; else -> false }
+        val arrows = when (k) { android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT, android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN -> true; else -> false }
+        if (p == null || time <= 0 || !(media || (arrows && !shown))) { if (arrows) { touched++; remote = true }; return super.dispatchKeyEvent(e) }
+        if (e.action != android.view.KeyEvent.ACTION_DOWN) return true
+        when (k) {
+            android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_MEDIA_REWIND -> jump(-10)
+            android.view.KeyEvent.KEYCODE_DPAD_RIGHT, android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> jump(10)
+            android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN -> { }
+            android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> p.play()
+            android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> p.pause()
+            else -> if (playing) p.pause() else p.play()
+        }
+        remote = true; shown = true; touched++
+        return true
+    }
+
     @Composable
     private fun Screen() {
-        var shown by remember { mutableStateOf(true) }
         var subMenu by remember { mutableStateOf(false) }
         var tvMenu by remember { mutableStateOf(false) }
         var lookMenu by remember { mutableStateOf(false) }
         var audioMenu by remember { mutableStateOf(false) }
         var drag by remember { mutableStateOf<Float?>(null) }
-        var touched by remember { mutableLongStateOf(0) }
+        val middle = remember { androidx.compose.ui.focus.FocusRequester() }
+        LaunchedEffect(shown, remote) { if (shown && remote) try { middle.requestFocus() } catch (_: IllegalStateException) { } }
         val p = player
         val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) useFile(it) }
         LaunchedEffect(shown, touched, playing, subMenu, audioMenu, tvMenu, tv) { if (shown && tv == null && !tvMenu && playing && !subMenu && !audioMenu) { delay(4000); shown = false } }
@@ -274,7 +301,7 @@ Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(),
                         onValueChangeFinished = { drag?.let { p.time = (it * length).toLong() }; drag = null })
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton({ jump(-10); touched++ }) { Icon(Icons.Default.Replay10, stringResource(R.string.play_back), tint = Color.White) }
-                        IconButton({ if (playing) p.pause() else p.play(); touched++ }) { Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, stringResource(if (playing) R.string.pause else R.string.watch), tint = Color.White) }
+                        IconButton({ if (playing) p.pause() else p.play(); touched++ }, Modifier.focusRequester(middle)) { Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, stringResource(if (playing) R.string.pause else R.string.watch), tint = Color.White) }
                         IconButton({ jump(10); touched++ }) { Icon(Icons.Default.Forward10, stringResource(R.string.play_forward), tint = Color.White) }
                         Text(clock(drag?.let { (it * length).toLong() } ?: time) + " / " + clock(length), Modifier.weight(1f).padding(start = 8.dp), color = Color.White)
                         Box {

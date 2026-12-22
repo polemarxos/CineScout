@@ -75,6 +75,7 @@ Partial Public Class MainForm
         cSeason.SelectedIndex = Math.Max(0, at)
         _loading = False
         FillSeason(False)
+        AutoSearch()
     End Sub
 
     Private Class SeasonEntry
@@ -125,7 +126,7 @@ Partial Public Class MainForm
         End If
         lTitle.Text = it.Display() & If(x.Title = "", "", " · " & x.Title)
         FillResults()
-        If search AndAlso _client IsNot Nothing AndAlso Not _demo AndAlso Not _cache.ContainsKey(it.Key()) Then SearchClick(Me, EventArgs.Empty)
+        If search Then _failedKey = "" : AutoSearch()
     End Sub
 
     Friend Sub DemoSeries(it As MediaItem, list As List(Of EpisodeInfo), watched As Integer)

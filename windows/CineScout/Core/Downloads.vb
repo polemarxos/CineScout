@@ -34,6 +34,10 @@ Public Class DownloadItem
     Public Property SubtitleTries As Integer
     <JsonIgnore> Public Property Speed As Long
     <JsonIgnore> Public Property Peers As Integer
+    ''' <summary>The address under which the other people of this torrent see this computer, how many of them said so, and any other address that several said.</summary>
+    <JsonIgnore> Public Property Seen As String = ""
+    <JsonIgnore> Public Property SeenBy As Integer
+    <JsonIgnore> Public Property SeenElse As String = ""
     <JsonIgnore> Public Property NextTry As Date
 
     <JsonIgnore> Public ReadOnly Property Active As Boolean
@@ -110,7 +114,7 @@ Public Class DownloadManager
 
     Public Async Function PauseAsync(d As DownloadItem) As Task
         If Not d.Active Then Return
-        d.State = DownloadState.Paused : d.Speed = 0 : d.Peers = 0
+        d.State = DownloadState.Paused : d.Speed = 0 : d.Peers = 0 : d.Seen = "" : d.SeenElse = ""
         RaiseEvent Changed()
         Await NetEngine.DropAsync(d.Id, "").ConfigureAwait(False)
     End Function
@@ -132,7 +136,7 @@ Public Class DownloadManager
                     If f <> "" AndAlso File.Exists(f) Then File.Delete(f)
                 Next
             End If
-            File.Delete(TorrentFile(d))
+            If File.Exists(TorrentFile(d)) Then File.Delete(TorrentFile(d))
         Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException
         End Try
         RaiseEvent Changed()
@@ -159,7 +163,7 @@ Public Class DownloadManager
             If ActiveCount = 0 Then Return
             If Not NetEngine.Running Then
                 For Each d In Items
-                    d.Speed = 0 : d.Peers = 0
+                    d.Speed = 0 : d.Peers = 0 : d.Seen = "" : d.SeenElse = ""
                 Next
                 Return
             End If
@@ -171,11 +175,12 @@ Public Class DownloadManager
                 Dim j As EngineJob = Nothing
                 If jobs.TryGetValue(d.Id, j) Then
                     d.Size = If(j.Size > 0, j.Size, d.Size) : d.Have = Math.Max(j.Have, If(j.State = "finding", d.Have, 0)) : d.Speed = j.Speed : d.Peers = j.Peers
+                    d.Seen = j.Seen : d.SeenBy = j.SeenBy : d.SeenElse = j.SeenElse
                     Select Case j.State
                         Case "done"
                             d.State = DownloadState.Done : d.File = j.File
                             Await NetEngine.DropAsync(d.Id, "")
-                            File.Delete(TorrentFile(d))
+                            If File.Exists(TorrentFile(d)) Then File.Delete(TorrentFile(d))
                             RaiseEvent Changed()
                             RaiseEvent Finished(d)
                         Case "error"

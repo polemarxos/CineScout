@@ -203,6 +203,64 @@ Public Class CoreTests
         End Using
     End Function
 
+    ''' <summary>The lists keep the order that their name promises; the source mixes them.</summary>
+    <Fact>
+    Public Sub CatalogOrder()
+        Dim n = Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Data("order.json")))
+        Dim now = New Date(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc)
+        Dim all = Catalog.Parse(n("list").ToJsonString(), MediaKind.Movie, now).Items
+        Dim ids = Function(l As IEnumerable(Of CatalogEntry)) String.Join(" ", l.Select(Function(e) e.Imdb.Substring(2)))
+        Assert.Equal(n("popular").ToString(), ids(Catalog.Sort(all, CatalogKind.Popular, "", 0)))
+        Assert.Equal(n("newest").ToString(), ids(Catalog.Sort(all, CatalogKind.Newest, "", 2026)))
+        Assert.Equal(n("newestHorror").ToString(), ids(Catalog.Sort(all, CatalogKind.Newest, "Horror", 2026)))
+        Assert.Equal(n("best").ToString(), ids(Catalog.Sort(all, CatalogKind.Best, "", 0)))
+        Dim found = Catalog.Parse(n("found").ToJsonString(), MediaKind.Movie, now).Items
+        Assert.Equal(n("foundMatch").ToString(), ids(Catalog.SortFound(found, n("search").ToString(), CatalogKind.Popular)))
+        Assert.Equal(n("foundNewest").ToString(), ids(Catalog.SortFound(found, n("search").ToString(), CatalogKind.Newest)))
+        Assert.Equal(n("foundOldest").ToString(), ids(Catalog.SortFound(found, n("search").ToString(), CatalogKind.Best)))
+        Assert.EndsWith("/catalog/movie/year/genre=2025&skip=50.json", Catalog.ListUrl(MediaKind.Movie, CatalogKind.Newest, "Horror", "", 50, 2025))
+    End Sub
+
+    ''' <summary>A TV without a camera: four digits, few tries, and only one device.</summary>
+    <Fact>
+    Public Async Function TvCode() As Task
+        Using s As New SyncServer(New String("a"c, 64), 19790, Function(x) Task.FromResult(x)) With {.CodeText = Function(ip) "cinescout://pair?ip=" & ip}, http As New Net.Http.HttpClient()
+            Dim joined = ""
+            AddHandler s.Joined, Sub(n) joined = n
+            Dim base1 = "http://127.0.0.1:" & s.Port
+            Dim meet = Async Function() As Task(Of (Status As Integer, Id As String, Key As String))
+                           Using own = System.Security.Cryptography.ECDiffieHellman.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256), p = System.Security.Cryptography.ECDiffieHellman.Create()
+                               Dim r = Await http.PostAsync(base1 & "/code1", New Net.Http.StringContent("{""n"":""TV"",""p"":""" & Convert.ToBase64String(own.ExportSubjectPublicKeyInfo()) & """}"))
+                               If CInt(r.StatusCode) <> 200 Then Return (CInt(r.StatusCode), "", "")
+                               Dim n = Text.Json.Nodes.JsonNode.Parse(Await r.Content.ReadAsStringAsync()), k = 0
+                               p.ImportSubjectPublicKeyInfo(Convert.FromBase64String(n("p").ToString()), k)
+                               Return (200, n("id").ToString(), Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(own.DeriveRawSecretAgreement(p.PublicKey).Concat(Text.Encoding.ASCII.GetBytes(TempCode.Purpose)).ToArray())).ToLowerInvariant())
+                           End Using
+                       End Function
+            Dim say = Function(id As String, key As String, digits As String) http.PostAsync(base1 & "/code2", New Net.Http.StringContent("{""id"":""" & id & """,""m"":""" & TempCode.Proof(key, digits) & """}"))
+            Assert.Equal(410, (Await meet()).Status) ' nothing is shown on the computer
+            s.Code = New TempCode()
+            Assert.Matches("^\d{4}$", s.Code.Digits)
+            Dim wrong = If(s.Code.Digits = "1234", "4321", "1234")
+            Dim a = Await meet()
+            Assert.Equal(403, CInt((Await say(a.Id, a.Key, wrong)).StatusCode))
+            Assert.Equal(403, CInt((Await say(a.Id, a.Key, s.Code.Digits)).StatusCode)) ' the same keys don't count twice
+            a = Await meet()
+            Dim ok = Await say(a.Id, a.Key, s.Code.Digits)
+            Assert.Equal(200, CInt(ok.StatusCode))
+            Assert.Equal("cinescout://pair?ip=127.0.0.1", SyncCrypt.Open(a.Key, Await ok.Content.ReadAsByteArrayAsync(), TempCode.Purpose))
+            Assert.Equal("TV", joined)
+            Assert.Equal(410, (Await meet()).Status) ' used
+            s.Code = New TempCode()
+            wrong = If(s.Code.Digits = "1234", "4321", "1234")
+            For i = 1 To TempCode.Most
+                a = Await meet()
+                Assert.Equal(If(i < TempCode.Most, 403, 410), CInt((Await say(a.Id, a.Key, wrong)).StatusCode))
+            Next
+            Assert.Equal(410, (Await meet()).Status)
+        End Using
+    End Function
+
     <Fact>
     Public Sub CatalogParsing()
         Dim r = Catalog.Parse("{""metas"":[{""imdb_id"":""tt1"",""name"":""Future"",""released"":""2999-01-01T00:00:00.000Z"",""year"":""2999""},{""imdb_id"":""tt2"",""name"":""None"",""released"":null},{""imdb_id"":""tt0017136"",""name"":""Metropolis"",""released"":""1927-01-10T00:00:00.000Z"",""year"":""1927"",""imdbRating"":""8.3"",""genres"":[""Drama"",""Sci-Fi""],""description"":""x""}]}", MediaKind.Movie, Date.UtcNow)
@@ -344,7 +402,8 @@ Public Class CoreTests
                                                                                                                         paired = True
                                                                                                                         Return Task.FromResult("cinescout://pair?u=http%3A%2F%2F127.0.0.1%3A9696&k=" & code)
                                                                                                                     End Function}, beacon As New HomeBeacon(Function(x) Home.Answer(x, key, "PC", 9696, s.Port))
-            File.WriteAllText(f, Pairing.Create("", "", "127.0.0.1:" & s.Port, key))
+            s.Code = New TempCode() : s.CodeText = Function(ip) "cinescout://pair?u=http%3A%2F%2F" & ip & "&k=four"
+            File.WriteAllText(f, Pairing.Create("", "", "127.0.0.1:" & s.Port, key) & "&d=" & s.Code.Digits)
             For i = 1 To 400
                 If asked >= 2 AndAlso paired Then Exit For
                 Await Task.Delay(500)

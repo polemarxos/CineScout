@@ -170,6 +170,25 @@ object Finder {
         return "%06d".format(((h[0].toLong() and 255 shl 24) or (h[1].toLong() and 255 shl 16) or (h[2].toLong() and 255 shl 8) or (h[3].toLong() and 255)) % 1_000_000)
     }
 
+    fun codeProof(key: String, digits: String) = proof(key, "code|$digits")
+
+    /** Connects with the four digits that the computer shows. They never travel: only the proof that this side knows them does. */
+    suspend fun byCode(c: Computer, digits: String): String = withContext(Dispatchers.IO) {
+        val mine = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+        val base = "http://${c.address}:${c.sync}"
+        fun ask(path: String, o: JSONObject): ByteArray {
+            val (code, b) = post("$base/$path", o.toString().toByteArray(), 15_000)
+            when (code) { 200 -> return b; 403 -> throw CodeWrong(); 410 -> throw CodeGone(); else -> throw IOException("HTTP $code") }
+        }
+        try {
+            val o = JSONObject(String(ask("code1", JSONObject().put("n", Build.MODEL ?: "Android").put("p", Base64.getEncoder().encodeToString(mine.public.encoded)))))
+            val their = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(Base64.getDecoder().decode(o.getString("p"))))
+            val z = KeyAgreement.getInstance("ECDH").run { init(mine.private); doPhase(their, true); generateSecret() }
+            val key = MessageDigest.getInstance("SHA-256").digest(z + "cinescout-code".toByteArray()).joinToString("") { "%02x".format(it) }
+            SyncCrypt.open(key, ask("code2", JSONObject().put("id", o.getString("id")).put("m", codeProof(key, digits))), "cinescout-code")
+        } catch (e: JSONException) { throw IOException(e) } catch (e: GeneralSecurityException) { throw IOException(e) } catch (e: IllegalArgumentException) { throw IOException(e) }
+    }
+
     /**
      * Connects without a QR code. Both screens show the same six digits; the person compares them and says yes on the
      * computer. Returns the text of the QR code, null when the answer was no.
@@ -198,3 +217,6 @@ object Finder {
 }
 
 class PairBusy : IOException()
+class CodeWrong : IOException()
+/** The computer shows no digits, or they are too old or used. */
+class CodeGone : IOException()

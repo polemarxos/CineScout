@@ -247,6 +247,7 @@ class Choices(c: Context) {
     var color: Int get() = p.getInt("subColor", 0).coerceIn(0, 3); set(v) = p.edit().putInt("subColor", v).apply()
     var box: Boolean get() = p.getBoolean("subBox", false); set(v) = p.edit().putBoolean("subBox", v).apply()
     var alerts: Boolean get() = p.getBoolean("alerts", true); set(v) = p.edit().putBoolean("alerts", v).apply()
+    var autoUpdate: Boolean get() = p.getBoolean("autoUpdate", true); set(v) = p.edit().putBoolean("autoUpdate", v).apply()
     /** The person's own free key of themoviedb.org. */
     var tmdb: String get() = p.getString("tmdb", "")!!; set(v) { p.edit().putString("tmdb", v.trim()).apply(); DebugLog.hide(v.trim()) }
     var debug: Boolean get() = p.getBoolean("debug", true); set(v) = p.edit().putBoolean("debug", v).apply()

@@ -18,24 +18,25 @@
 
 ## Τι κάνει
 
-- **Ανακάλυψη:** δημοφιλή, νέα της χρονιάς και προτεινόμενα, σε ταινίες και σειρές, ανά είδος και με αναζήτηση. Αφίσα, βαθμολογία IMDb και περίληψη.
+- **Ανακάλυψη:** δημοφιλή, νέα και κορυφαία, σε ταινίες και σειρές, ανά είδος και με αναζήτηση, στη σωστή σειρά. Αφίσα, βαθμολογία IMDb και περίληψη.
 - **Σελίδα για κάθε τίτλο:** περιγραφή, ηθοποιοί, trailer, εικόνες και κριτικές. Για κριτικές, περισσότερες εικόνες και ελληνικές περιγραφές βάλε στις Ρυθμίσεις ένα δικό σου δωρεάν κλειδί από το [themoviedb.org](https://www.themoviedb.org/settings/api).
 - **Προβολή** όσο κατεβαίνει το torrent, με δικό του player: αλλαγή ήχου, υπότιτλοι, συνέχεια από εκεί που έμεινες. Το βίντεο σβήνεται όταν κλείνεις τον player.
 - **Σειρές** με σεζόν και επεισόδια στη σειρά, τίτλο, ημερομηνία, τι έχεις δει και πού σταμάτησες.
 - **Συνέχισε να βλέπεις** από το ίδιο λεπτό, και μετά το επόμενο επεισόδιο.
 - **Λήψη ολόκληρης σεζόν** με ένα πάτημα.
-- **Στην τηλεόραση** με Chromecast.
+- **Στην τηλεόραση** με Chromecast, ή με το CineScout μέσα στην Android TV και το τηλεχειριστήριο.
 - **Ειδοποίηση για νέα επεισόδια** των σειρών σου.
 - **Συγχρονισμός** υπολογιστή και κινητού στο Wi-Fi του σπιτιού, κρυπτογραφημένος.
 - **Υπότιτλοι** μόνοι τους, πρώτα ελληνικοί και μετά αγγλικοί, ή από δικό σου αρχείο.
 - **Λίστες:** εξαγωγές από IMDb, Letterboxd και Trakt, οποιοδήποτε CSV με στήλη τίτλου, ή κείμενο με έναν τίτλο ανά γραμμή (`Metropolis (1927)`, `The Lone Ranger S01E03`).
-- **Αναζήτηση** ενός τίτλου ή ολόκληρης της λίστας. Ο σωστός τίτλος μπαίνει πρώτος, μετά μετράνε η ποιότητα που θέλεις και τα seeds.
+- **Αναζήτηση** στους indexers σου μόνη της, μόλις ανοίξεις έναν τίτλο. Φαίνεται μόνο ο σωστός τίτλος, με πρώτα την ποιότητα που θέλεις και τα περισσότερα seeds.
 - **Λήψη** που μένει, με ελληνικούς και αγγλικούς υπότιτλους δίπλα στο βίντεο. Συνεχίζει από εκεί που έμεινε. Στα «Άλλα…» υπάρχει και αποστολή στο πρόγραμμα λήψης του Prowlarr ή άνοιγμα στην εφαρμογή torrent της συσκευής.
+- **Η IP σου φαίνεται** στις Λήψεις και στον player: η διεύθυνση που βλέπουν πραγματικά οι άλλοι στο torrent.
 - **Δίκτυο:** όλα μόνο από μία διεπαφή δικτύου (Windows) ή μόνο μέσω WireGuard (Windows και Android).
 - **Portable Prowlarr** για Windows με ένα κουμπί. Το κινητό το βρίσκει μόνο του στο σπίτι.
 - **Μόνο διακομιστής**, χωρίς παράθυρο και με εκκίνηση μαζί με τα Windows, για έναν υπολογιστή που μένει ανοιχτός.
 - **Χρήση εκτός σπιτιού**, με [αναλυτικό οδηγό](docs/remote-el.md).
-- **Ενημερώσεις** μέσα από την εφαρμογή, με έλεγχο SHA-256.
+- **Αυτόματες ενημερώσεις**, με έλεγχο SHA-256.
 
 ## Ξεκίνημα
 
@@ -45,7 +46,9 @@
    Έχεις ήδη Prowlarr; Σε εκείνο: *System → Backup → Backup Now* και κατέβασε το zip. Στο CineScout: **Διακομιστής… → Εισαγωγή ρυθμίσεων…**. Το αντίγραφο μένει ως `tools\prowlarr-defaults.zip` και χρησιμοποιείται μόνο του σε νέα εγκατάσταση. Με **Αποθήκευση αντιγράφου…** κρατάς τις ρυθμίσεις και το κλειδί API του portable Prowlarr σε ένα αρχείο, και στην εισαγωγή επιλέγεις αν θα επιστρέψει και το κλειδί. Περιέχει τα κλειδιά των indexers σου, οπότε μην το μοιράζεσαι.
 4. Προαιρετικά, για αποστολή σε δικό σου πρόγραμμα λήψης, πρόσθεσέ το στο Prowlarr: *Settings → Download Clients*.
 
-**Κινητό:** άνοιξε το CineScout στο ίδιο Wi-Fi. Βρίσκει τον υπολογιστή μόνο του (ή με **Βρες τον υπολογιστή μου**). Αν οι δύο οθόνες δείχνουν τον ίδιο αριθμό, πάτησε **Επιτρέπεται** στον υπολογιστή. Αλλιώς, **Διακομιστής… → Σύνδεση κινητού…** και σάρωση του QR. Στην ερώτηση για το τείχος προστασίας των Windows απάντησε Ναι.
+**Κινητό:** άνοιξε το CineScout στο ίδιο Wi-Fi. Βρίσκει τον υπολογιστή μόνο του (ή με **Βρες τον υπολογιστή μου**). Αν οι δύο οθόνες δείχνουν τον ίδιο αριθμό, πάτησε **Επιτρέπεται** στον υπολογιστή. Αλλιώς πάτησε **Σύνδεση Android** στο μενού του υπολογιστή και σάρωσε το QR.
+
+**Android TV:** εγκατάστησε το ίδιο `CineScout.apk`. Στον υπολογιστή πάτησε **Σύνδεση Android** και γράψε στην τηλεόραση τα 4 ψηφία που δείχνει: **Ρυθμίσεις → Γράψε τα 4 ψηφία**.
 
 **Μόνιμος διακομιστής ή χρήση από έξω:** [οδηγός βήμα βήμα](docs/remote-el.md).
 
@@ -90,26 +93,29 @@
 
 See what is popular or load your own list, and CineScout looks up every movie and series on your own [Prowlarr](https://prowlarr.com) server. Then watch it right away or download it. For **Windows** and **Android**.
 
-- **Discover:** popular, new and recommended movies and series, by genre or by search, with posters and IMDb ratings.
+- **Discover:** popular, newest and best rated movies and series, by genre or by search and really in order, with posters and IMDb ratings.
 - **A page for every title:** description, cast, trailers, images and reviews. For reviews, more images and Greek descriptions add your own free key from [themoviedb.org](https://www.themoviedb.org/settings/api) in Settings.
 - **Watch** while the torrent downloads, in a built-in player with audio and subtitle choice that remembers where you stopped. The video is removed when the player closes.
 - **Series** as seasons and episodes in order, with titles, dates, what you watched and where you stopped.
 - **Continue watching** from the same minute, and then the next episode.
 - **Download a whole season** with one press.
-- **On the TV** with Chromecast.
+- **On the TV** with Chromecast, or with CineScout on Android TV itself and its remote control.
 - **Notices of new episodes** of your series.
 - **Sync** between computer and phone over the home Wi-Fi, encrypted.
 - **Subtitles** load by themselves, Greek first and then English, or from your own file.
 - **Lists:** IMDb, Letterboxd and Trakt exports, any CSV with a title column, or text with one title per line.
-- **Search** one title or the whole list. The right title comes first, then your preferred quality and seeders.
+- **Search** on your indexers starts by itself when you open a title. Only the right title is shown, your preferred quality and most seeders first.
 - **Download** to keep, with Greek and English subtitles next to the video. It goes on from where it stopped. Under More… you can also send it to Prowlarr's download client or open it in the torrent app of the device.
+- **Your IP is visible** in Downloads and in the player: the address that the others in the torrent really see.
 - **Network:** send everything through one network interface (Windows) or only through WireGuard running inside the app (Windows and Android), DNS and the portable Prowlarr's searches included. If it is down, nothing is sent. Your download client, the browser and a Prowlarr on another computer are not covered.
-- **Updates** from inside the app, checked with SHA-256.
+- **Automatic updates**, checked with SHA-256.
 - **Portable Prowlarr** for Windows with one button: official download, SHA-256 check, no service, no administrator rights. It can have its own network interface or WireGuard configuration. The phone finds it at home by itself.
 - **Only a server**, without a window and starting with Windows, for a computer that stays on.
 - **Use from outside the home**, with a [step by step guide](docs/remote.md).
 
-**Start:** unzip `CineScout-win-x64.zip` to a folder you can write to, open `CineScout.exe`. Prowlarr is downloaded, started and connected **by itself** at the first start. Press **Server… → Open Prowlarr**, which signs you in without typing, and add your indexers. User name, password, address and API key are always visible in the same window, with Copy buttons. CineScout comes with none. To bring them from another Prowlarr, make a backup there (*System → Backup*) and use **Server… → Import settings…**; a copy stays as `tools\prowlarr-defaults.zip` and is used by a new installation. **Save backup…** keeps the settings and the API key of the portable Prowlarr in one file; when importing you choose whether the key comes back too. It contains your indexers' keys, so don't share it. For the phone, open CineScout on the same Wi-Fi: it finds the computer by itself. If both screens show the same number, press **Allow** on the computer. Or use **Server… → Connect phone…** and scan the code. Say Yes to the question about the Windows firewall.
+**Start:** unzip `CineScout-win-x64.zip` to a folder you can write to, open `CineScout.exe`. Prowlarr is downloaded, started and connected **by itself** at the first start. Press **Server… → Open Prowlarr**, which signs you in without typing, and add your indexers. User name, password, address and API key are always visible in the same window, with Copy buttons. CineScout comes with none. To bring them from another Prowlarr, make a backup there (*System → Backup*) and use **Server… → Import settings…**; a copy stays as `tools\prowlarr-defaults.zip` and is used by a new installation. **Save backup…** keeps the settings and the API key of the portable Prowlarr in one file; when importing you choose whether the key comes back too. It contains your indexers' keys, so don't share it. For the phone, open CineScout on the same Wi-Fi: it finds the computer by itself. If both screens show the same number, press **Allow** on the computer. Or press **Connect Android** and scan the code. Say Yes to the question about the Windows firewall.
+
+**Android:** open CineScout on the same Wi-Fi. It finds the computer by itself. Or press **Connect Android** in the side menu of the computer and scan the QR code. **Android TV:** install the same `CineScout.apk`, then **Settings → Type the 4 digits** that the computer shows there.
 
 **Something does not work?** Windows: **Settings… → Save debug log…** Phone: **Settings → Share debug log**. Keys and passwords are blanked, titles and searches are not.
 

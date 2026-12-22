@@ -1,3 +1,16 @@
+## 1.9.0
+
+- The lists are really in order now. Popular: the most watched first. Newest first: by day, this year and then the years before it, also inside a genre. Best rated: among the 500 most watched titles. A search can be ordered by best match, newest or oldest. Before, they came in the mixed order of the source.
+- Searching starts by itself when you open a title or an episode, and while you type in Discover. The Search and Search all buttons are gone. Only releases of the right title are shown.
+- My list is a wall of posters with the state of every title, filters for movies and series, and an order.
+- Windows: Downloads is a page of the main window, with posters and progress.
+- Downloads show under which IP address and country your torrents are seen, and for every torrent the address that the other people in it really see, as they report it themselves.
+- Connect Android, in the side menu of Windows: besides the QR code, four digits that work for five minutes and for one device. For a TV, which has no camera.
+- Android TV: CineScout appears among the TV's apps and works with the remote control, also in the player.
+- New versions install themselves. Windows: when CineScout closes, or when nothing goes on while it runs without a window. Android 12 and later: over Wi-Fi while you don't use the app, after you allow it once. It can be turned off in Settings.
+- The TMDB key is hidden until its box is used.
+- Removing a finished download no longer writes a harmless error to the log.
+
 ## 1.8.0
 
 - New design. Windows: a side menu, the posters over the whole window, and one page per title that opens next to them. Round corners, dark drop-downs and a header that shrinks in small windows. Android: the same page for a title, and posters in My list.

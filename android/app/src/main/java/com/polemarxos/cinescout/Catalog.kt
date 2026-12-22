@@ -1,6 +1,9 @@
 package com.polemarxos.cinescout
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runInterruptible
 import org.json.JSONArray
 import org.json.JSONException
@@ -18,6 +21,8 @@ import kotlin.math.abs
 data class Entry(
     val imdb: String, val title: String, val year: Int, val series: Boolean,
     val rating: String = "", val description: String = "", val genres: String = "",
+    /** When it came out, if the source knows the day, and how much it is looked at now (TMDB's numbers). */
+    val released: Instant? = null, val popularity: Double = 0.0,
 ) {
     val poster: String get() = Catalog.poster(imdb)
     fun toItem() = MediaItem(title, year = year, series = series, imdb = imdb)
@@ -31,7 +36,6 @@ data class Subtitle(val lang: String, val name: String, val url: String)
 object Catalog {
     const val BASE = "https://v3-cinemeta.strem.io"
     private const val SUBS = "https://opensubtitles-v3.strem.io"
-    val lists = listOf("top", "year", "imdbRating")
     val genres = listOf("Action", "Adventure", "Animation", "Biography", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "History", "Horror", "Mystery", "Romance", "Sci-Fi", "Sport", "Thriller", "War", "Western")
 
     fun poster(imdb: String) = "https://images.metahub.space/poster/small/$imdb/img"
@@ -59,30 +63,80 @@ object Catalog {
         } catch (e: IOException) { DebugLog.error("http", url, e); throw e } finally { c.disconnect() }
     } }
 
-    fun listUrl(series: Boolean, list: Int, genre: String, search: String, skip: Int): String {
+    private const val PAGE = 50
+    const val POPULAR = 0
+    const val NEWEST = 1
+
+    fun listUrl(series: Boolean, list: Int, genre: String, search: String, skip: Int, year: Int = 0): String {
         val type = if (series) "series" else "movie"
         fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
         if (search.isNotEmpty()) return "$BASE/catalog/$type/top/search=${enc(search)}.json"
         val extra = ArrayList<String>()
-        if (list == 1) extra += "genre=${Calendar.getInstance().get(Calendar.YEAR)}" else if (genre.isNotEmpty()) extra += "genre=${enc(genre)}"
+        if (list == NEWEST) extra += "genre=$year" else if (genre.isNotEmpty()) extra += "genre=${enc(genre)}"
         if (skip > 0) extra += "skip=$skip"
-        return "$BASE/catalog/$type/${lists[list]}" + (if (extra.isEmpty()) "" else "/" + extra.joinToString("&")) + ".json"
+        return "$BASE/catalog/$type/${if (list == NEWEST) "year" else "top"}" + (if (extra.isEmpty()) "" else "/" + extra.joinToString("&")) + ".json"
     }
 
-    /** The number is how many the server sent, which is what the next page skips. */
-    suspend fun list(series: Boolean, list: Int, genre: String, search: String, skip: Int): Pair<List<Entry>, Int> =
-        parse(String(get(listUrl(series, list, genre, search, skip))), series, Instant.now())
+    /**
+     * One part of a list, really in order, and whether there is more. The source sends its pages in an order of its own, so enough pages are read
+     * together and sorted here: popular in parts of 200, best rated among the 500 most watched, newest one whole year after the other.
+     */
+    suspend fun list(series: Boolean, list: Int, genre: String, search: String, part: Int): Pair<List<Entry>, Boolean> = coroutineScope {
+        if (search.isNotEmpty()) return@coroutineScope sortFound(page(listUrl(series, list, "", search, 0), series).first, search, list) to false
+        val year = Calendar.getInstance().get(Calendar.YEAR) - part
+        val count = intArrayOf(4, 12, 10)[list]
+        val first = if (list == POPULAR) part * count else 0
+        val all = ArrayList<Entry>(); var more = true
+        // Four at a time; a page with nothing in it is the end.
+        for (some in (first until first + count).chunked(4)) {
+            for ((l, raw) in some.map { async { page(listUrl(series, list, genre, "", it * PAGE, year), series) } }.awaitAll()) { all += l; if (raw == 0) more = false }
+            if (!more) break
+        }
+        sort(all, list, genre, year) to when (list) { POPULAR -> more; NEWEST -> part < 40; else -> false }
+    }
+
+    /** The order that the name of the list promises. */
+    fun sort(all: List<Entry>, list: Int, genre: String, year: Int): List<Entry> {
+        val one = all.distinctBy { it.imdb }
+        fun stars(e: Entry) = e.rating.toDoubleOrNull() ?: 0.0
+        return when (list) {
+            POPULAR -> one.sortedByDescending { it.popularity }
+            // The source also sends a few of other years. What has no day comes last in its year.
+            NEWEST -> one.filter { it.year == year && (genre.isEmpty() || genre in it.genres.split(", ")) }.sortedWith(compareByDescending<Entry> { it.released ?: Instant.MIN }.thenByDescending { it.popularity })
+            else -> one.filter { stars(it) > 0 }.sortedWith(compareByDescending<Entry> { stars(it) }.thenByDescending { it.popularity })
+        }
+    }
+
+    /** A search: as the source sends it (best match first), newest first, or oldest first. What only resembles the words comes last. */
+    fun sortFound(all: List<Entry>, search: String, list: Int): List<Entry> {
+        if (list == POPULAR) return all
+        val q = normalize(search).replace(" ", "")
+        val hit = compareBy<Entry> { if (q in normalize(it.title).replace(" ", "")) 0 else 1 }
+        return all.sortedWith(if (list == NEWEST) hit.thenByDescending { it.year } else hit.thenBy { if (it.year == 0) 9999 else it.year })
+    }
+
+    private val pages = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Pair<List<Entry>, Int>>>()
+
+    /** The number is how many the server sent. A page is kept for half an hour, so changing between lists is quick. */
+    private suspend fun page(url: String, series: Boolean): Pair<List<Entry>, Int> {
+        val t = System.currentTimeMillis()
+        pages[url]?.let { (at, p) -> if (t - at < 1_800_000) return p }
+        val text = String(get(url))
+        val p = kotlinx.coroutines.withContext(Dispatchers.Default) { parse(text, series, Instant.now()) }
+        if (pages.size > 150) pages.clear()
+        pages[url] = t to p
+        return p
+    }
 
     fun parse(json: String, series: Boolean, now: Instant): Pair<List<Entry>, Int> {
         val a = JSONObject(json).optJSONArray("metas") ?: return emptyList<Entry>() to 0
+        val year = now.atZone(java.time.ZoneOffset.UTC).year
         val r = (0 until a.length()).mapNotNull { i ->
             val o = a.optJSONObject(i) ?: return@mapNotNull null
-            // Films that are not out yet can't be found anywhere, so they are left out.
-            if (!series && o.has("released")) {
-                val d = try { Instant.parse(o.optString("released")) } catch (_: DateTimeParseException) { return@mapNotNull null }
-                if (d > now) return@mapNotNull null
-            }
-            entry(o, series).takeIf { it.title.isNotEmpty() && it.imdb.startsWith("tt") }
+            val e = entry(o, series)
+            // What is not out yet can't be found anywhere, so it is left out.
+            if ((e.released != null && e.released > now) || e.year > year || (!series && o.has("released") && e.released == null)) return@mapNotNull null
+            e.takeIf { it.title.isNotEmpty() && it.imdb.startsWith("tt") }
         }
         return r to a.length()
     }
@@ -93,6 +147,7 @@ object Catalog {
         return Entry(
             s("imdb_id").ifEmpty { s("id") }, s("name"), Regex("\\d{4}").find(s("year").ifEmpty { s("releaseInfo") })?.value?.toInt() ?: 0, series,
             s("imdbRating"), s("description"), (0 until g.length()).joinToString(", ") { g.optString(it) },
+            try { Instant.parse(s("released")) } catch (_: DateTimeParseException) { null }, o.optJSONObject("popularities")?.optDouble("moviedb", 0.0) ?: 0.0,
         )
     }
 

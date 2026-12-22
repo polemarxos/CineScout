@@ -107,6 +107,28 @@ Public Module Ui
         Return b
     End Function
 
+    Public Function Menu() As ContextMenuStrip
+        Return New ContextMenuStrip With {.Renderer = New DarkMenu(), .ForeColor = Fore, .Font = New Font("Segoe UI", 10.0F), .ShowImageMargin = False}
+    End Function
+
+    Private Class DarkMenu
+        Inherits ToolStripProfessionalRenderer
+
+        Protected Overrides Sub OnRenderToolStripBackground(e As ToolStripRenderEventArgs)
+            e.Graphics.Clear(Field)
+        End Sub
+
+        Protected Overrides Sub OnRenderToolStripBorder(e As ToolStripRenderEventArgs)
+            Using p As New Pen(Look.Mix(Field, Color.White, 0.15))
+                e.Graphics.DrawRectangle(p, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1)
+            End Using
+        End Sub
+
+        Protected Overrides Sub OnRenderMenuItemBackground(e As ToolStripItemRenderEventArgs)
+            If e.Item.Selected AndAlso e.Item.Enabled Then Look.Fill(e.Graphics, New Rectangle(3, 1, e.Item.Width - 6, e.Item.Height - 2), 5, Look.Mix(Field, Teal, 0.6))
+        End Sub
+    End Class
+
     Public Function Lbl(text As String, Optional color As Color? = Nothing, Optional size As Single = 10.0F, Optional bold As Boolean = False) As Label
         Return New Label With {.Text = text, .AutoSize = True, .ForeColor = If(color, Fore), .Margin = New Padding(0, 4, 8, 6),
             .Font = New Font("Segoe UI", size, If(bold, FontStyle.Bold, FontStyle.Regular)), .UseMnemonic = False}

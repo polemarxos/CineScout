@@ -30,12 +30,14 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.*
 import android.Manifest
 import android.os.Build
+import androidx.compose.material.ripple.RippleAlpha
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -81,7 +83,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); take(intent) }
 
     private fun take(i: Intent?) {
-        i?.getStringExtra("title")?.let(Library::unpack)?.let { t -> i.removeExtra("title"); model.opened = t; model.direct(t); if (model.server != null) model.search(listOf(t)) }
+        i?.getStringExtra("title")?.let(Library::unpack)?.let { t -> i.removeExtra("title"); model.opened = t; model.direct(t) }
         if (i?.getBooleanExtra("downloads", false) == true) { model.opened = null; toDownloads++ }
         when (i?.action) {
             Intent.ACTION_VIEW -> pending = i.dataString
@@ -94,8 +96,12 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = scheme, content = content)
+fun AppTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = scheme) {
+    // With a remote control one must see from the sofa where the focus is.
+    CompositionLocalProvider(LocalRippleConfiguration provides RippleConfiguration(rippleAlpha = RippleAlpha(0.16f, 0.38f, 0.12f, 0.2f)), content = content)
+}
 
 @Composable
 fun App(m: AppModel, pending: String? = null, toDownloads: Int = 0, setPending: (String?) -> Unit = {}) {
@@ -142,6 +148,7 @@ fun App(m: AppModel, pending: String? = null, toDownloads: Int = 0, setPending: 
         }
         m.offer?.let { c -> if (pending == null) AlertDialog({ m.offer = null }, title = { Text(stringResource(if (c.sync > 0) R.string.fi_offer else R.string.fi_moved)) }, text = { Text(if (c.sync > 0) stringResource(R.string.fi_offer_text, c.name, c.address) else stringResource(R.string.fi_moved_text, c.address)) },
             confirmButton = { TextButton({ m.join(c) }) { Text(stringResource(R.string.connect)) } }, dismissButton = { TextButton({ m.offer = null }) { Text(stringResource(R.string.not_now)) } }) }
+        if (m.coding) CodeDialog(m)
         m.digits?.let { d -> AlertDialog({ }, title = { Text(if (d.isEmpty()) stringResource(R.string.connecting) else d.take(3) + " " + d.drop(3), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.displaySmall) }, text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) { Text(stringResource(R.string.fi_digits)); LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 16.dp)) }
         }, confirmButton = { }, dismissButton = { TextButton({ m.stopJoin() }) { Text(stringResource(R.string.cancel)) } }) }
@@ -155,124 +162,22 @@ fun App(m: AppModel, pending: String? = null, toDownloads: Int = 0, setPending: 
 
 internal val Link.color get() = when (this) { Link.OK -> Good; Link.ERROR -> Bad; Link.BUSY -> Dim; else -> Tan }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ListScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () -> Unit, toNet: () -> Unit, toServer: () -> Unit, toSettings: () -> Unit, open: (MediaItem) -> Unit) {
-    var adding by rememberSaveable { mutableStateOf(false) }
-    var clearing by rememberSaveable { mutableStateOf(false) }
-    var menu by remember { mutableStateOf(false) }
-    var filter by rememberSaveable { mutableStateOf("") }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) m.loadUri(it) }
-    Scaffold(
-        snackbarHost = { SnackbarHost(snack) },
-        topBar = {
-            TopAppBar(
-                navigationIcon = { Image(painterResource(R.drawable.icon), null, Modifier.padding(horizontal = 10.dp).size(42.dp)) },
-                title = { Text("CineScout", fontWeight = FontWeight.Bold) },
-                actions = {
-                    NetIcon(m, toNet)
-                    IconButton(toSettings) { Icon(Icons.Default.Settings, stringResource(R.string.settings)) }
-                    IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
-                    DropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem({ Text(stringResource(R.string.load)) }, { menu = false; pick.launch(arrayOf("*/*")) }, leadingIcon = { Icon(Icons.Default.FolderOpen, null) })
-                        DropdownMenuItem({ Text(stringResource(R.string.add)) }, { menu = false; adding = true }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null) })
-                        DropdownMenuItem({ Text(stringResource(R.string.clear)) }, { menu = false; clearing = true }, enabled = m.items.isNotEmpty(), leadingIcon = { Icon(Icons.Default.DeleteSweep, null) })
-                    }
-                },
-            )
-        },
-        bottomBar = {
-            Column { if (m.items.isNotEmpty()) Column(Modifier.background(Panel).padding(16.dp, 10.dp, 16.dp, 0.dp)) {
-                m.progress?.let { (i, n) ->
-                    Text(m.progressText, color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-                    LinearProgressIndicator({ i / n.toFloat() }, Modifier.fillMaxWidth().padding(vertical = 8.dp))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton({ pick.launch(arrayOf("*/*")) }, Modifier.weight(1f)) { Text(stringResource(R.string.load), maxLines = 1) }
-                    if (m.progress != null) FilledTonalButton({ m.stop() }, Modifier.weight(1f)) { Text(stringResource(R.string.stop)) }
-                    else Button({ m.searchAll() }, Modifier.weight(1f), enabled = m.server != null) { Text(stringResource(R.string.search_all), maxLines = 1) }
-                }
-            }
-            nav() }
-        },
-    ) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize()) {
-            Text(
-                if (m.link == Link.NONE) stringResource(R.string.no_server) else m.linkText,
-                Modifier.fillMaxWidth().clickable { if (m.link == Link.ERROR && m.server != null) m.connect() else toServer() }.padding(20.dp, 6.dp, 20.dp, 10.dp),
-                color = m.link.color, style = MaterialTheme.typography.bodyMedium,
-            )
-            if (m.items.isEmpty()) Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-                Image(painterResource(R.drawable.icon), null, Modifier.size(150.dp))
-                Spacer(Modifier.height(20.dp))
-                Text(stringResource(R.string.empty_title), style = MaterialTheme.typography.titleLarge)
-                Text(stringResource(R.string.empty_text), Modifier.padding(vertical = 12.dp), color = Dim, textAlign = TextAlign.Center)
-                Button({ pick.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.load)) }
-                TextButton({ adding = true }) { Text(stringResource(R.string.add)) }
-            } else {
-                if (m.items.size > 8) OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth().padding(16.dp, 0.dp, 16.dp, 8.dp), singleLine = true,
-                    placeholder = { Text(stringResource(R.string.filter)) }, leadingIcon = { Icon(Icons.Default.FilterList, null) })
-                val f = if (m.items.size > 8) normalize(filter) else ""
-                LazyColumn(Modifier.weight(1f)) {
-                    items(m.items.filter { f.isEmpty() || f in normalize(it.title + " " + it.altTitle) }, key = { it.key }) { it ->
-                        ListItem(
-                            modifier = Modifier.clickable { open(it) },
-                            colors = ListItemDefaults.colors(containerColor = Back),
-                            leadingContent = {
-                                Box(Modifier.size(44.dp, 64.dp).clip(RoundedCornerShape(7.dp)).background(Panel), Alignment.Center) {
-                                    Icon(if (it.series) Icons.Default.Tv else Icons.Default.Movie, stringResource(if (it.series) R.string.series else R.string.movie), tint = Tan)
-                                    if (!m.offline && it.imdb.isNotEmpty()) PosterImage(it.imdb)
-                                }
-                            },
-                            headlineContent = { Text(it.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                            supportingContent = { listOf(if (it.year > 0) "${it.year}" else "", it.code).filter(String::isNotEmpty).joinToString(" · ").let { s -> if (s.isNotEmpty()) Text(s) } },
-                            trailingContent = { StatusText(it.status) },
-                        )
-                    }
-                }
-            }
-        }
-    }
-    if (adding) {
-        var t by rememberSaveable { mutableStateOf("") }
-        AlertDialog({ adding = false }, title = { Text(stringResource(R.string.add)) },
-            text = { Column { Text(stringResource(R.string.add_hint), color = Dim); OutlinedTextField(t, { t = it }, Modifier.fillMaxWidth().padding(top = 12.dp), minLines = 3, maxLines = 8) } },
-            confirmButton = { TextButton({ adding = false; m.add(ListParser.parse(t)) }, enabled = t.isNotBlank()) { Text(stringResource(R.string.add_ok)) } },
-            dismissButton = { TextButton({ adding = false }) { Text(stringResource(R.string.cancel)) } })
-    }
-    if (clearing) AlertDialog({ clearing = false }, text = { Text(stringResource(R.string.clear_ask)) },
-        confirmButton = { TextButton({ clearing = false; m.clear() }) { Text(stringResource(R.string.remove)) } },
-        dismissButton = { TextButton({ clearing = false }) { Text(stringResource(R.string.cancel)) } })
-}
-
-@Composable
-private fun StatusText(s: Status) {
-    val (id, c) = when (s) {
-        Status.WAITING -> R.string.st_waiting to Dim
-        Status.FOUND -> R.string.st_found to Good
-        Status.NOT_FOUND -> R.string.st_none to Tan
-        Status.SENT -> R.string.st_sent to Good
-        Status.FAILED -> R.string.st_failed to Bad
-        Status.READY -> R.string.st_ready to Good
-    }
-    Text(stringResource(id), color = c, style = MaterialTheme.typography.labelMedium)
-}
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, toSettings: () -> Unit, back: () -> Unit) {
     var chosen by remember { mutableStateOf<Release?>(null) }
     val all = m.results[item.key]
-    val shown = all?.filter { !m.onlyMatch || it.match > 0 }
+    val shown = all?.filter { it.match > 0 }
     val busy = m.progress != null
     val eps = if (item.series) m.episodes[m.seriesKey(item)].orEmpty() else emptyList()
     if (item.series) LaunchedEffect(m.seriesKey(item)) { m.loadEpisodes(item) }
     // A series opens with its episodes; choosing one goes on to its results.
     var browsing by rememberSaveable(m.seriesKey(item), m.directCount) { mutableStateOf(item.series && m.directFor != m.seriesKey(item)) }
     if (eps.isNotEmpty() && browsing) {
-        EpisodesScreen(m, item, eps, snack, toSettings, back) { e -> m.setEpisode(item, e.season, e.number); browsing = false; m.opened?.let { if (it.key !in m.results && m.server != null && !m.offline) m.search(listOf(it)) } }
+        EpisodesScreen(m, item, eps, snack, toSettings, back) { e -> m.setEpisode(item, e.season, e.number); browsing = false }
         return
     }
+    LaunchedEffect(item.key, m.server) { m.auto(item) }
     if (eps.isNotEmpty()) BackHandler { browsing = true; m.titlePage = 0 }
     var picture by remember { mutableIntStateOf(-1) }
     if (picture >= 0) PictureViewer(m.infos[m.seriesKey(item)]?.pictures.orEmpty(), picture) { picture = -1 }
@@ -289,15 +194,6 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, toSetti
                 },
             )
         },
-        bottomBar = {
-            if (m.titlePage == 0) Column(Modifier.background(Panel).navigationBarsPadding().padding(16.dp, 10.dp)) {
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = 10.dp))
-                if (busy) FilledTonalButton({ m.stop() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.stop)) }
-                else Button({ m.search(listOf(item)) }, Modifier.fillMaxWidth(), enabled = m.server != null) {
-                    Icon(Icons.Default.Search, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.search))
-                }
-            }
-        },
     ) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item(key = "head") { TitleHead(m, item) }
@@ -305,7 +201,7 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, toSetti
             item(key = "controls") {
                 Column {
                     if (eps.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
-                        fun go(i: Int) { val e = eps[i]; m.setEpisode(item, e.season, e.number); m.opened?.let { if (it.key !in m.results && m.server != null && !m.offline) m.search(listOf(it)) } }
+                        fun go(i: Int) { val e = eps[i]; m.setEpisode(item, e.season, e.number) }
                         IconButton({ go(now - 1) }, enabled = !busy && now > 0) { Icon(Icons.Default.SkipPrevious, stringResource(R.string.ep_before)) }
                         Text(eps.getOrNull(now)?.title ?: "", Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
                         IconButton({ go(now + 1) }, enabled = !busy && now >= 0 && now < eps.size - 1) { Icon(Icons.Default.SkipNext, stringResource(R.string.ep_next)) }
@@ -317,20 +213,21 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, toSetti
                         for ((q, t) in listOf(0 to stringResource(R.string.any), 2160 to "4K", 1080 to "1080p", 720 to "720p"))
                             FilterChip(m.quality == q, { m.changeQuality(q) }, { Text(t) })
                     }
-                    Row(Modifier.fillMaxWidth().clickable { m.changeOnly(!m.onlyMatch) }, verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.only_match), Modifier.weight(1f)); Switch(m.onlyMatch, { m.changeOnly(it) })
-                    }
                 }
             }
             if (shown.isNullOrEmpty()) item(key = "empty") {
-                Text(
-                    when {
+                val error = m.lookError?.takeIf { it.first == item.key }?.second
+                Column(Modifier.fillMaxWidth().padding(24.dp, 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (m.server != null && error == null && all == null) CircularProgressIndicator(Modifier.padding(bottom = 16.dp))
+                    Text(when {
                         m.server == null -> stringResource(R.string.no_server)
-                        all == null -> stringResource(R.string.press_search)
+                        error != null -> error
+                        all == null -> stringResource(R.string.looking)
                         all.isNotEmpty() -> stringResource(R.string.hidden, all.size)
                         else -> stringResource(R.string.none)
-                    }, Modifier.fillMaxWidth().padding(24.dp, 60.dp), color = Dim, textAlign = TextAlign.Center,
-                )
+                    }, color = Dim, textAlign = TextAlign.Center)
+                    if (m.server != null && (error != null || all != null)) TextButton({ m.auto(item, true) }) { Text(stringResource(R.string.again)) }
+                }
             } else items(shown) { r ->
                 Card({ chosen = r }, Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(Panel)) {
                     Column(Modifier.padding(14.dp)) {
@@ -435,6 +332,9 @@ fun FindComputer(m: AppModel) {
     Button({ m.look() }, Modifier.fillMaxWidth(), enabled = !m.finding) {
         Icon(Icons.Default.Computer, null); Spacer(Modifier.width(8.dp)); Text(stringResource(if (m.finding) R.string.fi_looking else R.string.fi_find))
     }
+    OutlinedButton({ m.codeNote = ""; m.coding = true }, Modifier.fillMaxWidth()) {
+        Icon(Icons.Default.Dialpad, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.co_type))
+    }
     if (m.finding) LinearProgressIndicator(Modifier.fillMaxWidth())
     m.computers.forEach { c ->
         ListItem({ Text(c.name) }, Modifier.clip(RoundedCornerShape(12.dp)).clickable(enabled = c.sync > 0 || m.server != null) { m.join(c) },
@@ -444,6 +344,31 @@ fun FindComputer(m: AppModel) {
     }
     if (m.searched && !m.finding && m.computers.isEmpty()) Text(stringResource(R.string.fi_none), color = Tan)
 }
+
+/** The four digits that the computer shows, for a TV without a camera. */
+@Composable
+fun CodeDialog(m: AppModel) {
+    var d by rememberSaveable { mutableStateOf("") }
+    var a by rememberSaveable { mutableStateOf("") }
+    val first = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { if (!m.offline) try { first.requestFocus() } catch (_: IllegalStateException) { } }
+    val number = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number, imeAction = androidx.compose.ui.text.input.ImeAction.Done)
+    AlertDialog({ if (!m.codeBusy) m.coding = false }, title = { Text(stringResource(R.string.co_type)) }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(stringResource(R.string.co_how), color = Dim)
+            OutlinedTextField(d, { v -> d = v.filter(Char::isDigit).take(4); if (d.length == 4 && !m.codeAddress) m.joinCode(d, "") }, Modifier.fillMaxWidth().focusRequester(first), enabled = !m.codeBusy, singleLine = true,
+                label = { Text(stringResource(R.string.co_digits)) }, keyboardOptions = number, textStyle = MaterialTheme.typography.headlineMedium.copy(textAlign = TextAlign.Center, letterSpacing = androidx.compose.ui.unit.TextUnit(8f, androidx.compose.ui.unit.TextUnitType.Sp)))
+            if (m.codeAddress) OutlinedTextField(a, { a = it.trim() }, Modifier.fillMaxWidth(), enabled = !m.codeBusy, singleLine = true, label = { Text(stringResource(R.string.co_address)) }, placeholder = { Text("192.168.1.10") },
+                keyboardOptions = number.copy(keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri))
+            if (m.codeBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (m.codeNote.isNotEmpty()) Text(m.codeNote, color = Tan)
+        }
+    }, confirmButton = { TextButton({ m.joinCode(d, a) }, enabled = d.length == 4 && !m.codeBusy) { Text(stringResource(R.string.connect)) } }, dismissButton = { TextButton({ m.coding = false }) { Text(stringResource(R.string.cancel)) } })
+}
+
+/** A TV has no camera, so it does not offer the QR code. */
+@Composable
+fun hasCamera(): Boolean = LocalContext.current.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -461,7 +386,7 @@ fun ServerScreen(m: AppModel, snack: SnackbarHostState, ask: (String) -> Unit, b
         Column(Modifier.padding(pad).imePadding().verticalScroll(rememberScrollState()).padding(20.dp, 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             FindComputer(m)
             Text(stringResource(R.string.server_how), color = Dim)
-            OutlinedButton({ scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false).setOrientationLocked(false).setPrompt("")) }, Modifier.fillMaxWidth()) {
+            if (hasCamera()) OutlinedButton({ scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false).setOrientationLocked(false).setPrompt("")) }, Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.QrCodeScanner, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.scan))
             }
             HorizontalDivider(Modifier.padding(vertical = 6.dp))
