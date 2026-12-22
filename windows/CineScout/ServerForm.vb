@@ -15,7 +15,6 @@ Public Class ServerTools
     ''' <summary>The password was changed inside Prowlarr.</summary>
     Public Property Stale As Func(Of Boolean) = Function() False
     Public Property KnownLogin As Action = Sub() Return
-    Public Property Package As Action(Of String, IProgress(Of Double))
 End Class
 
 ''' <summary>Set up the portable Prowlarr, or connect to one that already runs somewhere.</summary>
@@ -28,7 +27,7 @@ Public Class ServerForm
     Private ReadOnly _tools As ServerTools
     Private ReadOnly lNet As Label = Ui.Lbl("", Ui.Dim2)
     Private ReadOnly cWin As ComboBox
-    Private ReadOnly bNet, bOut, bPack As Button
+    Private ReadOnly bNet, bOut, bAuto As Button
     Private _busy As Boolean
 
     Private ReadOnly lState As Label = Ui.Lbl("", Ui.Dim2), lMsg As Label = Ui.Lbl("", Ui.Dim2), lTest As Label = Ui.Lbl("", Ui.Dim2)
@@ -64,7 +63,7 @@ Public Class ServerForm
         bLoadIdx = Ui.Btn(L("Import Indexers", "Εισαγωγή Indexers"), AddressOf ImportIndexersClick)
         cLan = Ui.Chk(L("Allow phones and other devices in my home network", "Να συνδέονται κινητά και άλλες συσκευές του σπιτιού"), s.LanOn)
         cStart = Ui.Chk(L("Start Prowlarr together with CineScout", "Εκκίνηση του Prowlarr μαζί με το CineScout"), s.StartServer)
-        cKeep = Ui.Chk(L("Keep Prowlarr running when I close CineScout", "Το Prowlarr να μένει ανοιχτό όταν κλείνω το CineScout"), s.KeepServer)
+        cKeep = Ui.Chk(L("Keep Prowlarr running when I close CineScout", "Το Prowlarr να μένει ανοιχτό όταν κλείνω το CineScout"), s.KeepsServer)
         bNet = Ui.Btn(L("Prowlarr's network…", "Δίκτυο του Prowlarr…"), Async Sub()
                                                                              Await _tools.Network.Invoke(Me)
                                                                              If IsDisposed Then Return
@@ -76,12 +75,12 @@ Public Class ServerForm
                                                                                     f.ShowDialog(Me)
                                                                                 End Using
                                                                             End Sub)
-        bPack = Ui.Btn(L("Server for another PC…", "Διακομιστής για άλλο PC…"), AddressOf PackClick)
+        bAuto = Ui.Btn("", AddressOf AutoClick)
         cWin = Ui.Combo(330, L("No", "Όχι"), L("After I sign in to Windows", "Αφού συνδεθώ στα Windows"), L("When the computer turns on, without sign-in", "Όταν ανάβει ο υπολογιστής, χωρίς σύνδεση χρήστη"))
         cWin.SelectedIndex = Math.Clamp(s.WithWindows, 0, 2)
         AddHandler cWin.SelectionChangeCommitted, AddressOf WinChanged
         AddHandler cStart.CheckedChanged, Sub() _set.StartServer = cStart.Checked
-        AddHandler cKeep.CheckedChanged, Sub() _set.KeepServer = cKeep.Checked
+        AddHandler cKeep.Click, Sub() _set.KeepServer = cKeep.Checked
         AddHandler cLan.Click, AddressOf LanClick
 
         If Not s.UsePortable Then tUrl.Text = s.Url : tKey.Text = s.ApiKey
@@ -100,7 +99,7 @@ Public Class ServerForm
         Next
         pLogin = Ui.Stack(info, lKeep)
         pLogin.Visible = False
-        Dim lWin = Ui.Lbl(L("Start with Windows", "Εκκίνηση με τα Windows"))
+        Dim lWin = Ui.Lbl(L("Start CineScout with Windows", "Εκκίνηση του CineScout με τα Windows"))
         cWin.AccessibleName = lWin.Text : lNet.MaximumSize = New Size(640, 0)
         Dim start = Ui.Flow(lWin, cWin) : start.WrapContents = False
         Dim line As New Panel With {.Height = 1, .Width = 640, .BackColor = Ui.Line, .Margin = New Padding(0, 8, 0, 10)}
@@ -113,12 +112,11 @@ Public Class ServerForm
                                                                                                     _set.ServerOnly = False
                                                                                                     Close()
                                                                                                 End Sub)
-        pOther.Visible = Not s.ServerOnly : cStart.Visible = Not s.ServerOnly : cKeep.Visible = Not s.ServerOnly : bPack.Visible = Not s.ServerOnly : bLog.Visible = s.ServerOnly
-        ' The package for another computer comes without the player.
+        pOther.Visible = Not s.ServerOnly : cStart.Visible = Not s.ServerOnly : cKeep.Visible = Not s.ServerOnly : bAuto.Visible = Not s.ServerOnly : bLog.Visible = s.ServerOnly
         bFull.Visible = s.ServerOnly AndAlso Directory.Exists(Path.Combine(AppContext.BaseDirectory, "libvlc"))
         Dim t = Ui.Stack(
             Ui.Lbl(L("Portable Prowlarr on this computer", "Portable Prowlarr σε αυτόν τον υπολογιστή"), size:=12, bold:=True), intro, lState,
-            Ui.Flow(bInstall, bStart, bOpen, bPhone), bar, pLogin, cLan, lFire, bFire, start, cStart, cKeep, lNet, Ui.Flow(bNet, bOut, bPack), Ui.Flow(bSaveIdx, bLoadIdx), Ui.Flow(bBackup, bImport, bPass), lMsg, pOther,
+            Ui.Flow(bInstall, bStart, bOpen, bPhone), bar, pLogin, cLan, lFire, bFire, start, bAuto, cStart, cKeep, lNet, Ui.Flow(bNet, bOut), Ui.Flow(bSaveIdx, bLoadIdx), Ui.Flow(bBackup, bImport, bPass), lMsg, pOther,
             Ui.Flow(Ui.Btn(L("Close", "Κλείσιμο"), Sub() Close(), s.ServerOnly), bLog, bFull))
         For Each f As Control In New Control() {tUrl.Parent, tKey.Parent}
             f.Controls(0).AutoSize = False : f.Controls(0).Size = New Size(110, 26)
@@ -208,7 +206,11 @@ Public Class ServerForm
         Next
         lNet.Text = _tools.NetworkText.Invoke()
         cLan.Visible = i : cStart.Visible = i AndAlso Not _set.ServerOnly : cKeep.Visible = cStart.Visible : lNet.Visible = i
-        bNet.Enabled = i AndAlso Not _busy : bOut.Enabled = bNet.Enabled : bPack.Enabled = bNet.Enabled : cWin.Enabled = Not _busy
+        bNet.Enabled = i AndAlso Not _busy : bOut.Enabled = bNet.Enabled : cWin.Enabled = Not _busy
+        bAuto.Enabled = i AndAlso Not _busy
+        bAuto.Text = If(_set.ServerAlone OrElse _set.WithWindows > 0, L("Stop starting with Windows", "Διακοπή εκκίνησης με τα Windows"), L("Start Prowlarr with Windows", "Εκκίνηση του Prowlarr με τα Windows"))
+        cWin.SelectedIndex = Math.Clamp(_set.WithWindows, 0, 2)
+        cKeep.Checked = _set.KeepsServer : cKeep.Enabled = cKeep.Enabled AndAlso Not _set.ServerAlone
         bImport.Enabled = i AndAlso Not _busy : bBackup.Enabled = bImport.Enabled : bSaveIdx.Enabled = bImport.Enabled : bLoadIdx.Enabled = bImport.Enabled
         bPhone.Enabled = _running AndAlso Not _busy
     End Sub
@@ -306,10 +308,14 @@ Public Class ServerForm
         If _winBusy OrElse cWin.SelectedIndex = _set.WithWindows Then Return
         _winBusy = True : cWin.Enabled = False
         Dim want = cWin.SelectedIndex, ok = Await WithWindows.ApplyAsync(want, _set.WithWindows)
-        If ok Then _set.WithWindows = want
+        If ok Then
+            _set.WithWindows = want
+            ' CineScout brings its Prowlarr along, so one of the two is enough.
+            If want > 0 AndAlso _set.ServerAlone Then _set.ServerAlone = False : WithWindows.ServerAlone(False)
+        End If
         _winBusy = False
         If IsDisposed Then Return
-        cWin.Enabled = True : cWin.SelectedIndex = _set.WithWindows
+        cWin.Enabled = True : Refresh2()
         If ok Then
             Say({L("It does not start with Windows any more.", "Δεν ξεκινά πια με τα Windows."),
                  L("From the next sign-in it starts by itself, next to the clock.", "Από την επόμενη σύνδεση ξεκινά μόνο του, δίπλα στο ρολόι."),
@@ -320,20 +326,25 @@ Public Class ServerForm
         End If
     End Sub
 
-    Private Async Sub PackClick(o As Object, e As EventArgs)
-        Dim name As String
-        If MessageBox.Show(Me, L("This makes one zip, about 200 MB, with Prowlarr, your indexers and settings, for a computer that will be only the server." & vbCrLf & vbCrLf & "It holds the keys of your indexers, and your WireGuard configuration if Prowlarr uses one. Keep it private and delete it when you are done.",
-                "Φτιάχνει ένα zip, περίπου 200 MB, με το Prowlarr, τους indexers και τις ρυθμίσεις σου, για έναν υπολογιστή που θα είναι μόνο διακομιστής." & vbCrLf & vbCrLf & "Περιέχει τα κλειδιά των indexers σου, και τη ρύθμιση WireGuard αν το Prowlarr χρησιμοποιεί. Κράτησέ το για σένα και σβήσε το όταν τελειώσεις."),
-                "CineScout", MessageBoxButtons.OKCancel, MessageBoxIcon.Information) <> DialogResult.OK Then Return
-        Using d As New SaveFileDialog With {.Filter = "Zip|*.zip", .FileName = "CineScout-Server.zip", .InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)}
-            If d.ShowDialog(Me) <> DialogResult.OK Then Return
-            name = d.FileName
-        End Using
-        bar.Value = 0 : bar.Visible = True
-        Dim p As New Progress(Of Double)(Sub(v) If Not IsDisposed Then bar.Value = Math.Min(100, CInt(v * 100)))
-        If Await Work(L("Making the package…", "Δημιουργία πακέτου…"), Function() Task.Run(Sub() _tools.Package.Invoke(name, p))) Then
-            Say(L("Saved: ", "Αποθηκεύτηκε: ") & name & vbCrLf & L("Unpack it on the other computer and open CineScout.exe. README.txt inside has the steps.", "Αποσυμπίεσέ το στον άλλο υπολογιστή και άνοιξε το CineScout.exe. Τα βήματα είναι στο README.txt μέσα του."), Ui.Good)
+    ''' <summary>Prowlarr alone from the next sign-in on, or, when anything starts with Windows, nothing any more.</summary>
+    Private Async Sub AutoClick(o As Object, e As EventArgs)
+        If _winBusy OrElse _busy Then Return
+        Dim off = _set.ServerAlone OrElse _set.WithWindows > 0
+        If off AndAlso _set.WithWindows > 0 Then
+            _winBusy = True : bAuto.Enabled = False
+            Dim ok = Await WithWindows.ApplyAsync(0, _set.WithWindows)
+            _winBusy = False
+            If ok Then _set.WithWindows = 0
+            If IsDisposed Then Return
+            If Not ok Then Refresh2() : Say(L("Nothing was changed: Windows needs your permission for this.", "Δεν άλλαξε τίποτα: τα Windows χρειάζονται την άδειά σου γι' αυτό."), Ui.Tan) : Return
         End If
+        If Not Await Work("", Function()
+                                  WithWindows.ServerAlone(Not off)
+                                  _set.ServerAlone = Not off
+                                  Return Task.CompletedTask
+                              End Function) Then Return
+        Say(If(off, L("Nothing starts with Windows any more.", "Δεν ξεκινά πια τίποτα με τα Windows."),
+            L("From the next sign-in to Windows, Prowlarr starts by itself and goes on without CineScout. It also stays on when you close CineScout.", "Από την επόμενη σύνδεση στα Windows, το Prowlarr ξεκινά μόνο του και συνεχίζει χωρίς το CineScout. Μένει ανοιχτό και όταν κλείνεις το CineScout.")), Ui.Good)
     End Sub
 
     Private Function ProxyPort() As Integer
@@ -483,7 +494,7 @@ Public Class ServerForm
             c.Enabled = True
         Next
         cLan.Visible = True : lNet.Visible = True : cStart.Visible = Not _set.ServerOnly : cKeep.Visible = cStart.Visible
-        For Each c As Control In New Control() {bNet, bOut, bPack, bStart}
+        For Each c As Control In New Control() {bNet, bOut, bAuto, bStart, bSaveIdx, bLoadIdx}
             c.Enabled = True
         Next
         pLogin.Visible = True

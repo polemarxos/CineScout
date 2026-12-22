@@ -56,7 +56,7 @@ Public Module WithWindows
     ''' <summary>Before the Setup removes the program: no more starting with Windows, and no firewall rule. Asks for administrator rights only when it has to.</summary>
     Public Async Function RemoveAsync(silent As Boolean) As Task
         Using k = Registry.CurrentUser.CreateSubKey(RunKey)
-            k.DeleteValue(Name, False)
+            k.DeleteValue(Name, False) : k.DeleteValue(ServerName, False)
         End Using
         If silent Then Return
         Dim cmd As New List(Of String)
@@ -79,8 +79,26 @@ Public Module WithWindows
         End Try
     End Sub
 
+    Private ReadOnly Property ServerName As String
+        Get
+            Return "CineScout Prowlarr " & Program.Mark.Substring(0, 8)
+        End Get
+    End Property
+
+    ''' <summary>Prowlarr alone, after signing in. CineScout only sets its network up, starts it and leaves.</summary>
+    Public Sub ServerAlone(onSwitch As Boolean)
+        Using k = Registry.CurrentUser.CreateSubKey(RunKey)
+            If onSwitch Then k.SetValue(ServerName, $"""{Exe()}"" --prowlarr") Else k.DeleteValue(ServerName, False)
+        End Using
+        DebugLog.Write("start", "Prowlarr alone with Windows: " & onSwitch)
+    End Sub
+
     ''' <summary>After the folder was moved: the entry for signing in is written again.</summary>
-    Public Sub Repair(choice As Integer)
+    Public Sub Repair(choice As Integer, server As Boolean)
+        Try
+            If server Then ServerAlone(True)
+        Catch ex As Exception When TypeOf ex Is UnauthorizedAccessException OrElse TypeOf ex Is IOException
+        End Try
         If choice <> 1 Then Return
         Try
             Using k = Registry.CurrentUser.CreateSubKey(RunKey)

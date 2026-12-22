@@ -5,7 +5,7 @@ Partial Public Class MainForm
 
     ' Prowlarr that stays on after closing needs the engine to stay on too, otherwise its searches would be blocked.
     Private Function WantDetached() As Boolean
-        Return _set.KeepServer AndAlso _set.UsePortable AndAlso _set.Net <> NetMode.Direct AndAlso Not OwnNet()
+        Return _set.KeepsServer AndAlso _set.UsePortable AndAlso _set.Net <> NetMode.Direct AndAlso Not OwnNet()
     End Function
 
     Private Async Function StartNetAsync(quiet As Boolean) As Task

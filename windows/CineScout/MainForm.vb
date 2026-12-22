@@ -130,9 +130,10 @@ Partial Public Class MainForm
     Private Async Function BeginAsync() As Task
         If _begun Then Return
         _begun = True
+        If OnlyServer Then Await ServerAloneAsync() : Return
         If Not _set.ServerOnly Then ShowLoading(Controls(0))
         Try
-            MakeTray() : WithWindows.Repair(_set.WithWindows)
+            MakeTray() : WithWindows.Repair(_set.WithWindows, _set.ServerAlone)
             If Not _set.ServerOnly Then DownTimer.Start()
             If ServesHome() AndAlso Not Alone Then Await Firewall.OfferAsync(Me, _set)
             If _closing Then Return
@@ -157,7 +158,7 @@ Partial Public Class MainForm
             If _set.UsePortable AndAlso _server.IsInstalled Then
                 _server.WantLan = _set.LanOn : _server.WantDebug = _set.DebugLog
                 Await _server.SettleAsync()
-                If (_set.StartServer OrElse _set.ServerOnly) AndAlso Not _server.UserStopped AndAlso Not Await _server.IsRunningAsync() Then
+                If (_set.StartServer OrElse _set.ServerOnly OrElse OnlyServer) AndAlso Not _server.UserStopped AndAlso Not Await _server.IsRunningAsync() Then
                     lConn.Text = L("Starting Prowlarr…", "Ξεκινά το Prowlarr…")
                     Await _server.StartAsync(CancellationToken.None)
                 End If
@@ -418,7 +419,7 @@ Partial Public Class MainForm
             Return
         End If
         ' A version that waits goes in now. Not while Windows shuts down, and not while the engine has to stay on for Prowlarr.
-        If _ready <> "" AndAlso Program.NextExe = "" AndAlso Not Program.Restart AndAlso e.CloseReason <> CloseReason.WindowsShutDown AndAlso Not NetEngine.Detached AndAlso Not ServerNet.Detached Then
+        If _ready <> "" AndAlso Program.NextExe = "" AndAlso Not Program.Restart AndAlso e.CloseReason <> CloseReason.WindowsShutDown AndAlso (_set.ServerAlone OrElse Not NetEngine.Detached AndAlso Not ServerNet.Detached) Then
             _afterClose = _ready
         End If
         _closing = True
@@ -430,7 +431,7 @@ Partial Public Class MainForm
         If Program.Restart OrElse e.CloseReason = CloseReason.WindowsShutDown Then Return
         ' An engine that stays on for Prowlarr must not go on downloading unseen.
         Dim endDowns = NetEngine.Detached AndAlso Program.NextExe = "" AndAlso _down.ActiveCount > 0
-        Dim endServer = Program.NextExe = "" AndAlso Not _set.KeepServer AndAlso _set.UsePortable AndAlso _server.IsInstalled
+        Dim endServer = Program.NextExe = "" AndAlso Not _set.KeepsServer AndAlso _set.UsePortable AndAlso _server.IsInstalled
         If Not endDowns AndAlso Not endServer Then GoQuietly() : Return
         e.Cancel = True
         Enabled = False : lConn.Text = L("Closing…", "Κλείνει…")
@@ -445,7 +446,8 @@ Partial Public Class MainForm
 
     Private Sub GoQuietly()
         If _afterClose = "" OrElse Program.NextExe <> "" Then Return
-        Program.AfterUpdate = "quiet" : Program.NextExe = _afterClose
+        ' The update ends the engine that Prowlarr needs, so the new version starts it again, and leaves.
+        Program.AfterUpdate = If(NetEngine.Detached OrElse ServerNet.Detached, "prowlarr", "quiet") : Program.NextExe = _afterClose
     End Sub
 End Class
 

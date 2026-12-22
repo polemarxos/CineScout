@@ -33,6 +33,14 @@ Public Class Settings
     Public Property SrvLeft As String = ""
     ''' <summary>0 = no, 1 = after signing in to Windows, 2 = when the computer turns on.</summary>
     Public Property WithWindows As Integer
+    ''' <summary>Prowlarr starts after signing in to Windows and goes on without CineScout.</summary>
+    Public Property ServerAlone As Boolean
+    <Text.Json.Serialization.JsonIgnore>
+    Public ReadOnly Property KeepsServer As Boolean
+        Get
+            Return KeepServer OrElse ServerAlone
+        End Get
+    End Property
     ''' <summary>No main window, only Prowlarr and what the phone needs.</summary>
     Public Property ServerOnly As Boolean
     Public Property TraySeen As Boolean

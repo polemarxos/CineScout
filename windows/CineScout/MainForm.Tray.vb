@@ -5,6 +5,9 @@ Partial Public Class MainForm
     ''' <summary>Set before the first show: the window stays away until somebody asks for it.</summary>
     <DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)>
     Friend Property StartHidden As Boolean
+    ''' <summary>Started by Windows only to start Prowlarr: no window, and it leaves as soon as Prowlarr runs.</summary>
+    <DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)>
+    Friend Property OnlyServer As Boolean
     Private _begun, _quit, _hiddenBegin As Boolean
     Private _serverForm As ServerForm
 
@@ -32,6 +35,40 @@ Partial Public Class MainForm
         End If
         MyBase.SetVisibleCore(value)
     End Sub
+
+    ''' <summary>
+    ''' The network that was chosen for Prowlarr, then Prowlarr, and away. The engine and Prowlarr go on by themselves.
+    ''' Until a chosen network is there (a VPN that connects later), it waits without a window. If somebody opens CineScout meanwhile, it becomes the app.
+    ''' </summary>
+    Private Async Function ServerAloneAsync() As Task
+        Dim done = False
+        If _set.ServerAlone AndAlso _set.UsePortable AndAlso _server.IsInstalled Then
+            For i = 0 To Integer.MaxValue
+                If i > 0 Then Await Task.Delay(If(i < 30, 5000, 20000))
+                If _closing OrElse Not OnlyServer Then Exit For
+                Await StartNetAsync(True) : NetTimer.Stop()
+                If _closing Then Return
+                If ServerNet.Mode = NetMode.Direct OrElse Not ServerNet.Running Then Await StartServerNetAsync(True)
+                If _closing Then Return
+                Await ConnectAsync()
+                If _closing Then Return
+                Dim net = If(ServerNet.Own, ServerNet.Mode = NetMode.Direct OrElse ServerNet.Running, _set.Net = NetMode.Direct OrElse NetEngine.Running)
+                done = net AndAlso Await _server.IsRunningAsync()
+                If done Then Exit For
+                If i = 0 Then DebugLog.Write("start", "Prowlarr alone: waiting, network " & net)
+            Next
+        Else
+            done = True
+        End If
+        If _closing Then Return
+        If OnlyServer Then
+            DebugLog.Write("start", "Prowlarr alone: ready, CineScout leaves")
+            _quit = True : Close()
+            Return
+        End If
+        _begun = False
+        Await BeginAsync()
+    End Function
 
     Private Sub MakeTray()
         If Alone OrElse _demo OrElse _closing Then Return
@@ -64,7 +101,7 @@ Partial Public Class MainForm
         If _closing Then Return
         If Alone Then _quit = True : Close() : Return ' the copy with a window takes over
         If _set.ServerOnly Then OpenServer() : Return
-        StartHidden = False
+        StartHidden = False : OnlyServer = False
         If Not Visible Then Show()
         If WindowState = FormWindowState.Minimized Then WindowState = FormWindowState.Normal
         Ui.BringUp(If(Application.OpenForms.Cast(Of Form)().LastOrDefault(Function(f) f.Modal AndAlso f.Visible), Me).Handle)
@@ -89,7 +126,7 @@ Partial Public Class MainForm
         If _cts IsNot Nothing OrElse Application.OpenForms.Cast(Of Form)().Any(Function(f) f.Modal) Then ShowMe() : Return
         Dim before = _set.ServerOnly
         _serverForm = New ServerForm(_set, _server, Sub(w) ConnectPhone(w), New ServerTools With {
-            .Network = AddressOf ServerNetAsync, .NetworkText = AddressOf ServerNetText, .Log = AddressOf SaveLogAsync, .Changed = AddressOf ServerChangedAsync, .Package = AddressOf MakePackage, .Open = AddressOf OpenProwlarr, .Stale = Function() _loginStale,
+            .Network = AddressOf ServerNetAsync, .NetworkText = AddressOf ServerNetText, .Log = AddressOf SaveLogAsync, .Changed = AddressOf ServerChangedAsync, .Open = AddressOf OpenProwlarr, .Stale = Function() _loginStale,
             .Setup = Function() If(_setup < 0, "", SetupText()), .SetupPercent = Function() Math.Clamp(_setup, 0, 100), .KnownLogin = Sub() _loginStale = False})
         Try
             _serverForm.ShowDialog(If(Visible, Me, Nothing))
@@ -113,7 +150,7 @@ Partial Public Class MainForm
         If _closing Then Return
         SaveNow()
         If NetEngine.Detached <> WantDetached() Then Await StartNetAsync(False)
-        If ServerNet.Own AndAlso ServerNet.Running AndAlso ServerNet.Detached <> _set.KeepServer Then Await StartServerNetAsync(True)
+        If ServerNet.Own AndAlso ServerNet.Running AndAlso ServerNet.Detached <> _set.KeepsServer Then Await StartServerNetAsync(True)
         If _closing Then Return
         Await ConnectAsync()
         StartSync()
@@ -134,7 +171,7 @@ Partial Public Class MainForm
         NetEngine.Token = _set.NetToken
         Try
             If _set.SrvLeft <> "" Then Await NetEngine.StopOldAsync(_set.SrvLeft) : _set.SrvLeft = ""
-            Await ServerNet.StartAsync(CType(_set.SrvNet, NetMode), _set.SrvCard, _set.SrvWireGuard, Path.Combine(Settings.DataDir, "stream-prowlarr"), _set.KeepServer)
+            Await ServerNet.StartAsync(CType(_set.SrvNet, NetMode), _set.SrvCard, _set.SrvWireGuard, Path.Combine(Settings.DataDir, "stream-prowlarr"), _set.KeepsServer)
             _set.SrvProxyPort = ServerNet.ProxyPort
             If ServerNet.Detached Then _set.SrvLeft = ServerNet.ControlUrl
             SaveNow()
@@ -171,20 +208,4 @@ Partial Public Class MainForm
         SaveNow()
         Return Task.CompletedTask
     End Function
-
-    ' ---- a server for another computer
-
-    Private Sub MakePackage(target As String, progress As IProgress(Of Double))
-        Dim s As New Settings With {
-            .ServerOnly = True, .UsePortable = True, .StartServer = True, .LanOn = True, .DebugLog = _set.DebugLog, .SrvUser = _set.SrvUser, .SrvPass = _set.SrvPass, .Language = If(Ui.Greek, "el", "en"), .Outside = If(_set.Outside.Contains("://"), _set.Outside, ""),
-            .Net = If(_set.SrvNet >= 0, CType(_set.SrvNet, NetMode), _set.Net), .NetCard = If(_set.SrvNet >= 0, _set.SrvCard, _set.NetCard), .WireGuard = If(_set.SrvNet >= 0, _set.SrvWireGuard, _set.WireGuard)}
-        If s.Net <> NetMode.WireGuard Then s.WireGuard = ""
-        ServerPackage.Save(target, AppContext.BaseDirectory, _server, s.ToJson(), L(
-            "CineScout Server" & vbLf & vbLf & "1. Unpack this folder on the other computer, for example C:\CineScout-Server (not in Program Files)." & vbLf & "2. Open CineScout.exe. Prowlarr starts with your indexers and settings, and the same sign-in as before." & vbLf &
-            "3. Say Yes to the question about the Windows firewall." & vbLf & "4. In ""Start with Windows"" choose ""When the computer turns on"", if it is a server that nobody signs in to." & vbLf & "5. On the phone: Settings, Find my computer." & vbLf & vbLf &
-            "If a network interface was chosen for Prowlarr, choose it again in Prowlarr's network; until then nothing goes out." & vbLf & "A WireGuard configuration must run on one computer at a time." & vbLf & "This folder holds the keys of your indexers. Don't share it." & vbLf & vbLf & "Use from outside the home: ",
-            "CineScout Server" & vbLf & vbLf & "1. Αποσυμπίεσε αυτόν τον φάκελο στον άλλο υπολογιστή, π.χ. C:\CineScout-Server (όχι στο Program Files)." & vbLf & "2. Άνοιξε το CineScout.exe. Το Prowlarr ξεκινά με τους indexers και τις ρυθμίσεις σου, και τον ίδιο κωδικό σύνδεσης." & vbLf &
-            "3. Απάντησε Ναι στην ερώτηση για το τείχος προστασίας των Windows." & vbLf & "4. Στο «Εκκίνηση με τα Windows» διάλεξε «Όταν ανάβει ο υπολογιστής», αν είναι server όπου δεν συνδέεται κανείς." & vbLf & "5. Στο κινητό: Ρυθμίσεις, Βρες τον υπολογιστή μου." & vbLf & vbLf &
-            "Αν είχε οριστεί κάρτα δικτύου για το Prowlarr, διάλεξέ την ξανά στο «Δίκτυο του Prowlarr». Μέχρι τότε δεν βγαίνει τίποτα." & vbLf & "Μια ρύθμιση WireGuard πρέπει να τρέχει σε έναν υπολογιστή κάθε φορά." & vbLf & "Ο φάκελος περιέχει τα κλειδιά των indexers σου. Μην τον μοιράζεσαι." & vbLf & vbLf & "Χρήση εκτός σπιτιού: ") & OutsideForm.GuideUrl & vbLf, progress)
-    End Sub
 End Class

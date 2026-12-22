@@ -178,6 +178,44 @@ jobs:
           Check (Select-String -Quiet 'loading screen closes: connected' "$app\data\logs\cinescout.log") 'starts, with its Prowlarr'
           $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
           Check ((Get-Item $run).Property -match '^CineScout ') 'starts with Windows'
+          # Prowlarr alone with Windows: the entry's command starts it and CineScout leaves; opening CineScout afterwards and closing it leaves Prowlarr on
+          Get-Process CineScout | ForEach-Object { $_.CloseMainWindow() | Out-Null }
+          foreach ($i in 1..30) { if (Get-Process CineScout -ErrorAction SilentlyContinue) { Start-Sleep 1 } }
+          Get-Process CineScout, cinescout-net, Prowlarr* -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 2
+          $keep = Get-Content "$app\data\cinescout.json" -Raw
+          # once directly, once through a chosen network card, whose engine has to stay on too
+          $card = (Get-NetIPConfiguration | Where-Object IPv4DefaultGateway | Select-Object -First 1).InterfaceAlias
+          foreach ($t in 'direct', 'card') {
+            $j = $keep | ConvertFrom-Json; $j.WithWindows = 0; $j.ServerAlone = $true
+            if ($t -eq 'card') { $j.Net = 1; $j.NetCard = $card }
+            $j | ConvertTo-Json -Depth 20 | Set-Content "$app\data\cinescout.json"
+            $p = Start-Process "$app\CineScout.exe" -ArgumentList '--prowlarr' -PassThru
+            $left = $p.WaitForExit(120000)
+            Start-Sleep 3
+            if (-not $left) { Get-Content "$app\data\logs\cinescout.log" | Select-Object -Last 60 }
+            Check $left "Prowlarr alone, ${t}: CineScout leaves"
+            $c = ([xml](Get-Content "$app\tools\Prowlarr-data\config.xml")).Config
+            function Up { try { (Invoke-RestMethod "http://127.0.0.1:$($c.Port)/api/v1/system/status" -Headers @{ 'X-Api-Key' = $c.ApiKey } -TimeoutSec 10).version } catch { '' } }
+            Check (Up) "Prowlarr alone, ${t}: Prowlarr runs"
+            Check ([bool](Get-Process cinescout-net -ErrorAction SilentlyContinue) -eq ($t -eq 'card')) "Prowlarr alone, ${t}: its network engine"
+            if ($t -eq 'card') {
+              $h = Invoke-RestMethod "http://127.0.0.1:$($c.Port)/api/v1/config/host" -Headers @{ 'X-Api-Key' = $c.ApiKey }
+              $listens = [bool](Get-NetTCPConnection -State Listen -LocalPort $h.proxyPort -ErrorAction SilentlyContinue)
+              Check ($h.proxyEnabled -and $listens) 'Prowlarr searches through an engine that is there'
+            }
+            Remove-Item "$app\data\logs\cinescout.log" -ErrorAction SilentlyContinue
+            $p = Start-Process "$app\CineScout.exe" -PassThru
+            foreach ($i in 1..60) { Start-Sleep 2; if (Select-String -Quiet 'loading screen closes: connected' "$app\data\logs\cinescout.log" -ErrorAction SilentlyContinue) { break } }
+            Check ((Get-Item $run -ErrorAction SilentlyContinue).Property -match '^CineScout Prowlarr ') "Prowlarr alone, ${t}: the entry for Windows"
+            Start-Sleep 3; $p.CloseMainWindow() | Out-Null
+            Check ($p.WaitForExit(40000)) "Prowlarr alone, ${t}: CineScout closes"
+            Check (Up) "Prowlarr alone, ${t}: Prowlarr goes on"
+            Get-Process CineScout, cinescout-net, Prowlarr* -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep 2
+          }
+          $keep | Set-Content "$app\data\cinescout.json"
+          Start-Process "$app\CineScout.exe"; Start-Sleep 20
           # the Setup once more over the running program: as when somebody installs a newer one by hand
           Run-Setup $setup '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER'
           Check (-not (Get-Process CineScout, cinescout-net, Prowlarr* -ErrorAction SilentlyContinue)) 'the Setup ended the running programs'

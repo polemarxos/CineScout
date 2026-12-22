@@ -12,23 +12,19 @@ On the same Wi-Fi none of this is needed: the phone finds the computer by itself
 
 ![Server](windows-server-only-en.png)
 
-**With the settings you already have:**
-
-1. On your present computer: **Server… → Server for another PC…** and save the zip.
-2. Copy it to the other computer and unpack it, for example to `C:\CineScout-Server`. Not in Program Files.
-3. Open `CineScout.exe`. Prowlarr starts with the same indexers, settings and sign-in.
-4. Answer **Yes** to the question about the Windows firewall.
+1. Unpack `CineScout-win-x64.zip` on the computer that will be the server. Not in Program Files.
+2. Open `CineScout-Server.cmd`. Prowlarr is installed and started by itself.
+3. Answer **Yes** to the question about the Windows firewall.
+4. Do you already have indexers on another computer? There: **Server… → Save Indexers**. Here: **Import Indexers**. The file holds their keys, so don't share it.
 5. On the phone: **Settings → Find my computer**, and allow it on the server's screen if both show the same number.
-
-The zip holds the keys of your indexers. Don't share it, and delete it when you are done.
-
-**From nothing:** unpack the normal `CineScout-win-x64.zip`, open `CineScout-Server.cmd`. Prowlarr is installed by itself.
 
 The server has no movie window. It stays next to the clock and keeps the computer from going to sleep while it runs. Click the icon for its settings, right click for Exit.
 
 ## 2. Starting with Windows
 
-**Server… → Start with Windows:**
+**Only Prowlarr:** **Server… → Start Prowlarr with Windows**. It starts after you sign in and goes on without CineScout. The same button stops it. Syncing the list with the phone needs CineScout open.
+
+**The whole CineScout, next to the clock: Server… → Start CineScout with Windows:**
 
 | Choice | When it starts | For |
 |---|---|---|

@@ -47,7 +47,7 @@ Public Module Program
         If args.Length >= 1 AndAlso args(0) = "--uninstall" Then Task.Run(Function() WithWindows.RemoveAsync(args.Contains("silent"))).Wait(60000) : Return
         If args.Length >= 3 AndAlso args(0) = "--finish-update" Then FinishUpdate(args(1), args(2), If(args.Length < 4, "", args(3))) : Return
         Ui.Greek = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName = "el"
-        Dim boot = args.Contains("--boot"), hidden = boot OrElse args.Contains("--background"), mine As Boolean
+        Dim boot = args.Contains("--boot"), onlyServer = args.Contains("--prowlarr"), hidden = boot OrElse onlyServer OrElse args.Contains("--background"), mine As Boolean
         Dim m As Mutex, ask As EventWaitHandle
         Try
             ' "Global": also seen by the copy that Windows started before anyone signed in.
@@ -89,7 +89,7 @@ Public Module Program
                 DebugLog.Enabled = s.DebugLog
                 DebugLog.Write("app", $"CineScout {Current} starts on {System.Runtime.InteropServices.RuntimeInformation.OSDescription}")
                 Ui.Greek = If(s.Language <> "", s.Language, CultureInfo.CurrentUICulture.TwoLetterISOLanguageName) = "el"
-                Using f As New MainForm(s) With {.StartHidden = hidden}
+                Using f As New MainForm(s) With {.StartHidden = hidden, .OnlyServer = onlyServer}
                     Dim w = ThreadPool.RegisterWaitForSingleObject(ask, Sub(o As Object, late As Boolean)
                                                                             Try
                                                                                 If f.IsHandleCreated Then f.BeginInvoke(Sub() f.ShowMe())
@@ -99,7 +99,7 @@ Public Module Program
                     Application.Run(f)
                     w.Unregister(Nothing)
                 End Using
-                hidden = False : args = Array.Empty(Of String)()
+                hidden = False : onlyServer = False : args = Array.Empty(Of String)()
             Loop While Restart
             ' The engine's file is replaced too, so before an update it always ends.
             If Not NetEngine.Detached OrElse NextExe <> "" Then NetEngine.StopAsync().Wait(8000)
@@ -127,7 +127,7 @@ Public Module Program
 
     ''' <summary>Runs in the new version, from the update folder.</summary>
     Private Sub FinishUpdate(target As String, oldId As String, after As String)
-        Dim start = after = "" OrElse after = "background"
+        Dim start = after = "" OrElse after = "background" OrElse after = "prowlarr"
         Try
             Using p = Process.GetProcessById(Integer.Parse(oldId))
                 p.WaitForExit(30000)
@@ -151,7 +151,7 @@ Public Module Program
         End Try
         Dim wanted = ask IsNot Nothing AndAlso ask.WaitOne(0)
         held?.Dispose() : ask?.Dispose()
-        If start OrElse wanted Then Process.Start(New ProcessStartInfo(Path.Combine(target, "CineScout.exe")) With {.UseShellExecute = False, .WorkingDirectory = target, .Arguments = If(after = "background" AndAlso Not wanted, "--background", "")})?.Dispose()
+        If start OrElse wanted Then Process.Start(New ProcessStartInfo(Path.Combine(target, "CineScout.exe")) With {.UseShellExecute = False, .WorkingDirectory = target, .Arguments = If(wanted OrElse after = "", "", "--" & If(after = "prowlarr", after, "background"))})?.Dispose()
     End Sub
 
     Private Sub RemoveUpdate()

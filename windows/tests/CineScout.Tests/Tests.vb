@@ -594,18 +594,6 @@ Public Class CoreTests
             Next
             Assert.Contains(seen, Function(x) x.StartsWith("CONNECT ") AndAlso x.Contains("Proxy-Authorization"))
             Assert.True(srv.Settled)
-            ' the package for another computer has the program, the settings and the key, but nothing private of this one
-            Dim zip = Path.Combine(dir, "x.zip")
-            Directory.CreateDirectory(Path.Combine(dir, "data")) : File.WriteAllText(Path.Combine(dir, "data", "cinescout.json"), "mine")
-            ServerPackage.Save(zip, dir, srv, "{""ServerOnly"":true}", "how", Nothing)
-            Using z = IO.Compression.ZipFile.OpenRead(zip)
-                Dim names = z.Entries.Select(Function(e) e.FullName).ToList()
-                Assert.Contains("CineScout-Server/tools/Prowlarr/" & PortableServer.ExeName, names) : Assert.Contains("CineScout-Server/tools/Prowlarr-data/prowlarr.db", names)
-                Assert.DoesNotContain(names, Function(x) x.Contains("logs") OrElse x.EndsWith(".zip"))
-                Using r As New StreamReader(z.GetEntry("CineScout-Server/data/cinescout.json").Open()), k As New StreamReader(z.GetEntry("CineScout-Server/tools/Prowlarr-data/config.xml").Open())
-                    Assert.Equal("{""ServerOnly"":true}", r.ReadToEnd()) : Assert.Contains(srv.ApiKey, k.ReadToEnd())
-                End Using
-            End Using
             ServerNet.Own = False
             Assert.False(srv.Settled) ' another way: it has to start again
         Finally
