@@ -9,7 +9,7 @@ Partial Public Class MainForm
     End Function
 
     Private Sub HideSecrets()
-        For Each s In {_set.ApiKey, _set.SyncKey, _set.SrvPass, _set.NetToken, If(_server.IsInstalled, _server.ApiKey, "")}
+        For Each s In {_set.ApiKey, _set.SyncKey, _set.SrvPass, _set.TmdbKey, _set.NetToken, If(_server.IsInstalled, _server.ApiKey, "")}
             DebugLog.Hide(s)
         Next
         For Each m As System.Text.RegularExpressions.Match In System.Text.RegularExpressions.Regex.Matches(_set.WireGuard & vbLf & _set.SrvWireGuard, "(?im)^\s*(?:PrivateKey|PresharedKey|PublicKey)\s*=\s*(\S+)")
@@ -69,7 +69,7 @@ Partial Public Class MainForm
             url = _set.Url : key = _set.ApiKey
         End If
         Dim port = If(_sync Is Nothing, 0, _sync.Port), o = If(ServesHome(), OutsideForm.Current(_set, _server, port), ("", "", True))
-        Return Pairing.Create(url, key, If(port = 0, "", ip & ":" & port), _set.SyncKey, o.Item1, o.Item2)
+        Return Pairing.Create(url, key, If(port = 0, "", ip & ":" & port), _set.SyncKey, o.Item1, o.Item2, _set.TmdbKey.Trim())
     End Function
 
     ''' <summary>A phone found this computer and wants to connect. Nothing is given to it before "Allow".</summary>

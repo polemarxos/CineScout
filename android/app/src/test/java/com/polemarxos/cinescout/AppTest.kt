@@ -200,6 +200,21 @@ class AppTest {
         for (x in listOf("nonsense", "{}", a.replace("9797", "99999"))) assertNull(Finder.read(x, "192.168.1.5", "abcdefgh", key))
     }
 
+    @Test fun titleDetailsLikeWindows() {
+        fun f(n: String) = File(dir, "title/$n").readText()
+        val a = TitleInfos.maze(TitleInfos.meta(TitleInfo(), f("meta.json")), f("maze.json"))
+        val b = TitleInfos.reviews(TitleInfos.tmdb(TitleInfos.meta(TitleInfo(), f("meta.json")), f("tmdb.json")), f("reviews.json"))
+        assertEquals(f("expected.txt").trimEnd(), TitleInfos.flat(a) + "\n====\n" + TitleInfos.flat(b))
+        assertTrue(TitleInfos.maze(TitleInfos.reviews(TitleInfos.tmdb(TitleInfos.meta(TitleInfo(), "{}"), "{}"), "{}"), "{}").pictures.isEmpty())
+    }
+
+    @Test fun postersFromTheSecondSource() {
+        val j = """{"d":[{"id":"tt1","i":{"imageUrl":"https://m.media-amazon.com/images/M/A@._V1_.jpg"}},{"id":"tt2"}]}"""
+        assertEquals("https://m.media-amazon.com/images/M/A@._V1_UX300_.jpg", Catalog.parseOther(j, "tt1"))
+        for (x in listOf("tt2", "tt3")) assertEquals("", Catalog.parseOther(j, x))
+        assertEquals("", Catalog.parseOther("<html>", "tt1")); assertEquals("", Catalog.parseOther(j.replace("m.media-amazon.com", "example.org"), "tt1"))
+    }
+
     @Test fun homeAndOutside() {
         val s = Server.fromCode("cinescout://pair?u=http%3A%2F%2F192.168.1.10%3A9696&k=k1&s=192.168.1.10%3A9797&sk=${"ab".repeat(32)}&o=https%3A%2F%2Fa.example.com&os=https%3A%2F%2Fa.example.com%2Fsync")!!
         val p = Peer.fromCode("cinescout://pair?s=192.168.1.10%3A9797&sk=${"ab".repeat(32)}&os=https%3A%2F%2Fa.example.com%2Fsync")!!
@@ -296,7 +311,14 @@ class AppTest {
         rule.activity.runOnUiThread { Library.entries.clear() }
         rule.onAllNodesWithText("Metropolis")[0].performClick(); shot("results")
         rule.onNodeWithText("Metropolis.1927.RESTORED.1080p.BluRay.x264").performClick(); rule.onNodeWithText("Προβολή").assertExists()
-        m.opened = null; rule.waitForIdle()
+        rule.activity.runOnUiThread { m.infos[m.seriesKey(m.opened!!)] = TitleInfo("Σε μια πόλη του μέλλοντος, ο γιος του άρχοντα γνωρίζει τη ζωή των εργατών κάτω από τη γη.", "Δράμα", "8.3", "153 min", "1927", "Brigitte Helm, Alfred Abel", "Fritz Lang", "Thea von Harbou", "Germany",
+            trailers = listOf(Trailer("demo", "Trailer")), pictures = List(5) { Picture("a$it", "a$it") }, reviews = listOf(Review("Example A", 9, "2026-11-02", "Παράδειγμα κριτικής. Οι εικόνες της πόλης εντυπωσιάζουν ακόμα."), Review("Example B", 7, "2026-08-19", "Άλλο ένα παράδειγμα."))) }
+        rule.activity.runOnUiThread { m.closeTitle() }; rule.waitForIdle()
+        rule.onAllNodesWithText("Metropolis")[0].performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Πληροφορίες").performClick(); rule.onNodeWithText("Fritz Lang").assertExists(); shot("details")
+        rule.onNodeWithText("Εικόνες").performClick(); shot("images")
+        rule.onNodeWithText("Κριτικές").performClick(); rule.onNodeWithText("Example A").assertExists(); shot("reviews")
+        m.closeTitle(); rule.waitForIdle()
         rule.onNodeWithText("Η λίστα μου").performClick(); shot("list")
         val show = m.items[4]
         val names = listOf("Η ενέδρα", "Το άσπρο άλογο", "Ο κρυμμένος θησαυρός", "Οι δύο ξένοι", "Η γέφυρα", "Το παλιό ορυχείο", "Ο σερίφης", "Η επιστροφή")

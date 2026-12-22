@@ -26,21 +26,21 @@ Partial Public Class MainForm
         _set = s
         Ui.Dress(Me)
         Text = "CineScout"
-        MinimumSize = New Size(980, 600) : ClientSize = New Size(1240, 760)
+        MinimumSize = New Size(1060, 640) : ClientSize = New Size(1320, 800)
         StartPosition = FormStartPosition.CenterScreen : AllowDrop = True : KeyPreview = True
 
         cQuality = Ui.Combo(120, L("Any quality", "Όλες"), "4K", "1080p", "720p")
         cQuality.SelectedIndex = Math.Max(0, Array.IndexOf({0, 2160, 1080, 720}, s.Quality))
         cMatch = Ui.Chk(L("Only the right title", "Μόνο ο σωστός τίτλος"), s.OnlyMatching)
-        bLoad = Ui.Btn(L("Load list…", "Φόρτωση λίστας…"), AddressOf LoadClick, True)
+        bLoad = Ui.Btn(L("Load…", "Φόρτωση…"), AddressOf LoadClick, True)
         bAdd = Ui.Btn(L("Add…", "Προσθήκη…"), AddressOf AddClick)
         bRemove = Ui.Btn(L("Remove", "Αφαίρεση"), AddressOf RemoveClick)
         bAll = Ui.Btn(L("Search all", "Αναζήτηση όλων"), AddressOf AllClick)
-        bServer = Ui.Btn(L("Server…", "Διακομιστής…"), AddressOf ServerClick)
+        bServer = New NavButton(L("Server", "Διακομιστής"), ChrW(&HE968), AddressOf ServerClick)
         bUpdate = Ui.Btn("", AddressOf UpdateClick, True) : bUpdate.Visible = False
         AddHandler lVersion.LinkClicked, AddressOf VersionClick
-        bNet = Ui.Btn(L("Network…", "Δίκτυο…"), AddressOf NetClick)
-        bLang = Ui.Btn(L("Settings…", "Ρυθμίσεις…"), AddressOf SettingsClick)
+        bNet = New NavButton(L("Network", "Δίκτυο"), ChrW(&HE774), AddressOf NetClick)
+        bLang = New NavButton(L("Settings", "Ρυθμίσεις"), ChrW(&HE713), AddressOf SettingsClick)
         bSearch = Ui.Btn(L("Search", "Αναζήτηση"), AddressOf SearchClick, True)
         bGrab = Ui.Btn(L("Download", "Λήψη"), AddressOf DownloadClick)
         MakeDownloads()
@@ -55,45 +55,36 @@ Partial Public Class MainForm
         Ui.Col(gRes, L("Quality", "Ποιότητα"), 0) : Ui.Col(gRes, L("Release", "Έκδοση"), 100) : Ui.Col(gRes, L("Size", "Μέγεθος"), 0, True)
         Ui.Col(gRes, "Seeds", 0, True) : Ui.Col(gRes, "Indexer", 0) : Ui.Col(gRes, L("Days", "Ημέρες"), 0, True)
 
-        Dim pic As New PictureBox With {.Image = Ui.Picture(), .SizeMode = PictureBoxSizeMode.Zoom, .Size = New Size(46, 46), .Margin = New Padding(0, 0, 10, 4)}
-        Dim head = Table({SizeType.AutoSize, SizeType.Percent, SizeType.AutoSize})
-        head.Controls.Add(pic, 0, 0)
-        Dim names = Ui.Stack(Ui.Lbl("CineScout", size:=14, bold:=True), lConn, lNet)
-        names.Controls(0).Margin = New Padding(0) : lConn.Margin = New Padding(0) : lNet.Margin = New Padding(0)
-        head.Controls.Add(names, 1, 0)
-        Dim topRight = Ui.Flow(bUpdate, bNet, bServer, bLang) : topRight.WrapContents = False
-        head.Controls.Add(topRight, 2, 0)
-        head.Padding = New Padding(14, 12, 6, 4)
-
-        Dim left As New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 1, .RowCount = 3, .Padding = New Padding(14, 4, 6, 4)}
+        Dim left As New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 1, .RowCount = 3}
         left.RowStyles.Add(New RowStyle(SizeType.AutoSize)) : left.RowStyles.Add(New RowStyle(SizeType.AutoSize)) : left.RowStyles.Add(New RowStyle(SizeType.Percent, 100))
         left.Controls.Add(Ui.Flow(bLoad, bAdd, bRemove, bAll), 0, 0)
-        tFilter.Dock = DockStyle.Fill : tFilter.Margin = New Padding(0, 0, 0, 8)
-        left.Controls.Add(tFilter, 0, 1) : left.Controls.Add(gList, 0, 2)
+        Dim filter As New RoundBox(tFilter) With {.Dock = DockStyle.Fill, .Margin = New Padding(0, 0, 0, 10)}
+        left.Controls.Add(filter, 0, 1) : left.Controls.Add(gList, 0, 2)
 
-        Dim right As New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 1, .RowCount = 6, .Padding = New Padding(6, 4, 14, 4)}
-        For Each r In {SizeType.AutoSize, SizeType.AutoSize, SizeType.AutoSize, SizeType.Percent, SizeType.Percent, SizeType.AutoSize}
-            right.RowStyles.Add(New RowStyle(r, 100))
+        Dim watch As New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 1, .RowCount = 4, .Margin = New Padding(0)}
+        For Each r In {SizeType.AutoSize, SizeType.Percent, SizeType.Percent, SizeType.AutoSize}
+            watch.RowStyles.Add(New RowStyle(r, 100))
         Next
-        right.Controls.Add(lTitle, 0, 0)
-        right.Controls.Add(Ui.Flow(lSeason, cSeason, nSeason, lEpisode, nEpisode, cQuality, bSearch, bSeason, bKeep, cMatch), 0, 2)
-        right.Controls.Add(lAbout, 0, 1)
+        watch.Controls.Add(Ui.Flow(lSeason, cSeason, nSeason, lEpisode, nEpisode, cQuality, bSearch, bSeason, cMatch), 0, 0)
         Dim host As New Panel With {.Dock = DockStyle.Fill, .Margin = New Padding(0, 0, 0, 8), .BackColor = Ui.Panel}
         lEmpty.AutoSize = False : lEmpty.Dock = DockStyle.Fill : lEmpty.TextAlign = ContentAlignment.MiddleCenter : lEmpty.BackColor = Ui.Panel : lEmpty.Padding = New Padding(40)
         host.Controls.Add(lEmpty) : host.Controls.Add(gRes)
-        right.Controls.Add(gEp, 0, 3) : pRight = right
-        right.Controls.Add(host, 0, 4)
-        right.Controls.Add(Ui.Flow(bWatch, bGrab, bMore), 0, 5)
+        watch.Controls.Add(gEp, 0, 1) : watch.Controls.Add(host, 0, 2)
+        watch.Controls.Add(Ui.Flow(bWatch, bGrab, bMore), 0, 3)
 
-        body = New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 2, .RowCount = 1}
-        body.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 38)) : body.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 62))
+        body = New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 2, .RowCount = 1, .Margin = New Padding(0)}
+        body.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100)) : body.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 0))
         body.RowStyles.Add(New RowStyle(SizeType.Percent, 100))
-        body.Controls.Add(Side(left), 0, 0) : body.Controls.Add(right, 1, 0)
+        body.Controls.Add(Side(left), 0, 0) : body.Controls.Add(MakeTitle(watch), 1, 0)
 
-        Dim foot = Ui.Flow(lStatus, bar, lVersion) : foot.WrapContents = False : foot.Padding = New Padding(14, 0, 14, 6)
-        Dim root As New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 1, .RowCount = 3}
-        root.RowStyles.Add(New RowStyle(SizeType.AutoSize)) : root.RowStyles.Add(New RowStyle(SizeType.Percent, 100)) : root.RowStyles.Add(New RowStyle(SizeType.AutoSize))
-        root.Controls.Add(head, 0, 0) : root.Controls.Add(body, 0, 1) : root.Controls.Add(foot, 0, 2)
+        Dim foot = Ui.Flow(lStatus, bar) : foot.WrapContents = False : foot.Padding = New Padding(16, 0, 14, 6)
+        Dim page As New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 1, .RowCount = 2, .Margin = New Padding(0)}
+        page.RowStyles.Add(New RowStyle(SizeType.Percent, 100)) : page.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+        page.Controls.Add(body, 0, 0) : page.Controls.Add(foot, 0, 1)
+        Dim root As New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 2, .RowCount = 1}
+        root.ColumnStyles.Add(New ColumnStyle(SizeType.Absolute, 206)) : root.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100))
+        root.RowStyles.Add(New RowStyle(SizeType.Percent, 100))
+        root.Controls.Add(Menu2(), 0, 0) : root.Controls.Add(page, 1, 0)
         Controls.Add(root)
 
         AddHandler tFilter.TextChanged, Sub() FillList(Current)
@@ -127,12 +118,17 @@ Partial Public Class MainForm
         Say(L("Ready", "Έτοιμο"))
     End Sub
 
-    Private Shared Function Table(cols As SizeType()) As TableLayoutPanel
-        Dim t As New TableLayoutPanel With {.Dock = DockStyle.Fill, .AutoSize = True, .AutoSizeMode = AutoSizeMode.GrowAndShrink, .ColumnCount = cols.Length, .RowCount = 1}
-        For Each c In cols
-            t.ColumnStyles.Add(New ColumnStyle(c, 100))
-        Next
-        t.RowStyles.Add(New RowStyle(SizeType.AutoSize))
+    ''' <summary>The side menu: where to go on top, the machinery and its state at the bottom.</summary>
+    Private Function Menu2() As TableLayoutPanel
+        Dim pic As New PictureBox With {.Image = Ui.Picture(), .SizeMode = PictureBoxSizeMode.Zoom, .Size = New Size(42, 42), .Margin = New Padding(4, 0, 6, 0)}
+        Dim name = Ui.Lbl("CineScout", size:=13, bold:=True) : name.Margin = New Padding(0, 9, 0, 0)
+        Dim head = Ui.Flow(pic, name) : head.WrapContents = False : head.Margin = New Padding(0, 0, 0, 16)
+        lConn.MaximumSize = New Size(178, 0) : lNet.MaximumSize = New Size(178, 0) : lConn.Margin = New Padding(6, 8, 0, 0) : lNet.Margin = New Padding(6, 4, 0, 0)
+        lConn.Font = New Font(lConn.Font.FontFamily, 8.75F) : lNet.Font = lConn.Font : lVersion.Font = lConn.Font : lVersion.Margin = New Padding(3, 8, 0, 0)
+        bUpdate.Margin = New Padding(4, 8, 0, 0)
+        Dim t = Ui.Stack(head, bTabFind, bTabList, bDowns, New Panel With {.Height = 1, .Dock = DockStyle.Fill, .Margin = New Padding(0)}, bServer, bNet, bLang, lConn, lNet, bUpdate, lVersion)
+        t.AutoSize = False : t.BackColor = Ui.Panel : t.Padding = New Padding(10, 16, 10, 12)
+        t.RowStyles(4) = New RowStyle(SizeType.Percent, 100)
         Return t
     End Function
 
@@ -272,7 +268,7 @@ Partial Public Class MainForm
 
     Private Sub ShowItem()
         Dim it = Current
-        lTitle.Text = If(it IsNot Nothing, it.Display(), If(_discover, L("What shall we watch?", "Τι θα δούμε;"), L("Your list", "Η λίστα σου")))
+        lTitle.Text = If(it IsNot Nothing, it.Display(), "")
         ShowAbout(it)
         Dim tv = it IsNot Nothing AndAlso it.Kind = MediaKind.Series
         ShowEpisodes(it)

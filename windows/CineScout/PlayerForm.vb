@@ -30,10 +30,10 @@ Partial Public Class PlayerForm
     Private ReadOnly lWait As New Label With {.Dock = DockStyle.Fill, .TextAlign = ContentAlignment.MiddleCenter, .ForeColor = Ui.Fore, .BackColor = Color.Black, .UseMnemonic = False}
     Private ReadOnly seek As New TrackBar With {.Dock = DockStyle.Fill, .Maximum = 1000, .TickStyle = TickStyle.None, .AutoSize = False, .Height = 30, .Enabled = False}
     Private ReadOnly vol As New TrackBar With {.Maximum = 100, .Value = 90, .Width = 110, .TickStyle = TickStyle.None, .AutoSize = False, .Height = 30, .Margin = New Padding(0, 6, 8, 0)}
-    Private ReadOnly lTime As Label = Ui.Lbl("0:00"), lInfo As Label = Ui.Lbl("", Ui.Dim2)
+    Private ReadOnly lTime As Label = Ui.Lbl("0:00"), lInfo As Label = Ui.Lbl("", Ui.Dim2), lIp As Label = Ui.Lbl("", Ui.Dim2)
     Private ReadOnly bPlay, bSub, bAudio, bTv, bFull As Button
     Private ReadOnly bars As TableLayoutPanel
-    Private ReadOnly _row As FlowLayoutPanel
+    Private ReadOnly _row As FlowLayoutPanel, _line As TableLayoutPanel
     Private ReadOnly hover As New System.Windows.Forms.Timer With {.Interval = 120}
     Private _menuOpen, _cursorHidden As Boolean
     Private ReadOnly tick As New System.Windows.Forms.Timer With {.Interval = 500}
@@ -52,7 +52,11 @@ Partial Public Class PlayerForm
         Dim row = Ui.Flow(bPlay, lTime, bSub, bAudio, bTv, vol, bFull, lInfo)
         lTime.Margin = New Padding(4, 9, 12, 0) : lInfo.Margin = New Padding(8, 9, 0, 0)
         row.WrapContents = False
-        bars = Ui.Stack(seek, row) : bars.AutoSize = False : _row = row
+        Dim line As New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 2, .RowCount = 1, .Height = 30, .Margin = New Padding(0)}
+        line.ColumnStyles.Add(New ColumnStyle(SizeType.Percent, 100)) : line.ColumnStyles.Add(New ColumnStyle(SizeType.AutoSize))
+        seek.Margin = New Padding(3, 0, 3, 0) : lIp.Margin = New Padding(6, 5, 4, 0)
+        line.Controls.Add(seek, 0, 0) : line.Controls.Add(lIp, 1, 0) : _line = line
+        bars = Ui.Stack(line, row) : bars.AutoSize = False : _row = row
         ' It lies over the picture, so the video does not change size when it comes and goes.
         bars.Dock = DockStyle.None : bars.BackColor = Ui.Back : bars.Padding = New Padding(10, 6, 10, 2)
         view.MediaPlayer = Nothing
@@ -95,6 +99,7 @@ Partial Public Class PlayerForm
             Return
         End If
         If _target Is Nothing Then Return
+        WatchAddress()
         tick.Start() : hover.Start() : PlaceBars()
         Try
             Dim subsTask = Catalog.SubtitlesAsync(_item, _rel.Title, _cts.Token)
@@ -165,6 +170,29 @@ Partial Public Class PlayerForm
         Return If(t.TotalHours >= 1, $"{CInt(Math.Floor(t.TotalHours))}:{t.Minutes:00}:{t.Seconds:00}", $"{t.Minutes}:{t.Seconds:00}")
     End Function
 
+    ''' <summary>The address that the other side sees, asked through the very same way that the video comes.</summary>
+    Private Async Sub WatchAddress()
+        Dim way = If(_set.Net = NetMode.WireGuard, "WireGuard", _set.NetCard), old = ""
+        While Not _closing
+            Try
+                Dim ip = Await NetEngine.CheckAsync()
+                If _closing Then Return
+                lIp.ForeColor = If(_set.Net = NetMode.Direct, Ui.Tan, Ui.Good)
+                lIp.Text = "IP " & ip & " · " & If(_set.Net = NetMode.Direct, L("normal connection", "κανονική σύνδεση"), L("only through ", "μόνο από ") & way)
+            Catch ex As Exception When TypeOf ex Is NetException OrElse TypeOf ex Is Net.Http.HttpRequestException OrElse TypeOf ex Is OperationCanceledException
+                If _closing Then Return
+                lIp.ForeColor = Ui.Bad
+                lIp.Text = If(_set.Net = NetMode.Direct, L("IP: no answer", "IP: καμία απάντηση"), way & L(": no answer, nothing goes out another way", ": καμία απάντηση, δεν βγαίνει τίποτα από αλλού"))
+            End Try
+            If lIp.Text <> old Then old = lIp.Text : DebugLog.Write("player", "seen from outside as " & old)
+            Try
+                Await Task.Delay(30000, _cts.Token)
+            Catch ex As OperationCanceledException
+                Return
+            End Try
+        End While
+    End Sub
+
     Private Async Sub OnTick(o As Object, e As EventArgs)
         If _closing Then Return
         If Not _asking AndAlso _local = "" Then
@@ -198,7 +226,7 @@ Partial Public Class PlayerForm
 
     Private Sub PlaceBars()
         If bars.IsDisposed OrElse ClientSize.Width < 50 Then Return
-        Dim h = seek.Height + seek.Margin.Vertical + _row.PreferredSize.Height + bars.Padding.Vertical
+        Dim h = _line.Height + _line.Margin.Vertical + _row.PreferredSize.Height + bars.Padding.Vertical
         bars.SetBounds(0, ClientSize.Height - h, ClientSize.Width, h)
     End Sub
 
@@ -365,7 +393,7 @@ Partial Public Class PlayerForm
         lWait.Visible = False : view.Visible = False
         Dim p As New PictureBox With {.Dock = DockStyle.Fill, .Image = frame, .SizeMode = PictureBoxSizeMode.Zoom, .BackColor = Color.Black}
         Controls.Add(p) : p.BringToFront() : PlaceBars() : bars.BringToFront()
-        lTime.Text = "0:42:10 / 2:28:00" : lInfo.Text = "4.2 MB/s · 38" & L(" peers", " συνδέσεις") & " · 41%" : seek.Value = 285
+        lTime.Text = "0:42:10 / 2:28:00" : lInfo.Text = "4.2 MB/s · 38" & L(" peers", " συνδέσεις") & " · 41%" : lIp.ForeColor = Ui.Good : lIp.Text = "IP 203.0.113.7 (NL) · " & L("only through ", "μόνο από ") & "MyVPN" : seek.Value = 285
         For Each b As Control In New Control() {bPlay, bSub, bAudio, bTv, seek}
             b.Enabled = True
         Next

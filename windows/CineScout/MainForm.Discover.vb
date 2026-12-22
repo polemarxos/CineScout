@@ -2,9 +2,10 @@
 Partial Public Class MainForm
     Private ReadOnly grid As New PosterGrid With {.Dock = DockStyle.Fill}
     Private ReadOnly tFind As TextBox = Ui.Txt(200)
-    Private ReadOnly lAbout As Label = Ui.Lbl("", Ui.Dim2), lGrid As Label = Ui.Lbl("", Ui.Dim2)
-    Private bWatch, bKeep, bTabFind, bTabList As Button
-    Private cKind, cList, cGenre As ComboBox
+    Private ReadOnly lPage As Label = Ui.Lbl("", size:=17, bold:=True), lGrid As Label = Ui.Lbl("", Ui.Dim2)
+    Private bWatch, bKeep As Button
+    Private bTabFind, bTabList, bMovies, bSeries As NavButton
+    Private cList, cGenre As ComboBox
     Private pFind, pList, body As TableLayoutPanel
     Private ReadOnly _known As New Dictionary(Of String, MediaItem)
     Private ReadOnly _about As New Dictionary(Of String, CatalogEntry)
@@ -17,30 +18,30 @@ Partial Public Class MainForm
     Private Sub MakeDiscover()
         bWatch = Ui.Btn(L("Watch", "Προβολή"), AddressOf WatchClick, True)
         bKeep = Ui.Btn(L("Add to my list", "Στη λίστα μου"), AddressOf KeepClick)
-        bTabFind = Ui.Btn(L("Discover", "Ανακάλυψη"), Sub() ShowTab(True))
-        bTabList = Ui.Btn(L("My list", "Η λίστα μου"), Sub() ShowTab(False))
-        cKind = Ui.Combo(100, L("Movies", "Ταινίες"), L("Series", "Σειρές"))
-        cList = Ui.Combo(150, L("Popular", "Δημοφιλή"), L("New this year", "Νέα της χρονιάς"), L("Recommended", "Προτεινόμενα"))
-        cGenre = Ui.Combo(140, {L("All genres", "Όλα τα είδη")}.Concat(If(Ui.Greek, GreekGenres, Catalog.Genres)).ToArray())
-        cKind.SelectedIndex = 0 : cList.SelectedIndex = 0 : cGenre.SelectedIndex = 0
-        cKind.AccessibleName = L("Kind", "Τύπος") : cList.AccessibleName = L("Catalogue", "Κατάλογος") : cGenre.AccessibleName = L("Genre", "Είδος")
+        bTabFind = New NavButton(L("Discover", "Ανακάλυψη"), ChrW(&HE8B2), Sub() ShowTab(True))
+        bTabList = New NavButton(L("My list", "Η λίστα μου"), ChrW(&HE8FD), Sub() ShowTab(False))
+        bMovies = New NavButton(L("Movies", "Ταινίες"), "", Sub() ShowKind(False), True) With {.Chosen = True}
+        bSeries = New NavButton(L("Series", "Σειρές"), "", Sub() ShowKind(True), True)
+        cList = Ui.Combo(136, L("Popular", "Δημοφιλή"), L("New this year", "Νέα της χρονιάς"), L("Recommended", "Προτεινόμενα"))
+        cGenre = Ui.Combo(122, {L("All genres", "Όλα τα είδη")}.Concat(If(Ui.Greek, GreekGenres, Catalog.Genres)).ToArray())
+        cList.SelectedIndex = 0 : cGenre.SelectedIndex = 0
+        cList.AccessibleName = L("Catalogue", "Κατάλογος") : cGenre.AccessibleName = L("Genre", "Είδος")
         tFind.PlaceholderText = L("Search by title, then Enter", "Αναζήτηση τίτλου και Enter")
-        lAbout.AutoSize = False : lAbout.AutoEllipsis = True : lAbout.Dock = DockStyle.Fill : lAbout.Height = 66
-        lGrid.AutoSize = False : lGrid.Dock = DockStyle.Fill : lGrid.TextAlign = ContentAlignment.MiddleCenter : lGrid.BackColor = Ui.Panel
+        lGrid.AutoSize = False : lGrid.Dock = DockStyle.Fill : lGrid.TextAlign = ContentAlignment.MiddleCenter : lGrid.BackColor = Ui.Back
 
         pFind = New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 1, .RowCount = 4, .Margin = New Padding(0)}
         For Each r In {SizeType.AutoSize, SizeType.AutoSize, SizeType.AutoSize, SizeType.Percent}
             pFind.RowStyles.Add(New RowStyle(r, 100))
         Next
-        tFind.Dock = DockStyle.Fill : tFind.Margin = New Padding(0, 0, 0, 8)
-        pFind.Controls.Add(Ui.Flow(cKind, cList, cGenre), 0, 0) : pFind.Controls.Add(tFind, 0, 1)
+        Dim find As New RoundBox(tFind) With {.Dock = DockStyle.Fill, .Margin = New Padding(0, 0, 0, 10)}
+        cList.Margin = New Padding(4, 2, 6, 8) : cGenre.Margin = New Padding(0, 2, 0, 12)
+        pFind.Controls.Add(find, 0, 0) : pFind.Controls.Add(Ui.Flow(bMovies, bSeries, cList, cGenre), 0, 1)
         Dim host As New Panel With {.Dock = DockStyle.Fill, .Margin = New Padding(0, 0, 0, 8)}
         host.Controls.Add(lGrid) : host.Controls.Add(grid)
         pFind.Controls.Add(strip, 0, 2) : pFind.Controls.Add(host, 0, 3)
 
         AddHandler grid.Picked, AddressOf PosterPicked
         AddHandler grid.NeedMore, Async Sub() Await LoadCatalog(False)
-        AddHandler cKind.SelectedIndexChanged, Async Sub() Await LoadCatalog(True)
         AddHandler cList.SelectedIndexChanged, Async Sub()
                                                    cGenre.Enabled = cList.SelectedIndex <> 1
                                                    Await LoadCatalog(True)
@@ -57,9 +58,9 @@ Partial Public Class MainForm
     ''' <summary>The left side: two tabs over the posters or the list.</summary>
     Private Function Side(list As TableLayoutPanel) As TableLayoutPanel
         list.Padding = New Padding(0) : list.Margin = New Padding(0) : pList = list
-        Dim s As New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 1, .RowCount = 2, .Padding = New Padding(14, 4, 6, 4)}
+        Dim s As New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 1, .RowCount = 2, .Padding = New Padding(16, 14, 8, 4), .Margin = New Padding(0)}
         s.RowStyles.Add(New RowStyle(SizeType.AutoSize)) : s.RowStyles.Add(New RowStyle(SizeType.Percent, 100))
-        s.Controls.Add(Ui.Flow(bTabFind, bTabList, bDowns), 0, 0)
+        lPage.Margin = New Padding(0, 0, 0, 10) : s.Controls.Add(lPage, 0, 0)
         Dim pages As New Panel With {.Dock = DockStyle.Fill, .Margin = New Padding(0)}
         pages.Controls.Add(pFind) : pages.Controls.Add(pList)
         s.Controls.Add(pages, 0, 1)
@@ -69,11 +70,15 @@ Partial Public Class MainForm
     Private Sub ShowTab(find As Boolean)
         _discover = find : _set.Discover = find
         pFind.Visible = find : pList.Visible = Not find
-        body.ColumnStyles(0).Width = If(find, 50, 38) : body.ColumnStyles(1).Width = If(find, 50, 62)
-        For Each p In {(bTabFind, find), (bTabList, Not find)}
-            p.Item1.BackColor = If(p.Item2, Ui.Teal, Ui.Field) : p.Item1.FlatAppearance.BorderColor = If(p.Item2, Ui.Teal, Ui.Line)
-        Next
+        bTabFind.Chosen = find : bTabList.Chosen = Not find
+        lPage.Text = If(find, L("Discover", "Ανακάλυψη"), L("My list", "Η λίστα μου"))
         ShowItem()
+    End Sub
+
+    Private Async Sub ShowKind(series As Boolean)
+        If bSeries.Chosen = series Then Return
+        bSeries.Chosen = series : bMovies.Chosen = Not series
+        Await LoadCatalog(True)
     End Sub
 
     Private Async Function LoadCatalog(fresh As Boolean) As Task
@@ -86,7 +91,7 @@ Partial Public Class MainForm
         _catalogBusy = True
         Try
             Dim find = tFind.Text.Trim()
-            Dim r = Await Catalog.ListAsync(If(cKind.SelectedIndex = 1, MediaKind.Series, MediaKind.Movie), CType(cList.SelectedIndex, CatalogKind),
+            Dim r = Await Catalog.ListAsync(If(bSeries.Chosen, MediaKind.Series, MediaKind.Movie), CType(cList.SelectedIndex, CatalogKind),
                 If(cGenre.SelectedIndex > 0, Catalog.Genres(cGenre.SelectedIndex - 1), ""), find, _skip, CancellationToken.None)
             If run <> _catalogRun OrElse _closing Then Return
             _skip += r.Raw : _catalogEnd = r.Raw = 0 OrElse find <> ""
@@ -114,22 +119,6 @@ Partial Public Class MainForm
         _picked = it
         ShowItem()
         If _client IsNot Nothing AndAlso it.Kind = MediaKind.Movie AndAlso _cts Is Nothing AndAlso Not _cache.ContainsKey(it.Key()) AndAlso Not _demo Then SearchClick(Me, EventArgs.Empty)
-    End Sub
-
-    Private Async Sub ShowAbout(it As MediaItem)
-        Dim e As CatalogEntry = Nothing
-        lAbout.Visible = it IsNot Nothing AndAlso it.ImdbId <> ""
-        lAbout.Text = ""
-        If Not lAbout.Visible Then Return
-        If (Not _about.TryGetValue(it.ImdbId, e) OrElse e.Description = "") AndAlso Not _demo Then
-            Try
-                e = If(Await Catalog.MetaAsync(it.Kind, it.ImdbId, CancellationToken.None), e)
-                If e IsNot Nothing Then _about(it.ImdbId) = e
-            Catch ex As Exception When TypeOf ex Is Net.Http.HttpRequestException OrElse TypeOf ex Is OperationCanceledException OrElse TypeOf ex Is Text.Json.JsonException
-            End Try
-            If _closing OrElse it IsNot Current Then Return
-        End If
-        If e IsNot Nothing Then lAbout.Text = String.Join(" · ", {If(e.Rating = "", "", "★ " & e.Rating), e.Genres}.Where(Function(x) x <> "")) & vbCrLf & e.Description
     End Sub
 
     Private Sub KeepClick(o As Object, e As EventArgs)

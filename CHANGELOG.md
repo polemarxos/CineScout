@@ -1,3 +1,13 @@
+## 1.8.0
+
+- New design. Windows: a side menu, the posters over the whole window, and one page per title that opens next to them. Round corners, dark drop-downs and a header that shrinks in small windows. Android: the same page for a title, and posters in My list.
+- Every title has details, trailers, images and reviews: description, cast, director, writer, awards and country. Trailers and links open in the browser or in YouTube.
+- The player shows the IP address and country that the other side sees, asked through the same way as the video, and which network it uses. Green = only the chosen network, orange = normal connection.
+- With a free key of your own from themoviedb.org (Settings): reviews, many more images and Greek descriptions. The phone gets the key when it connects to the computer.
+- Posters that the first source does not have now come from IMDb. When nobody has one, the card says so.
+- Windows: a poster that did not load because of the connection is tried once more.
+- Use from outside: a clear message when the address is a plain IP, or that of the VPN and not of the home.
+
 ## 1.7.0
 
 - Windows: at its first start CineScout downloads Prowlarr, starts it and connects to it by itself. Nothing to press and nothing to type. If the download breaks off, it tries again.

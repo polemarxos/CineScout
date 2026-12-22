@@ -192,13 +192,14 @@ Partial Public Class MainForm
     ' ---- settings and sync
 
     Private Sub SettingsClick(o As Object, e As EventArgs)
-        Dim lang = Ui.Greek
+        Dim lang = Ui.Greek, tmdb = _set.TmdbKey
         Dim f As SettingsForm = Nothing
         f = New SettingsForm(_set, Sub() ConnectPhone(f), Function() SaveLogAsync(f))
         f.ShowDialog(Me) : f.Dispose()
         Catalog.SubtitleLanguages = _set.Languages()
         DebugLog.Enabled = _set.DebugLog
         SaveNow() : StartSync()
+        If _set.TmdbKey <> tmdb Then ForgetInfos()
         If _server.WantDebug <> _set.DebugLog Then Dim t = ConnectAsync()
         If _set.Alerts Then _nextAlerts = Date.Now
         If (_set.Language = "el") <> lang AndAlso _set.Language <> "" Then Program.Restart = True : Close()

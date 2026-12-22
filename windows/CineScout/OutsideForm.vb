@@ -75,6 +75,12 @@ Public Class OutsideForm
     Private Async Function TestAsync(srv As PortableServer) As Task(Of (Text As String, Color As Color))
         Dim o = Current(_set, srv, _set.SyncPort)
         If o.Server = "" Then Return If(_set.Outside.Trim() = "", (L("There is no address yet.", "Δεν υπάρχει διεύθυνση ακόμα."), Ui.Tan), (L("This is not an address.", "Αυτό δεν είναι διεύθυνση."), Ui.Bad))
+        ' "The world sees" in Network shows the address of the VPN, and that is easily taken for the one of the home.
+        Dim ip As Net.IPAddress = Nothing
+        If Net.IPAddress.TryParse(New Uri(o.Server).Host.Trim("["c, "]"c), ip) AndAlso Not NetEngine.IsHome(ip.ToString()) Then
+            Return (If(NetEngine.Mode = NetMode.Direct, "", L("If this is the address that Network shows, it belongs to your VPN and does not lead to this computer. ", "Αν αυτή είναι η διεύθυνση που δείχνει το «Δίκτυο», ανήκει στο VPN σου και δεν οδηγεί σε αυτόν τον υπολογιστή. ")) &
+                L("A plain internet address also can't have HTTPS here. Use Tailscale and leave the box empty, or a name such as https://name.duckdns.org.", "Επίσης, μια σκέτη διεύθυνση internet δεν μπορεί να έχει HTTPS εδώ. Χρησιμοποίησε Tailscale και άφησε το πεδίο κενό, ή ένα όνομα όπως https://onoma.duckdns.org."), Ui.Bad)
+        End If
         If Not o.Safe Then Return (L("Saved, but this address has no HTTPS: whoever stands in between can read the key of your Prowlarr. Use https:// or Tailscale.", "Αποθηκεύτηκε, αλλά η διεύθυνση δεν έχει HTTPS: όποιος βρίσκεται ενδιάμεσα μπορεί να διαβάσει το κλειδί του Prowlarr. Χρησιμοποίησε https:// ή Tailscale."), Ui.Bad)
         Try
             Using c As New ProwlarrClient(o.Server, srv.ApiKey), cts As New CancellationTokenSource(15000)

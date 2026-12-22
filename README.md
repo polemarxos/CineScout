@@ -19,6 +19,7 @@
 ## Τι κάνει
 
 - **Ανακάλυψη:** δημοφιλή, νέα της χρονιάς και προτεινόμενα, σε ταινίες και σειρές, ανά είδος και με αναζήτηση. Αφίσα, βαθμολογία IMDb και περίληψη.
+- **Σελίδα για κάθε τίτλο:** περιγραφή, ηθοποιοί, trailer, εικόνες και κριτικές. Για κριτικές, περισσότερες εικόνες και ελληνικές περιγραφές βάλε στις Ρυθμίσεις ένα δικό σου δωρεάν κλειδί από το [themoviedb.org](https://www.themoviedb.org/settings/api).
 - **Προβολή** όσο κατεβαίνει το torrent, με δικό του player: αλλαγή ήχου, υπότιτλοι, συνέχεια από εκεί που έμεινες. Το βίντεο σβήνεται όταν κλείνεις τον player.
 - **Σειρές** με σεζόν και επεισόδια στη σειρά, τίτλο, ημερομηνία, τι έχεις δει και πού σταμάτησες.
 - **Συνέχισε να βλέπεις** από το ίδιο λεπτό, και μετά το επόμενο επεισόδιο.
@@ -90,6 +91,7 @@
 See what is popular or load your own list, and CineScout looks up every movie and series on your own [Prowlarr](https://prowlarr.com) server. Then watch it right away or download it. For **Windows** and **Android**.
 
 - **Discover:** popular, new and recommended movies and series, by genre or by search, with posters and IMDb ratings.
+- **A page for every title:** description, cast, trailers, images and reviews. For reviews, more images and Greek descriptions add your own free key from [themoviedb.org](https://www.themoviedb.org/settings/api) in Settings.
 - **Watch** while the torrent downloads, in a built-in player with audio and subtitle choice that remembers where you stopped. The video is removed when the player closes.
 - **Series** as seasons and episodes in order, with titles, dates, what you watched and where you stopped.
 - **Continue watching** from the same minute, and then the next episode.
@@ -126,4 +128,4 @@ Needs .NET 10, Go, JDK 17, the Android SDK and NDK r27. Windows 10/11 x64, Andro
 
 ## Credits
 
-Catalogue and posters: Stremio's Cinemeta add-on. Subtitles: OpenSubtitles through Stremio's add-on. Both are outside services and may change or stop. Player: libVLC (LGPL). Torrents: anacrolix/torrent (MPL 2.0). Tunnel: wireguard-go (MIT). WireGuard is a registered trademark of Jason A. Donenfeld. CineScout is not connected to Prowlarr, Stremio or VideoLAN.
+Catalogue and posters: Stremio's Cinemeta add-on; missing posters: IMDb; images of series: TVmaze (CC BY-SA). This product uses the TMDB API but is not endorsed or certified by TMDB. Subtitles: OpenSubtitles through Stremio's add-on. Both are outside services and may change or stop. Player: libVLC (LGPL). Torrents: anacrolix/torrent (MPL 2.0). Tunnel: wireguard-go (MIT). WireGuard is a registered trademark of Jason A. Donenfeld. CineScout is not connected to Prowlarr, Stremio or VideoLAN.

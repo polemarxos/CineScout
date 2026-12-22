@@ -29,17 +29,31 @@ data class Subtitle(val lang: String, val name: String, val url: String)
 
 /** Popular titles, posters and subtitles from Stremio's open add-ons. No account and no key. */
 object Catalog {
-    private const val BASE = "https://v3-cinemeta.strem.io"
+    const val BASE = "https://v3-cinemeta.strem.io"
     private const val SUBS = "https://opensubtitles-v3.strem.io"
     val lists = listOf("top", "year", "imdbRating")
     val genres = listOf("Action", "Adventure", "Animation", "Biography", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "History", "Horror", "Mystery", "Romance", "Sci-Fi", "Sport", "Thriller", "War", "Western")
 
     fun poster(imdb: String) = "https://images.metahub.space/poster/small/$imdb/img"
 
-    private suspend fun get(url: String): ByteArray = NetEngine.route(url).let { u -> runInterruptible(Dispatchers.IO) {
+    private val others = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** For titles that the first source has no poster of: IMDb's picture in a small size, "" when there is none either. */
+    suspend fun otherPoster(imdb: String): String = others[imdb] ?: parseOther(String(get("https://v3.sg.media-imdb.com/suggestion/x/$imdb.json")), imdb).also { others[imdb] = it }
+
+    fun parseOther(json: String, imdb: String): String = try {
+        val d = org.json.JSONObject(json).optJSONArray("d")
+        val u = (0 until (d?.length() ?: 0)).mapNotNull { d!!.optJSONObject(it) }.firstOrNull { it.optString("id") == imdb }?.optJSONObject("i")?.optString("imageUrl") ?: ""
+        if (u.startsWith("https://m.media-amazon.com/")) u.replace("._V1_.jpg", "._V1_UX300_.jpg") else ""
+    } catch (_: org.json.JSONException) { "" }
+
+    suspend fun text(url: String, auth: String = ""): String = String(get(url, auth))
+
+    private suspend fun get(url: String, auth: String = ""): ByteArray = NetEngine.route(url).let { u -> runInterruptible(Dispatchers.IO) {
         val c = URL(u).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 10_000; c.readTimeout = 25_000
+            if (auth.isNotEmpty()) c.setRequestProperty("Authorization", auth)
             if (c.responseCode != 200) throw IOException("HTTP ${c.responseCode}")
             c.inputStream.use { it.readBytes() }
         } catch (e: IOException) { DebugLog.error("http", url, e); throw e } finally { c.disconnect() }
@@ -114,7 +128,7 @@ object Catalog {
         all.firstOrNull { it.season > 0 && (it.aired == null || it.aired <= now) && (it.season > season || (it.season == season && it.number > number)) }
 
     /** Finds the IMDb number of a title that came from a plain text list. Only a sure match counts. */
-    private suspend fun findImdb(it: MediaItem): String {
+    suspend fun findImdb(it: MediaItem): String {
         if (it.imdb.isNotEmpty()) return it.imdb
         val t = normalize(it.title)
         return list(it.series, 0, "", it.title, 0).first.firstOrNull { e -> normalize(e.title) == t && (it.year == 0 || abs(e.year - it.year) <= 1) }?.imdb ?: ""

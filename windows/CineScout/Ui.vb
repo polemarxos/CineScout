@@ -98,27 +98,11 @@ Public Module Ui
         End Using
     End Function
 
-    ''' <summary>A flat button that stays readable when it is disabled.</summary>
-    Private Class DarkButton
-        Inherits Button
-        Protected Overrides Sub OnPaint(e As PaintEventArgs)
-            MyBase.OnPaint(e)
-            If Enabled Then Return
-            Using b As New SolidBrush(Panel), p As New Pen(Line)
-                e.Graphics.FillRectangle(b, ClientRectangle)
-                e.Graphics.DrawRectangle(p, 0, 0, Width - 1, Height - 1)
-            End Using
-            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, Color.FromArgb(104, 118, 134), TextFormatFlags.HorizontalCenter Or TextFormatFlags.VerticalCenter)
-        End Sub
-    End Class
-
     Public Function Btn(text As String, click As EventHandler, Optional main As Boolean = False) As Button
-        Dim b As New DarkButton With {
-            .Text = text, .AutoSize = True, .AutoSizeMode = AutoSizeMode.GrowAndShrink, .FlatStyle = FlatStyle.Flat,
-            .BackColor = If(main, Teal, Field), .ForeColor = If(main, Color.White, Fore), .Padding = New Padding(10, 4, 10, 4),
+        Dim b As New SoftButton With {
+            .Text = text, .AutoSize = True, .AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            .BackColor = If(main, Teal, Field), .ForeColor = If(main, Color.White, Fore), .Padding = New Padding(10, 5, 10, 5),
             .Margin = New Padding(0, 0, 8, 8), .UseVisualStyleBackColor = False, .Cursor = Cursors.Hand}
-        b.FlatAppearance.BorderColor = If(main, Teal, Line)
-        b.FlatAppearance.MouseOverBackColor = ControlPaint.Light(b.BackColor, 0.15F)
         AddHandler b.Click, click
         Return b
     End Function
@@ -137,7 +121,7 @@ Public Module Ui
     End Function
 
     Public Function Combo(width As Integer, ParamArray items As String()) As ComboBox
-        Dim c As New ComboBox With {.DropDownStyle = ComboBoxStyle.DropDownList, .Width = width, .FlatStyle = FlatStyle.Flat, .BackColor = Field, .ForeColor = Fore, .Margin = New Padding(0, 4, 8, 8)}
+        Dim c As New DarkCombo With {.DropDownStyle = ComboBoxStyle.DropDownList, .Width = width, .FlatStyle = FlatStyle.Flat, .BackColor = Field, .ForeColor = Fore, .Margin = New Padding(0, 4, 8, 8)}
         c.Items.AddRange(items)
         Return c
     End Function
@@ -168,6 +152,11 @@ Public Module Ui
         g.DefaultCellStyle = New DataGridViewCellStyle With {.BackColor = Panel, .ForeColor = Fore, .SelectionBackColor = Color.FromArgb(24, 84, 94), .SelectionForeColor = Color.White, .Padding = New Padding(4, 5, 4, 5)}
         g.ColumnHeadersDefaultCellStyle = New DataGridViewCellStyle With {.BackColor = Panel, .ForeColor = Dim2, .SelectionBackColor = Panel, .SelectionForeColor = Dim2, .Padding = New Padding(4, 6, 4, 6)}
         g.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.AllCells
+        AddHandler g.HandleCreated, Sub()
+                                        For Each c As Control In g.Controls
+                                            SetWindowTheme(c.Handle, "DarkMode_Explorer", Nothing)
+                                        Next
+                                    End Sub
         GetType(DataGridView).GetProperty("DoubleBuffered", Reflection.BindingFlags.Instance Or Reflection.BindingFlags.NonPublic).SetValue(g, True)
         Return g
     End Function

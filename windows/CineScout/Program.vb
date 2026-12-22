@@ -206,6 +206,27 @@ Public Module Program
             Using f As New MainForm(New Settings With {.Discover = True, .Continues = before})
                 f.DemoMode() : f.Show() : Pump(500) : f.Demo(found, Conn, wall) : f.DemoNet() : Pump(300) : Snap(f, Path.Combine(dir, "discover-" & tag & ".png"))
             End Using
+            ' the pages of one title, with invented texts and drawn pictures
+            Dim info As New TitleInfo With {.Description = about, .Rating = "8.3", .Year = "1927", .Runtime = "153 min", .Genres = If(el, "Δράμα, Φαντασίας", "Drama, Sci-Fi"), .Cast = "Brigitte Helm, Alfred Abel, Gustav Fröhlich, Rudolf Klein-Rogge", .Director = "Fritz Lang", .Writer = "Thea von Harbou", .Country = "Germany"}
+            info.Trailers.Add(New TitleTrailer With {.Id = "demo", .Name = "Trailer"})
+            info.Reviews.Add(New TitleReview With {.Author = "Example A", .Rating = 9, .Written = "2026-11-02", .Text = If(el, "Παράδειγμα κριτικής. Οι εικόνες της πόλης εντυπωσιάζουν ακόμα, σχεδόν έναν αιώνα μετά.", "A sample review. The pictures of the city still impress, almost a century later.")})
+            info.Reviews.Add(New TitleReview With {.Author = "Example B", .Rating = 7, .Written = "2026-08-19", .Text = If(el, "Άλλο ένα παράδειγμα. Αργή στην αρχή, αλλά το τέλος αξίζει την αναμονή.", "Another sample. Slow at first, but the ending is worth the wait.")})
+            Dim scenes As New List(Of Bitmap)
+            For i = 0 To 8
+                info.Pictures.Add(New TitlePicture With {.Small = "demo" & i, .Large = "demo" & i})
+                scenes.Add(Scene(i))
+            Next
+            For pg = 0 To 3
+                Using f As New MainForm(New Settings With {.Discover = True})
+                    f.DemoMode() : f.Show() : Pump(400) : f.Demo(found, Conn, wall) : f.DemoNet()
+                    If pg = 0 Then
+                        f.DemoWall()
+                    Else
+                        f.DemoInfo(it, info, pg, Scene(20, 200, 300), Scene(3, 960, 540)) : f.DemoThumbs(info, scenes)
+                    End If
+                    Pump(300) : Snap(f, Path.Combine(dir, {"wall-", "details-", "images-", "reviews-"}(pg) & tag & ".png"))
+                End Using
+            Next
             it.ImdbId = ""
             Using f As New MainForm(New Settings With {.Items = s.Items, .Discover = False})
                 f.DemoMode() : f.Show() : Pump(500) : f.Demo(found, Conn, Nothing) : Pump(300) : Snap(f, Path.Combine(dir, "main-" & tag & ".png"))
@@ -256,6 +277,28 @@ Public Module Program
             End Using
         Next
     End Sub
+
+    ''' <summary>A drawn skyline, so that no picture of a real film is needed.</summary>
+    Private Function Scene(n As Integer, Optional w As Integer = 480, Optional h As Integer = 270) As Bitmap
+        Dim b As New Bitmap(w, h), rnd As New Random(n + 7), hue = {Color.FromArgb(214, 140, 84), Color.FromArgb(74, 132, 158), Color.FromArgb(150, 96, 140), Color.FromArgb(96, 146, 110)}(n Mod 4)
+        Using g = Graphics.FromImage(b), sky As New Drawing2D.LinearGradientBrush(New Rectangle(0, 0, w, h), Look.Mix(hue, Color.Black, 0.55), hue, 90)
+            g.FillRectangle(sky, 0, 0, w, h)
+            g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias
+            Using m As New SolidBrush(Color.FromArgb(230, 250, 236, 200))
+                g.FillEllipse(m, CInt(w * (0.15 + rnd.NextDouble() * 0.6)), CInt(h * 0.16), h \ 6, h \ 6)
+            End Using
+            For layer = 0 To 2
+                Using c As New SolidBrush(Look.Mix(hue, Color.FromArgb(12, 17, 24), 0.55 + layer * 0.18))
+                    Dim x = -10
+                    While x < w
+                        Dim bw = rnd.Next(w \ 26, w \ 9), bh = CInt(h * (0.62 - layer * 0.14) * (0.45 + rnd.NextDouble() * 0.55))
+                        g.FillRectangle(c, x, h - bh, bw, bh) : x += bw + 2
+                    End While
+                End Using
+            Next
+        End Using
+        Return b
+    End Function
 
     Private Function DemoDownloads(el As Boolean) As DownloadManager
         Dim show = Function(t As String, s As DownloadState, size As Double, part As Double, speed As Double) New DownloadItem With {

@@ -5,6 +5,7 @@ Public Class SettingsForm
     Private ReadOnly _set As Settings
     Private ReadOnly cLang, cFirst, cSecond, cSize, cColor As ComboBox
     Private ReadOnly cBox, cAlerts, cSync, cLog As CheckBox
+    Private ReadOnly tTmdb As TextBox = Ui.Txt(330)
     Private ReadOnly lSync As Label = Ui.Lbl("", Ui.Dim2)
     Private ReadOnly sample As New Panel With {.Size = New Size(560, 84), .Margin = New Padding(0, 4, 0, 10)}
     Private ReadOnly _timer As New System.Windows.Forms.Timer With {.Interval = 1500}
@@ -26,6 +27,10 @@ Public Class SettingsForm
         cSync = Ui.Chk(L("Keep my list and what I watched the same on my phone", "Η λίστα και όσα είδα να είναι ίδια και στο κινητό"), s.SyncOn)
         cLog = Ui.Chk(L("Keep a debug log, also in Prowlarr", "Να κρατιέται αρχείο σφαλμάτων (debug log), και στο Prowlarr"), s.DebugLog)
         lSync.MaximumSize = New Size(560, 0)
+        tTmdb.Text = s.TmdbKey : tTmdb.PlaceholderText = L("TMDB key", "Κλειδί TMDB") : tTmdb.AccessibleName = tTmdb.PlaceholderText
+        Dim lKey = Ui.Lbl(L("Optional. Make a free account on themoviedb.org, copy its API key and paste it here. CineScout uses the TMDB API but is not endorsed or certified by TMDB.",
+            "Προαιρετικό. Φτιάξε δωρεάν λογαριασμό στο themoviedb.org, αντίγραψε το API key και επικόλλησέ το εδώ. Το CineScout χρησιμοποιεί το TMDB API, αλλά δεν έχει έγκριση ή πιστοποίηση από το TMDB."), Ui.Dim2)
+        lKey.MaximumSize = New Size(560, 0)
         AddHandler cSize.SelectedIndexChanged, Sub() sample.Invalidate()
         AddHandler cColor.SelectedIndexChanged, Sub() sample.Invalidate()
         AddHandler cBox.CheckedChanged, Sub() sample.Invalidate()
@@ -34,6 +39,7 @@ Public Class SettingsForm
             Row(L("Language", "Γλώσσα"), cLang),
             Head(L("Subtitles", "Υπότιτλοι")), Row(L("First choice", "Πρώτη επιλογή"), cFirst), Row(L("Second choice", "Δεύτερη επιλογή"), cSecond), Row(L("Size", "Μέγεθος"), cSize), Row(L("Colour", "Χρώμα"), cColor), cBox, sample,
             Head(L("Series and phone", "Σειρές και κινητό")), cAlerts, cSync, lSync, cLog,
+            Head(L("Images, reviews and Greek texts", "Εικόνες, κριτικές και ελληνικά κείμενα")), lKey, Ui.Flow(tTmdb, Ui.Btn(L("Get a free key", "Δωρεάν κλειδί"), Sub() Ui.OpenShell("https://www.themoviedb.org/settings/api"))),
             Ui.Flow(Ui.Btn(L("Close", "Κλείσιμο"), Sub() Close(), True), Ui.Btn(L("Connect phone…", "Σύνδεση κινητού…"), Sub()
                                                                                                                       cSync.Checked = True
                                                                                                                       Take() : phone() : ShowSync()
@@ -93,7 +99,7 @@ Public Class SettingsForm
         _set.SubFirst = Languages.All(cFirst.SelectedIndex).Code
         _set.SubSecond = If(cSecond.SelectedIndex = 0, "", Languages.All(cSecond.SelectedIndex - 1).Code)
         _set.SubSize = cSize.SelectedIndex : _set.SubColor = cColor.SelectedIndex : _set.SubBox = cBox.Checked
-        _set.Alerts = cAlerts.Checked : _set.SyncOn = cSync.Checked : _set.DebugLog = cLog.Checked
+        _set.Alerts = cAlerts.Checked : _set.SyncOn = cSync.Checked : _set.DebugLog = cLog.Checked : _set.TmdbKey = tTmdb.Text.Trim()
     End Sub
 
     Protected Overrides Sub OnFormClosed(e As FormClosedEventArgs)

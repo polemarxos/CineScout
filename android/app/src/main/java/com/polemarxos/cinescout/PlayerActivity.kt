@@ -63,6 +63,8 @@ class PlayerActivity : ComponentActivity() {
     private var lastTime = 0L
     private var lastLength = 0L
     private var playing by mutableStateOf(false)
+    /** The address that the other side sees; null = no answer. */
+    private var seen by mutableStateOf<String?>("")
     private var stats by mutableStateOf(Triple(0, 0, 0))
     private var name by mutableStateOf("")
     private var error by mutableStateOf<String?>(null)
@@ -87,6 +89,15 @@ class PlayerActivity : ComponentActivity() {
         }
         setContent { AppTheme { Screen() } }
         lifecycleScope.launch { run() }
+        // Asked through the very same way that the video comes.
+        if (req.target != null) lifecycleScope.launch {
+            while (true) {
+                val before = seen
+                seen = try { NetEngine.check() } catch (_: IOException) { null }
+                if (seen != before) DebugLog.write("player", "seen from outside as $seen, WireGuard ${NetEngine.on}")
+                delay(30_000)
+            }
+        }
         lifecycleScope.launch {
             while (true) {
                 delay(1000)
@@ -257,6 +268,8 @@ Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(),
                     if (req.target != null) Text(speed() + if (stats.third > 0) " · ${stats.third}%" else "", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                 }
                 if (p != null) Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0x99000000)).displayCutoutPadding().padding(16.dp, 0.dp, 16.dp, 6.dp)) {
+                    if (req.target != null && seen != "") Text(seen?.let { stringResource(if (NetEngine.on) R.string.ip_wg else R.string.ip_direct, it) } ?: stringResource(if (NetEngine.on) R.string.ip_wg_down else R.string.ip_none),
+                        Modifier.padding(top = 6.dp), color = if (seen == null) Bad else if (NetEngine.on) Good else Tan, style = MaterialTheme.typography.bodySmall)
                     Slider(drag ?: if (length > 0) (time.toFloat() / length).coerceIn(0f, 1f) else 0f, { drag = it; touched++ }, enabled = length > 0,
                         onValueChangeFinished = { drag?.let { p.time = (it * length).toLong() }; drag = null })
                     Row(verticalAlignment = Alignment.CenterVertically) {

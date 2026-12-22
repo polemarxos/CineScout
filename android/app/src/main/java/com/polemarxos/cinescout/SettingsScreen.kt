@@ -69,6 +69,12 @@ fun SettingsScreen(m: AppModel, snack: SnackbarHostState, code: (String) -> Unit
             Row(Modifier.fillMaxWidth().clickable { alerts = !alerts; c.alerts = alerts; EpisodeWorker.plan(m.getApplication(), alerts) }, verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.al_on), Modifier.weight(1f)); Switch(alerts, null)
             }
+            Head(R.string.ti_more)
+            var tmdb by remember { mutableStateOf(c.tmdb) }
+            val site = androidx.compose.ui.platform.LocalContext.current
+            Text(stringResource(R.string.ti_key_how), color = Dim, style = MaterialTheme.typography.bodySmall)
+            OutlinedTextField(tmdb, { tmdb = it; m.changeTmdb(it) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.ti_key)) }, singleLine = true)
+            TextButton({ outside(m, site, "https://www.themoviedb.org/settings/api") }) { Text(stringResource(R.string.ti_get_key)) }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             var debug by remember { mutableStateOf(c.debug) }
             val ctx = androidx.compose.ui.platform.LocalContext.current

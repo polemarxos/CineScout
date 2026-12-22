@@ -49,6 +49,22 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** The title whose page is open. It may or may not be in the list. */
     var opened by mutableStateOf<MediaItem?>(null)
     val about = mutableStateMapOf<String, Entry>()
+    /** By title, see seriesKey. */
+    val infos = mutableStateMapOf<String, TitleInfo>()
+    val foundIds = mutableStateMapOf<String, String>()
+    /** 0 = what can be watched, 1 = details, 2 = pictures, 3 = reviews */
+    var titlePage by mutableStateOf(0)
+
+    suspend fun loadInfo(it: MediaItem) {
+        val k = seriesKey(it)
+        if (offline || k in infos) return
+        try {
+            val id = it.imdb.ifEmpty { foundIds[k] ?: Catalog.findImdb(it).also { x -> foundIds[k] = x } }
+            infos[k] = if (id.isEmpty()) TitleInfo() else TitleInfos.load(it.series, id, ctx.getString(R.string.lang) == "el", choices.tmdb)
+        } catch (_: IOException) { if (titlePage != 0) message = text(R.string.e_net) } catch (_: JSONException) { infos[k] = TitleInfo() }
+    }
+
+    fun changeTmdb(key: String) { if (key.trim() != choices.tmdb) { choices.tmdb = key; infos.clear() } }
     val wall = mutableStateListOf<Entry>()
     var wallSeries by mutableStateOf(false)
     var wallList by mutableStateOf(0)
@@ -237,6 +253,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 else {
                     val srv = Server.fromCode(t); val p = Peer.fromCode(t)
                     DebugLog.hide(srv?.key ?: ""); DebugLog.hide(p?.key ?: "")
+                    takeTmdb(t)
                     if (p != null) pair(p)
                     if (srv != null) connect(srv)
                     message = text(R.string.fi_yes, c.name)
@@ -244,6 +261,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             } catch (e: CancellationException) { throw e } catch (_: PairBusy) { message = text(R.string.fi_busy) } catch (e: IOException) { DebugLog.error("home", "connecting to ${c.address}", e); message = text(R.string.fi_failed) } finally { if (turn == pairTurn) digits = null }
         }
     }
+
+    /** The computer's TMDB key comes along with the connection. */
+    fun takeTmdb(code: String) { Regex("[?&]t=([^&]+)").find(code)?.let { changeTmdb(java.net.URLDecoder.decode(it.groupValues[1], "UTF-8")) } }
 
     fun stopJoin() { pairTurn++; pairJob?.cancel(); digits = null }
 
@@ -299,8 +319,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** The series whose page opens at the results of one episode and not at the list of episodes. */
     var directFor = ""; private set
     var directCount by mutableStateOf(0); private set
-    fun direct(it: MediaItem) { directFor = seriesKey(it); directCount++ }
-    fun closeTitle() { opened = null; directFor = "" }
+    fun direct(it: MediaItem) { titlePage = 0; directFor = seriesKey(it); directCount++ }
+    fun closeTitle() { opened = null; titlePage = 0; directFor = "" }
 
     suspend fun following(it: MediaItem): MediaItem? {
         if (!it.series) return null
@@ -348,7 +368,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     init {
         NetEngine.setUp(app)
-        listOf(prefs.getString("key", ""), prefs.getString("peerKey", "")).forEach { DebugLog.hide(it ?: "") }
+        listOf(prefs.getString("key", ""), prefs.getString("peerKey", ""), prefs.getString("tmdb", "")).forEach { DebugLog.hide(it ?: "") }
         Regex("(?im)^\\s*(?:PrivateKey|PresharedKey|PublicKey)\\s*=\\s*(\\S+)").findAll(wgText).forEach { DebugLog.hide(it.groupValues[1]) }
         Downloads.setUp(app)
         app.getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(watcher)
@@ -473,14 +493,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         about[e.imdb] = e
         val n = e.toItem()
         val it = items.firstOrNull { x -> x.key == n.key } ?: n
-        directFor = ""
+        directFor = ""; titlePage = 0
         opened = it
         if (!it.series && server != null && it.key !in results && !offline) search(listOf(it))
-    }
-
-    suspend fun loadAbout(it: MediaItem) {
-        if (offline || about[it.imdb]?.description?.isNotEmpty() == true) return
-        try { Catalog.meta(it.series, it.imdb)?.let { e -> about[it.imdb] = e } } catch (_: IOException) { } catch (_: JSONException) { }
     }
 
     /** By series, see seriesKey. */

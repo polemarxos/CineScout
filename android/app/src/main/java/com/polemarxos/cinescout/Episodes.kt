@@ -40,7 +40,7 @@ fun rememberAllow(done: (Boolean) -> Unit): () -> Unit {
 /** Seasons on top, the episodes of the chosen one below, all in order. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EpisodesScreen(m: AppModel, item: MediaItem, all: List<Episode>, snack: SnackbarHostState, back: () -> Unit, choose: (Episode) -> Unit) {
+fun EpisodesScreen(m: AppModel, item: MediaItem, all: List<Episode>, snack: SnackbarHostState, toSettings: () -> Unit, back: () -> Unit, choose: (Episode) -> Unit) {
     val seen = m.seen
     val next = remember(all, seen) { all.firstOrNull { it.season == item.season && it.number == item.episode && !m.watched(item, it) } ?: Catalog.nextEpisode(all, Instant.now()) { m.watched(item, it) } }
     var season by rememberSaveable(m.seriesKey(item)) { mutableIntStateOf(next?.season ?: all.first().season) }
@@ -51,6 +51,8 @@ fun EpisodesScreen(m: AppModel, item: MediaItem, all: List<Episode>, snack: Snac
                 if (m.metered()) stringResource(R.string.dl_metered, formatSize(x.size)) else null, if (!m.wgOn && !m.noticeSeen) stringResource(R.string.notice) else null).joinToString("\n\n"))
         }, confirmButton = { TextButton({ m.noticeSeen = true; allow() }) { Text(stringResource(R.string.dl)) } }, dismissButton = { TextButton({ m.plan = null }) { Text(stringResource(R.string.cancel)) } })
     }
+    var picture by remember { mutableIntStateOf(-1) }
+    if (picture >= 0) PictureViewer(m.infos[m.seriesKey(item)]?.pictures.orEmpty(), picture) { picture = -1 }
     val date = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withZone(ZoneId.systemDefault()) }
     Scaffold(
         snackbarHost = { SnackbarHost(snack) },
@@ -65,8 +67,9 @@ fun EpisodesScreen(m: AppModel, item: MediaItem, all: List<Episode>, snack: Snac
             )
         },
     ) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
-            item { Box(Modifier.padding(16.dp, 4.dp)) { About(m, item) } }
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = if (m.titlePage == 0) PaddingValues(bottom = 16.dp) else PaddingValues(12.dp, 0.dp, 12.dp, 16.dp)) {
+            item { Box(Modifier.padding(16.dp, 4.dp)) { TitleHead(m, item) } }
+            if (m.titlePage != 0) { titlePage(m, item, toSettings) { picture = it }; return@LazyColumn }
             stickyHeader {
                 LazyRow(Modifier.fillMaxWidth().background(Back), contentPadding = PaddingValues(16.dp, 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(all.map { it.season }.distinct()) { s ->

@@ -107,7 +107,7 @@ private fun ContinueRow(m: AppModel, l: List<ContinueEntry>, start: (PlayRequest
         items(l.size, key = { Library.seriesKey(l[it].item) }) { i ->
             val e = l[i]
             Row(Modifier.width(232.dp).height(84.dp).clip(RoundedCornerShape(10.dp)).background(Panel).combinedClickable(onLongClick = { gone = e }) { m.goOn(e, start) }, verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(56.dp).fillMaxHeight().background(Color(0xFF26313F))) { if (!m.offline && e.item.imdb.isNotEmpty()) AsyncImage(poster(e.item.imdb), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                Box(Modifier.width(56.dp).fillMaxHeight().background(Color(0xFF26313F))) { if (!m.offline && e.item.imdb.isNotEmpty()) PosterImage(e.item.imdb) }
                 Column(Modifier.padding(10.dp, 6.dp).weight(1f)) {
                     Text(e.item.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                     Text(listOf(e.item.code, if (e.at > 0 && e.length > 0) stringResource(R.string.left_min, maxOf(1, (e.length - e.at) / 60)) else stringResource(R.string.next_up)).filter(String::isNotEmpty).joinToString(" · "), color = Tan, maxLines = 1, style = MaterialTheme.typography.bodySmall)
@@ -125,7 +125,9 @@ private fun Poster(e: Entry, pictures: Boolean, go: () -> Unit) {
     Column(Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = go)) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3).clip(RoundedCornerShape(10.dp)).background(Panel), Alignment.Center) {
             Text(e.title, Modifier.padding(8.dp), color = Dim, textAlign = TextAlign.Center, maxLines = 4, style = MaterialTheme.typography.labelLarge)
-            if (pictures) AsyncImage(poster(e.imdb), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            var none by remember(e.imdb) { mutableStateOf(false) }
+            if (pictures) PosterImage(e.imdb) { none = true }
+            if (none) Text(stringResource(R.string.no_poster), Modifier.align(Alignment.BottomCenter).padding(bottom = 26.dp), color = Dim.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall)
             if (e.rating.isNotEmpty()) Text("★ ${e.rating}", Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xDD0C1118)).padding(6.dp, 1.dp), color = Tan, style = MaterialTheme.typography.labelMedium)
         }
         Text(e.title, Modifier.padding(4.dp, 5.dp, 4.dp, 0.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
@@ -133,31 +135,22 @@ private fun Poster(e: Entry, pictures: Boolean, go: () -> Unit) {
     }
 }
 
-/** Poster and description at the top of a title's page. */
+/** The poster from the first source, or from the second when the first has none. Through the tunnel when it is on. */
 @Composable
-fun About(m: AppModel, item: MediaItem) {
-    if (item.imdb.isEmpty()) return
-    LaunchedEffect(item.imdb) { m.loadAbout(item) }
-    val e = m.about[item.imdb]
-    var all by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(bottom = 10.dp).clickable { all = !all }) {
-        Box(Modifier.width(92.dp).aspectRatio(2f / 3).clip(RoundedCornerShape(8.dp)).background(Panel)) { if (!m.offline) AsyncImage(poster(item.imdb), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-        Column(Modifier.padding(start = 14.dp).weight(1f)) {
-            Text(listOf(if (e?.rating.isNullOrEmpty()) "" else "★ ${e?.rating}", e?.genres ?: "").filter(String::isNotEmpty).joinToString(" · "), color = Tan, style = MaterialTheme.typography.labelLarge)
-            Text(e?.description ?: "", Modifier.padding(top = 4.dp), color = Dim, maxLines = if (all) 40 else 5, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-        }
-    }
-}
-
-/** A poster's request, through the tunnel when it is on. */
-@Composable
-private fun poster(imdb: String): Any? {
-    val url = Catalog.poster(imdb)
+fun PosterImage(imdb: String, none: () -> Unit = {}) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val real by produceState<String?>(if (NetEngine.on) null else url, url) {
-        if (value == null) value = try { NetEngine.route(url) } catch (_: java.io.IOException) { null }
+    var second by remember(imdb) { mutableStateOf(false) }
+    val real by produceState<Pair<String, String>?>(if (NetEngine.on) null else Catalog.poster(imdb).let { it to it }, imdb, second) {
+        if (value != null && !second) return@produceState
+        value = try {
+            val u = if (second) Catalog.otherPoster(imdb) else Catalog.poster(imdb)
+            if (u.isEmpty()) { none(); null } else u to NetEngine.route(u)
+        } catch (_: java.io.IOException) { null }
     }
-    return real?.let { coil.request.ImageRequest.Builder(ctx).data(it).diskCacheKey(url).memoryCacheKey(url).build() }
+    real?.let { (name, url) ->
+        AsyncImage(remember(url) { coil.request.ImageRequest.Builder(ctx).data(url).diskCacheKey(name).memoryCacheKey(name).build() }, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+            onError = { if (!second && (it.result.throwable as? coil.network.HttpException)?.response?.code == 404) second = true })
+    }
 }
 
 @Composable

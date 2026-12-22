@@ -48,11 +48,9 @@ Public Class ContinueStrip
         TextRenderer.DrawText(g, AccessibleName, Font, New Point(-Px(2), 0), Ui.Dim2)
         For i = 0 To Shown() - 1
             Dim r = Cell(i), c = _cards(i), p As New Rectangle(r.X + Px(6), r.Y + Px(6), Px(48), Px(72))
-            Using b As New SolidBrush(If(i = _hover, Ui.Field, Ui.Panel)), f As New SolidBrush(Ui.Field)
-                g.FillRectangle(b, r) : g.FillRectangle(f, p)
-            End Using
+            Look.Fill(g, r, Px(8), If(i = _hover, Ui.Field, Ui.Panel)) : Look.Fill(g, p, Px(5), Ui.Field)
             Dim img As Image = Nothing, id = c.Entry.Item.ImdbId
-            If id <> "" AndAlso _pics.TryGetValue(id, img) AndAlso img IsNot Nothing Then g.DrawImage(img, p) Else If id <> "" AndAlso _asked.Add(id) Then Fetch(id)
+            If id <> "" AndAlso _pics.TryGetValue(id, img) AndAlso img IsNot Nothing Then Look.Picture(g, img, p, Px(5)) Else If id <> "" AndAlso _asked.Add(id) Then Fetch(id)
             Dim x = p.Right + Px(8), w = r.Right - x - Px(6)
             TextRenderer.DrawText(g, c.Title, Font, New Rectangle(x, r.Y + Px(8), w, Px(38)), Ui.Fore, TextFormatFlags.WordBreak Or TextFormatFlags.EndEllipsis Or TextFormatFlags.NoPrefix Or TextFormatFlags.TextBoxControl)
             TextRenderer.DrawText(g, c.Note, Font, New Rectangle(x, r.Y + Px(47), w, Px(20)), Ui.Tan, TextFormatFlags.EndEllipsis Or TextFormatFlags.NoPrefix)
@@ -69,7 +67,8 @@ Public Class ContinueStrip
         If Offline Then Return
         Try
             Using cts As New CancellationTokenSource(20000)
-                Dim data = Await Catalog.PosterAsync(Catalog.PosterUrl(id), cts.Token)
+                Dim data = Await Catalog.PosterAsync(id, cts.Token)
+                If data Is Nothing Then Return
                 Dim img = Await Task.Run(Function() PosterGrid.ToImage(data))
                 If IsDisposed Then img?.Dispose() : Return
                 _pics(id) = img : Invalidate()

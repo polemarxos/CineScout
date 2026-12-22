@@ -124,7 +124,7 @@ fun App(m: AppModel, pending: String? = null, toDownloads: Int = 0, setPending: 
             net -> NetworkScreen(m, snack) { net = false }
             server -> ServerScreen(m, snack, { setPending(it) }) { server = false }
             settings -> SettingsScreen(m, snack, { setPending(it) }, { server = true }, { net = true }) { settings = false }
-            item != null -> DetailScreen(m, item, snack) { m.closeTitle() }
+            item != null -> DetailScreen(m, item, snack, { settings = true }) { m.closeTitle() }
             tab == 2 -> DownloadsScreen(m, snack, nav)
             tab == 0 -> DiscoverScreen(m, snack, nav, { net = true }) { settings = true }
             else -> ListScreen(m, snack, nav, { net = true }, { server = true }, { settings = true }) { m.opened = it }
@@ -136,7 +136,7 @@ fun App(m: AppModel, pending: String? = null, toDownloads: Int = 0, setPending: 
             else AlertDialog(
                 onDismissRequest = { setPending(null) },
                 text = { Text(listOfNotNull(srv?.let { stringResource(R.string.pair_ask, it.url) }, peer?.let { stringResource(R.string.sy_ask, it.address.substringBefore(':')) }).joinToString("\n\n")) },
-                confirmButton = { TextButton({ if (srv != null) m.connect(srv); if (peer != null) m.pair(peer); setPending(null); server = false }) { Text(stringResource(R.string.connect)) } },
+                confirmButton = { TextButton({ m.takeTmdb(pending); if (srv != null) m.connect(srv); if (peer != null) m.pair(peer); setPending(null); server = false }) { Text(stringResource(R.string.connect)) } },
                 dismissButton = { TextButton({ setPending(null) }) { Text(stringResource(R.string.cancel)) } },
             )
         }
@@ -218,7 +218,12 @@ fun ListScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () -> Uni
                         ListItem(
                             modifier = Modifier.clickable { open(it) },
                             colors = ListItemDefaults.colors(containerColor = Back),
-                            leadingContent = { Icon(if (it.series) Icons.Default.Tv else Icons.Default.Movie, stringResource(if (it.series) R.string.series else R.string.movie), tint = Tan) },
+                            leadingContent = {
+                                Box(Modifier.size(44.dp, 64.dp).clip(RoundedCornerShape(7.dp)).background(Panel), Alignment.Center) {
+                                    Icon(if (it.series) Icons.Default.Tv else Icons.Default.Movie, stringResource(if (it.series) R.string.series else R.string.movie), tint = Tan)
+                                    if (!m.offline && it.imdb.isNotEmpty()) PosterImage(it.imdb)
+                                }
+                            },
                             headlineContent = { Text(it.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                             supportingContent = { listOf(if (it.year > 0) "${it.year}" else "", it.code).filter(String::isNotEmpty).joinToString(" · ").let { s -> if (s.isNotEmpty()) Text(s) } },
                             trailingContent = { StatusText(it.status) },
@@ -255,7 +260,7 @@ private fun StatusText(s: Status) {
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, back: () -> Unit) {
+fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, toSettings: () -> Unit, back: () -> Unit) {
     var chosen by remember { mutableStateOf<Release?>(null) }
     val all = m.results[item.key]
     val shown = all?.filter { !m.onlyMatch || it.match > 0 }
@@ -265,10 +270,12 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, back: (
     // A series opens with its episodes; choosing one goes on to its results.
     var browsing by rememberSaveable(m.seriesKey(item), m.directCount) { mutableStateOf(item.series && m.directFor != m.seriesKey(item)) }
     if (eps.isNotEmpty() && browsing) {
-        EpisodesScreen(m, item, eps, snack, back) { e -> m.setEpisode(item, e.season, e.number); browsing = false; m.opened?.let { if (it.key !in m.results && m.server != null && !m.offline) m.search(listOf(it)) } }
+        EpisodesScreen(m, item, eps, snack, toSettings, back) { e -> m.setEpisode(item, e.season, e.number); browsing = false; m.opened?.let { if (it.key !in m.results && m.server != null && !m.offline) m.search(listOf(it)) } }
         return
     }
-    if (eps.isNotEmpty()) BackHandler { browsing = true }
+    if (eps.isNotEmpty()) BackHandler { browsing = true; m.titlePage = 0 }
+    var picture by remember { mutableIntStateOf(-1) }
+    if (picture >= 0) PictureViewer(m.infos[m.seriesKey(item)]?.pictures.orEmpty(), picture) { picture = -1 }
     val now = eps.indexOfFirst { it.season == item.season && it.number == item.episode }
     Scaffold(
         snackbarHost = { SnackbarHost(snack) },
@@ -283,7 +290,7 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, back: (
             )
         },
         bottomBar = {
-            Column(Modifier.background(Panel).navigationBarsPadding().padding(16.dp, 10.dp)) {
+            if (m.titlePage == 0) Column(Modifier.background(Panel).navigationBarsPadding().padding(16.dp, 10.dp)) {
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(bottom = 10.dp))
                 if (busy) FilledTonalButton({ m.stop() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.stop)) }
                 else Button({ m.search(listOf(item)) }, Modifier.fillMaxWidth(), enabled = m.server != null) {
@@ -293,9 +300,10 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, back: (
         },
     ) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item(key = "head") { TitleHead(m, item) }
+            if (m.titlePage != 0) { titlePage(m, item, toSettings) { picture = it }; return@LazyColumn }
             item(key = "controls") {
                 Column {
-                    About(m, item)
                     if (eps.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
                         fun go(i: Int) { val e = eps[i]; m.setEpisode(item, e.season, e.number); m.opened?.let { if (it.key !in m.results && m.server != null && !m.offline) m.search(listOf(it)) } }
                         IconButton({ go(now - 1) }, enabled = !busy && now > 0) { Icon(Icons.Default.SkipPrevious, stringResource(R.string.ep_before)) }

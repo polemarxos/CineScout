@@ -146,8 +146,26 @@ Public Module Catalog
         Return all.Where(Function(x) x.Season > 0 AndAlso (Not x.Aired.HasValue OrElse x.Aired.Value <= now) AndAlso (x.Season > season OrElse (x.Season = season AndAlso x.Number > number))).FirstOrDefault()
     End Function
 
-    Public Async Function PosterAsync(url As String, ct As CancellationToken) As Task(Of Byte())
-        Return Await Http.GetByteArrayAsync(url, ct).ConfigureAwait(False)
+    ''' <summary>The poster, or Nothing when nobody has one. Titles that few people know are often missing from the first source.</summary>
+    Public Async Function PosterAsync(imdb As String, ct As CancellationToken) As Task(Of Byte())
+        Using r = Await Http.GetAsync(PosterUrl(imdb), ct).ConfigureAwait(False)
+            If r.IsSuccessStatusCode Then Return Await r.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(False)
+            If r.StatusCode <> Net.HttpStatusCode.NotFound Then r.EnsureSuccessStatusCode()
+        End Using
+        Dim other = OtherPoster(Await Http.GetStringAsync($"https://v3.sg.media-imdb.com/suggestion/x/{imdb}.json", ct).ConfigureAwait(False), imdb)
+        Return If(other = "", Nothing, Await Http.GetByteArrayAsync(other, ct).ConfigureAwait(False))
+    End Function
+
+    ''' <summary>The picture of this title in IMDb's answer, in a small size, or "".</summary>
+    Public Function OtherPoster(json As String, imdb As String) As String
+        Try
+            Dim hit = TryCast(JsonNode.Parse(json)?("d"), JsonArray)?.FirstOrDefault(Function(x) x?("id")?.ToString() = imdb)
+            Dim u = If(hit?("i")?("imageUrl")?.ToString(), "")
+            If Not u.StartsWith("https://m.media-amazon.com/", StringComparison.Ordinal) Then Return ""
+            Return u.Replace("._V1_.jpg", "._V1_UX300_.jpg")
+        Catch ex As Exception When TypeOf ex Is System.Text.Json.JsonException OrElse TypeOf ex Is InvalidOperationException
+            Return ""
+        End Try
     End Function
 
     ''' <summary>The wanted languages in order; the first one shows by itself.</summary>

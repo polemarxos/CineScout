@@ -134,7 +134,7 @@ Public Module DebugLog
             Dim t = Stopwatch.StartNew(), quiet = q.RequestUri.Host = "images.metahub.space"
             Try
                 Dim r = Await MyBase.SendAsync(q, ct).ConfigureAwait(False)
-                If Not quiet Then Write("http", $"{q.Method} {q.RequestUri} -> {CInt(r.StatusCode)} in {t.ElapsedMilliseconds} ms")
+                If Not quiet OrElse (Not r.IsSuccessStatusCode AndAlso r.StatusCode <> Net.HttpStatusCode.NotFound) Then Write("http", $"{q.Method} {q.RequestUri} -> {CInt(r.StatusCode)} in {t.ElapsedMilliseconds} ms")
                 Return r
             Catch ex As Exception
                 Write("http", $"{q.Method} {q.RequestUri} failed after {t.ElapsedMilliseconds} ms: {Short1(ex)}")

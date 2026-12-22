@@ -6,6 +6,7 @@ Public Class PosterGrid
     Inherits ScrollableControl
 
     Public ReadOnly Items As New List(Of CatalogEntry)
+    Private ReadOnly _none As New HashSet(Of String), _twice As New HashSet(Of String)
     Private ReadOnly _pics As New Dictionary(Of String, Image)
     Private ReadOnly _asked As New HashSet(Of String)
     Private Shared ReadOnly Gate As New SemaphoreSlim(6, 6)
@@ -19,7 +20,7 @@ Public Class PosterGrid
 
     Public Sub New()
         DoubleBuffered = True : SetStyle(ControlStyles.Selectable Or ControlStyles.ResizeRedraw Or ControlStyles.AllPaintingInWmPaint Or ControlStyles.UserPaint, True)
-        TabStop = True : BackColor = Ui.Panel : AutoScroll = True
+        TabStop = True : BackColor = Ui.Back : AutoScroll = True
         AccessibleRole = AccessibleRole.List
         Ui.DarkBars(Me)
     End Sub
@@ -90,25 +91,20 @@ Public Class PosterGrid
             Dim p As New Rectangle(r.X + (r.Width - Px(120)) \ 2, r.Y + Px(4), Px(120), Px(180))
             Dim img As Image = Nothing
             If _pics.TryGetValue(it.Imdb, img) Then
-                g.DrawImage(img, p)
+                Look.Picture(g, img, p, Px(7))
             Else
-                Using b As New SolidBrush(Ui.Field)
-                    g.FillRectangle(b, p)
-                End Using
+                Look.Fill(g, p, Px(7), Ui.Field)
                 TextRenderer.DrawText(g, it.Title, Font, Rectangle.Inflate(p, -Px(6), -Px(6)), Ui.Dim2, TextFormatFlags.HorizontalCenter Or TextFormatFlags.VerticalCenter Or TextFormatFlags.WordBreak Or TextFormatFlags.NoPrefix)
+                If _none.Contains(it.Imdb) Then TextRenderer.DrawText(g, L("No poster", "Χωρίς αφίσα"), Font, New Rectangle(p.X, p.Bottom - Px(48), p.Width, Px(20)), Color.FromArgb(104, 118, 134), TextFormatFlags.HorizontalCenter)
                 If _asked.Add(it.Imdb) Then Fetch(it)
             End If
             If i = _index OrElse i = _hover Then
-                Using pen As New Pen(If(i = _index, Ui.Tan, Ui.Teal), Px(3))
-                    g.DrawRectangle(pen, Rectangle.Inflate(p, Px(2), Px(2)))
-                End Using
+                Look.Outline(g, Rectangle.Inflate(p, Px(2), Px(2)), Px(9), If(i = _index, Ui.Tan, Ui.Teal), Px(3))
             End If
             If it.Rating <> "" Then
                 Dim t = "★ " & it.Rating, sz = TextRenderer.MeasureText(t, Font)
-                Dim q As New Rectangle(p.Right - sz.Width - Px(2), p.Bottom - sz.Height - Px(2), sz.Width, sz.Height)
-                Using b As New SolidBrush(Color.FromArgb(215, 12, 17, 24))
-                    g.FillRectangle(b, q)
-                End Using
+                Dim q As New Rectangle(p.Right - sz.Width - Px(5), p.Bottom - sz.Height - Px(5), sz.Width, sz.Height)
+                Look.Fill(g, q, Px(5), Color.FromArgb(215, 12, 17, 24))
                 TextRenderer.DrawText(g, t, Font, q, Ui.Tan)
             End If
             TextRenderer.DrawText(g, it.Title, Font, New Rectangle(p.X - Px(4), p.Bottom + Px(3), p.Width + Px(8), Px(22)), Ui.Fore, TextFormatFlags.HorizontalCenter Or TextFormatFlags.EndEllipsis Or TextFormatFlags.NoPrefix)
@@ -119,16 +115,23 @@ Public Class PosterGrid
     Private Async Sub Fetch(it As CatalogEntry)
         If Offline Then Return
         Await Gate.WaitAsync()
+        Dim again = False
         Try
-            Dim b = Await Catalog.PosterAsync(it.Poster, CancellationToken.None)
+            Dim b = Await Catalog.PosterAsync(it.Imdb, CancellationToken.None)
+            If b Is Nothing Then _none.Add(it.Imdb) : Invalidate() : Return
             Dim img = Await Task.Run(Function() ToImage(b))
             If img Is Nothing Then Return
             If IsDisposed OrElse Not Items.Contains(it) Then img.Dispose() : Return
             SetPicture(it.Imdb, img)
         Catch ex As Exception When TypeOf ex Is Net.Http.HttpRequestException OrElse TypeOf ex Is OperationCanceledException OrElse TypeOf ex Is IOException
+            again = True
         Finally
             Gate.Release()
         End Try
+        ' The connection failed, not the poster: once more a little later.
+        If Not again OrElse Not _twice.Add(it.Imdb) Then Return
+        Await Task.Delay(4000)
+        If Not IsDisposed Then _asked.Remove(it.Imdb) : Invalidate()
     End Sub
 
     Public Sub SetPicture(id As String, img As Image)
@@ -145,6 +148,13 @@ Public Class PosterGrid
             End Using
         End Using
     End Function
+
+    ''' <summary>Keeps the chosen poster in view after the wall got another width.</summary>
+    Public Sub Reveal()
+        If _index < 0 Then Return
+        Dim y = Cell(_index).Y - AutoScrollPosition.Y
+        AutoScrollPosition = New Point(0, Math.Max(0, y - Math.Max(0, (ClientSize.Height - Px(236)) \ 2))) : Invalidate()
+    End Sub
 
     Private Function HitTest(p As Point) As Integer
         For i = 0 To Items.Count - 1
@@ -171,7 +181,8 @@ Public Class PosterGrid
     End Sub
 
     Public Sub Choose(i As Integer)
-        If i < 0 OrElse i >= Items.Count Then Return
+        If i < 0 Then _index = -1 : Invalidate() : Return
+        If i >= Items.Count Then Return
         _index = i
         Dim r = Cell(i)
         If r.Top < 0 Then AutoScrollPosition = New Point(0, -AutoScrollPosition.Y + r.Top)

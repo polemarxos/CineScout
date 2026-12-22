@@ -455,6 +455,24 @@ Public Class CoreTests
         End Using
     End Function
 
+    <Fact> Public Sub TitleDetailsLikeThePhone()
+        Dim read = Function(n As String) File.ReadAllText(Path.Combine(Path.GetDirectoryName(Data("matches.txt")), "title", n))
+        Dim a As New TitleInfo(), b As New TitleInfo()
+        TitleInfos.AddMeta(a, read("meta.json")) : TitleInfos.AddMaze(a, read("maze.json"))
+        TitleInfos.AddMeta(b, read("meta.json")) : TitleInfos.AddTmdb(b, read("tmdb.json")) : TitleInfos.AddReviews(b, read("reviews.json"))
+        Assert.Equal(read("expected.txt").ReplaceLineEndings(vbLf).TrimEnd(), TitleInfos.Flat(a) & vbLf & "====" & vbLf & TitleInfos.Flat(b))
+        Dim none As New TitleInfo()
+        TitleInfos.AddMeta(none, "{}") : TitleInfos.AddTmdb(none, "{}") : TitleInfos.AddReviews(none, "{}") : TitleInfos.AddMaze(none, "{}")
+        Assert.Empty(none.Pictures)
+    End Sub
+
+    <Fact> Public Sub PostersFromTheSecondSource()
+        Dim j = "{""d"":[{""id"":""tt1"",""i"":{""imageUrl"":""https://m.media-amazon.com/images/M/A@._V1_.jpg""}},{""id"":""tt2""}]}"
+        Assert.Equal("https://m.media-amazon.com/images/M/A@._V1_UX300_.jpg", Catalog.OtherPoster(j, "tt1"))
+        Assert.Equal("", Catalog.OtherPoster(j, "tt2")) : Assert.Equal("", Catalog.OtherPoster(j, "tt3")) : Assert.Equal("", Catalog.OtherPoster("<html>", "tt1"))
+        Assert.Equal("", Catalog.OtherPoster(j.Replace("m.media-amazon.com", "example.org"), "tt1"))
+    End Sub
+
     <Fact> Public Sub TheAddressFromOutside()
         Assert.Equal(("", "", True), Home.Outside(" ", 9696, "", 9797))
         Assert.Equal(("http://100.101.102.103:9696", "http://100.101.102.103:9797/sync", True), Home.Outside("100.101.102.103", 9696, "", 9797))

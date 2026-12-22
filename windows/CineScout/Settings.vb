@@ -39,6 +39,8 @@ Public Class Settings
     Public Property TraySeen As Boolean
     ''' <summary>The address of this computer from outside the home, as typed. Empty = Tailscale, when it is there.</summary>
     Public Property Outside As String = ""
+    ''' <summary>The person's own free key of themoviedb.org: more pictures, reviews, Greek texts.</summary>
+    Public Property TmdbKey As String = ""
     Public Property DownloadFolder As String = ""
     Public Property Downloads As New List(Of DownloadItem)
     Public Property Continues As New List(Of ContinueEntry)

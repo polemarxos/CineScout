@@ -7,7 +7,7 @@ Partial Public Class MainForm
 
     Private Sub MakeDownloads()
         _down = New DownloadManager(_set.Downloads, Path.Combine(Settings.DataDir, "torrents"))
-        bDowns = Ui.Btn(L("Downloads", "Λήψεις"), Sub() ShowDownloads())
+        bDowns = New NavButton(L("Downloads", "Λήψεις"), ChrW(&HE896), Sub() ShowDownloads())
         bMore = Ui.Btn(L("More…", "Άλλα…"), AddressOf MoreClick)
         AddHandler _down.Changed, Sub() If Not _closing AndAlso Not _demo Then SaveNow()
         AddHandler _down.Finished, Sub(d)

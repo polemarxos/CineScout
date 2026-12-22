@@ -2,7 +2,6 @@
 Partial Public Class MainForm
     Private ReadOnly gEp As DataGridView = Ui.Grid()
     Private cSeason As ComboBox
-    Private pRight As TableLayoutPanel
     Private ReadOnly _episodes As New Dictionary(Of String, List(Of EpisodeInfo))
     Private ReadOnly _ids As New Dictionary(Of String, String)
     Private _shown As List(Of EpisodeInfo)
@@ -56,7 +55,7 @@ Partial Public Class MainForm
         For Each c As Control In New Control() {nSeason, lEpisode, nEpisode}
             c.Visible = tv AndAlso Not known
         Next
-        pRight.RowStyles(3).Height = If(known, 100, 0) : gEp.Visible = known
+        pWatch.RowStyles(1).Height = If(known, 100, 0) : gEp.Visible = known
         If Not known Then _shown = Nothing : _shownFor = "" : Return
         Dim it = Current
         If it.Season <= 0 OrElse it.Episode <= 0 Then
