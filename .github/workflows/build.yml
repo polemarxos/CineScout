@@ -26,6 +26,18 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: net/go.mod
+          cache-dependency-path: net/go.sum
+      - name: Network engine, tests on real Windows
+        shell: bash
+        env:
+          CINESCOUT_ONLINE: '1'
+        run: |
+          net/build.sh windows
+          cd net && go test -v ./... 2>&1 | grep -vE "^=== "
+          exit ${PIPESTATUS[0]}
       - id: v
         shell: pwsh
         run: |
@@ -43,11 +55,21 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           $p = Start-Process out/CineScout/CineScout.exe -ArgumentList '--screenshots','shots' -PassThru
           if (-not $p.WaitForExit(120000)) { $p.Kill(); throw 'The app did not finish' }
-          if ($p.ExitCode -ne 0 -or (Get-ChildItem shots/*.png).Count -ne 10) { throw "Screenshots failed ($($p.ExitCode))" }
+          if ($p.ExitCode -ne 0 -or (Get-ChildItem shots/*.png).Count -ne 12) { throw "Screenshots failed ($($p.ExitCode))" }
           $q = Start-Process out/CineScout/CineScout.exe -ArgumentList '--play-selftest','windows/tests/data/sample.mp4','play.txt' -PassThru
           if (-not $q.WaitForExit(90000)) { $q.Kill(); throw 'The player did not finish' }
           Get-Content play.txt
           if ($q.ExitCode -ne 0) { throw 'The player did not play the test video' }
+          # An update over an older copy: the program is replaced, the list and Prowlarr's data are not.
+          $old = "$env:RUNNER_TEMP\My App"
+          New-Item -ItemType Directory "$old\data\update", "$old\tools\Prowlarr-data" | Out-Null
+          'old' > "$old\CineScout.exe"; 'mine' > "$old\data\cinescout.json"; 'mine' > "$old\tools\Prowlarr-data\config.xml"
+          Copy-Item -Recurse out/CineScout "$old\data\update\CineScout"
+          $u = Start-Process "$old\data\update\CineScout\CineScout.exe" -ArgumentList '--finish-update',"`"$old`"",'999999','stay' -PassThru
+          if (-not $u.WaitForExit(90000) -or $u.ExitCode -ne 0) { throw 'The update did not finish' }
+          if ((Get-FileHash "$old\CineScout.exe").Hash -ne (Get-FileHash out/CineScout/CineScout.exe).Hash) { throw 'The program was not replaced' }
+          foreach ($f in 'data\cinescout.json', 'tools\Prowlarr-data\config.xml') { if ((Get-Content "$old\$f") -ne 'mine') { throw "$f was changed" } }
+          Remove-Item -Recurse -Force out/CineScout/data -ErrorAction SilentlyContinue
           Compress-Archive out/CineScout CineScout-win-x64.zip
       - uses: actions/upload-artifact@v4
         continue-on-error: ${{ !inputs.create_release }}
@@ -67,6 +89,14 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: net/go.mod
+          cache-dependency-path: net/go.sum
+      - name: Network engine
+        run: |
+          export ANDROID_NDK_HOME="$(ls -d $ANDROID_HOME/ndk/27.* | tail -1)"
+          net/build.sh linux && net/build.sh android && net/build.sh emulator
       - name: Test, lint and build
         working-directory: android
         env:
@@ -86,8 +116,40 @@ jobs:
           retention-days: 5
           path: app-release*.apk
 
+  device:
+    # The parts that only a real Android system can prove: starting the engine and playing video.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 35]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: net/go.mod
+          cache-dependency-path: net/go.sum
+      - run: |
+          export ANDROID_NDK_HOME="$(ls -d $ANDROID_HOME/ndk/27.* | tail -1)"
+          net/build.sh emulator
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          working-directory: android
+          script: ./gradlew --no-daemon connectedDebugAndroidTest || { adb logcat -d | grep -iE "cinescout|AndroidRuntime|DEBUG|TestRunner" | tail -120; exit 1; }
+
   release:
-    needs: [windows, android]
+    needs: [windows, android, device]
     if: github.event_name == 'workflow_dispatch' && inputs.create_release && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

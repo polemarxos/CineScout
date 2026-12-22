@@ -14,6 +14,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -54,6 +55,71 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var wallError by mutableStateOf(false)
     var wallKey by mutableStateOf(0)
     var offline = false
+
+    val version: String = app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "0"
+    var update by mutableStateOf<Update?>(null)
+    var updating by mutableStateOf<Float?>(null)
+    private var looked = false
+
+    fun lookForUpdate(asked: Boolean) {
+        if (offline || (looked && !asked)) return
+        looked = true
+        viewModelScope.launch {
+            try { update = Updater.check(version); if (asked && update == null) message = text(R.string.up_newest) }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { if (asked) message = explain(e) }
+        }
+    }
+
+    fun install(u: Update) {
+        if (updating != null) return
+        updating = 0f
+        viewModelScope.launch {
+            try { ctx.startActivity(Updater.download(ctx, u) { updating = it }) }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { message = text(R.string.up_failed, e.message ?: "") }
+            updating = null
+        }
+    }
+
+    private val netPrefs = app.getSharedPreferences("network", 0)
+    var wgText by mutableStateOf(netPrefs.getString("wg", "") ?: ""); private set
+    var wgOn by mutableStateOf(netPrefs.getBoolean("on", false)); private set
+    /** null = not known yet */
+    var netUp by mutableStateOf<Boolean?>(null)
+    var netBusy by mutableStateOf(false)
+    var netNote by mutableStateOf("")
+    var netGood by mutableStateOf(false)
+
+    fun takeWg(t: String): Boolean {
+        val ok = t.contains("[Interface]", true) && t.contains("[Peer]", true)
+        netGood = false
+        if (ok) { wgText = t.trim(); netPrefs.edit().putString("wg", wgText).apply(); netNote = ""; if (wgOn) switchNet(true) } else netNote = text(R.string.wg_not)
+        return ok
+    }
+
+    fun loadWg(uri: Uri) {
+        viewModelScope.launch {
+            val t = try { withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)?.use { s -> val b = ByteArray(100_000); var n = 0; while (n < b.size) { val k = s.read(b, n, b.size - n); if (k < 0) break; n += k }; String(b, 0, n) } } } catch (_: IOException) { null }
+            takeWg(t ?: "")
+        }
+    }
+
+    /** The choice stays on even if the tunnel fails, so nothing leaves outside it. */
+    fun switchNet(on: Boolean) {
+        if (on && wgText.isEmpty()) { netNote = text(R.string.wg_first); netGood = false; return }
+        if (netBusy) return
+        wgOn = on; netUp = null; netBusy = true; netGood = false; netNote = text(R.string.connecting)
+        netPrefs.edit().putBoolean("on", on).commit()
+        viewModelScope.launch {
+            NetEngine.use(if (on) wgText else "")
+            try {
+                netNote = text(R.string.net_ok, NetEngine.check()); netGood = true; if (on) netUp = true
+                loadWall(true)
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                netNote = (if (e is NetException && e.code.length in 1..11 && e.code != "start") netText(ctx, e) else text(R.string.net_fail)) + if (on) "\n" + text(R.string.net_closed) else ""
+            }
+            netBusy = false
+        }
+    }
     private var wallSkip = 0
     private var wallEnd = false
     private var wallJob: Job? = null
@@ -61,7 +127,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private var linkJob: Job? = null
 
     init {
-        PlayerActivity.cleanUp(app)
+        NetEngine.setUp(app)
+        viewModelScope.launch {
+            while (true) {
+                if (NetEngine.on) netUp = try { NetEngine.up() } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+                delay(if (netUp == true) 8000 else 2500)
+            }
+        }
         try {
             if (file.exists()) {
                 val a = JSONArray(file.readText())
@@ -85,6 +157,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun text(id: Int, vararg a: Any): String = ctx.getString(id, *a)
 
     fun explain(e: Exception): String = when (e) {
+        is NetException -> netText(ctx, e)
         is ProwlarrException -> when (e.code) {
             0 -> text(R.string.e_link)
             401, 403 -> text(R.string.e_key)
@@ -261,4 +334,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         return i.setDataAndType(FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f), if (r.torrent) "application/x-bittorrent" else "application/x-nzb")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
+}
+
+fun netText(c: android.content.Context, e: NetException): String = when (e.code) {
+    "wgconfig" -> c.getString(R.string.wg_bad, e.message)
+    "wgendpoint" -> c.getString(R.string.wg_host, e.message)
+    "novideo" -> c.getString(R.string.play_novideo)
+    "space" -> c.getString(R.string.play_space)
+    "torrent" -> c.getString(R.string.play_torrent)
+    else -> c.getString(R.string.net_start) + if (e.message.isNullOrBlank()) "" else " (${e.message})"
 }

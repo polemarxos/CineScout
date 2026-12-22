@@ -1,0 +1,238 @@
+Imports System.Collections.Generic
+Imports System.Diagnostics
+Imports System.IO
+Imports System.Linq
+Imports System.Net
+Imports System.Net.Http
+Imports System.Net.NetworkInformation
+Imports System.Net.Sockets
+Imports System.Security.Cryptography
+Imports System.Text
+Imports System.Text.Json.Nodes
+Imports System.Threading
+Imports System.Threading.Tasks
+
+Public Enum NetMode
+    Direct
+    NetworkCard
+    WireGuard
+End Enum
+
+Public Class NetException
+    Inherits Exception
+    ''' <summary>missing, interface, wgconfig, wgendpoint, start, novideo, space, torrent …</summary>
+    Public ReadOnly Property Code As String
+    Public Sub New(code As String, detail As String)
+        MyBase.New(If(detail = "", code, detail))
+        Me.Code = code
+    End Sub
+End Class
+
+''' <summary>
+''' Runs tools\cinescout-net.exe, which carries all internet traffic of the app.
+''' With a chosen card or WireGuard there is no other way out: if it is down, requests fail.
+''' </summary>
+Public Module NetEngine
+    Public Property Mode As NetMode = NetMode.Direct
+    Public Property ExePath As String = Path.Combine(AppContext.BaseDirectory, "tools", "cinescout-net.exe")
+    Public Property ProxyPort As Integer
+    Public Property Token As String = ""
+    Public Property ControlUrl As String = ""
+
+    Private _process As Process
+    Private _detached As Boolean
+    Private ReadOnly Local As New HttpClient(New HttpClientHandler With {.UseProxy = False}) With {.Timeout = Timeout.InfiniteTimeSpan}
+
+    Public ReadOnly Property Running As Boolean
+        Get
+            Return _process IsNot Nothing AndAlso Not _process.HasExited
+        End Get
+    End Property
+
+    Public Function NewToken() As String
+        Return Convert.ToHexString(RandomNumberGenerator.GetBytes(20)).ToLowerInvariant()
+    End Function
+
+    ''' <summary>Every HttpClient of the app uses this. Home addresses stay in the home.</summary>
+    Public Class Route
+        Implements IWebProxy
+
+        Public Property Credentials As ICredentials Implements IWebProxy.Credentials
+            Get
+                Return If(Mode = NetMode.Direct, HttpClient.DefaultProxy.Credentials, New NetworkCredential("cinescout", Token))
+            End Get
+            Set(value As ICredentials)
+            End Set
+        End Property
+
+        Public Function GetProxy(destination As Uri) As Uri Implements IWebProxy.GetProxy
+            If IsHome(destination.Host) Then Return Nothing
+            If Mode = NetMode.Direct Then Return HttpClient.DefaultProxy.GetProxy(destination)
+            ' Port 9 answers nobody: with the engine down nothing may slip out.
+            Return New Uri("http://127.0.0.1:" & If(Running, ProxyPort, 9))
+        End Function
+
+        Public Function IsBypassed(host As Uri) As Boolean Implements IWebProxy.IsBypassed
+            Return IsHome(host.Host) OrElse (Mode = NetMode.Direct AndAlso HttpClient.DefaultProxy.IsBypassed(host))
+        End Function
+    End Class
+
+    Public Function Handler(Optional redirects As Boolean = True) As HttpClientHandler
+        Return New HttpClientHandler With {.AllowAutoRedirect = redirects, .UseProxy = True, .Proxy = New Route()}
+    End Function
+
+    Public Function IsHome(host As String) As Boolean
+        Dim h = host.Trim("["c, "]"c), ip As IPAddress = Nothing
+        If Not IPAddress.TryParse(h, ip) Then Return Not h.Contains("."c) OrElse h.EndsWith(".local", StringComparison.OrdinalIgnoreCase)
+        If ip.IsIPv4MappedToIPv6 Then ip = ip.MapToIPv4()
+        If IPAddress.IsLoopback(ip) OrElse ip.IsIPv6LinkLocal OrElse ip.IsIPv6UniqueLocal Then Return True
+        If ip.AddressFamily <> AddressFamily.InterNetwork Then Return False
+        Dim b = ip.GetAddressBytes()
+        Return b(0) = 10 OrElse (b(0) = 172 AndAlso b(1) >= 16 AndAlso b(1) <= 31) OrElse (b(0) = 192 AndAlso b(1) = 168) OrElse (b(0) = 169 AndAlso b(1) = 254)
+    End Function
+
+    Private Function AllCards() As NetworkInterface()
+        Try
+            Return NetworkInterface.GetAllNetworkInterfaces()
+        Catch ex As NetworkInformationException
+            Return Array.Empty(Of NetworkInterface)()
+        End Try
+    End Function
+
+    ''' <summary>The cards that are connected now: name for the program, text for the person.</summary>
+    Public Function Cards() As List(Of (Name As String, Text As String))
+        Return AllCards().
+            Where(Function(n) n.OperationalStatus = OperationalStatus.Up AndAlso n.NetworkInterfaceType <> NetworkInterfaceType.Loopback).
+            Select(Function(n) (Card:=n, Ip:=n.GetIPProperties().UnicastAddresses.FirstOrDefault(Function(a) a.Address.AddressFamily = AddressFamily.InterNetwork AndAlso Not a.Address.ToString().StartsWith("169.254.", StringComparison.Ordinal))?.Address)).
+            Where(Function(x) x.Ip IsNot Nothing).
+            Select(Function(x) (x.Card.Name, $"{x.Card.Name} · {x.Ip} · {x.Card.Description}")).ToList()
+    End Function
+
+    Private Function DnsOf(card As String) As JsonArray
+        Dim a As New JsonArray()
+        Dim n = AllCards().FirstOrDefault(Function(x) x.Name = card)
+        If n IsNot Nothing Then
+            For Each d In n.GetIPProperties().DnsAddresses.Where(Function(x) x.AddressFamily = AddressFamily.InterNetwork)
+                a.Add(d.ToString())
+            Next
+        End If
+        Return a
+    End Function
+
+    ''' <summary>Starts the engine, or starts it again with other settings.</summary>
+    Public Async Function StartAsync(newMode As NetMode, card As String, wireGuard As String, dataDir As String, detach As Boolean) As Task
+        Await StopAsync().ConfigureAwait(False)
+        Mode = newMode
+        If Token = "" Then Token = NewToken()
+        If Not File.Exists(ExePath) Then Throw New NetException("missing", ExePath)
+        Dim psi As New ProcessStartInfo(ExePath) With {.UseShellExecute = False, .CreateNoWindow = True, .RedirectStandardInput = True, .RedirectStandardOutput = True, .StandardInputEncoding = New UTF8Encoding(False)}
+        Dim cfg As New JsonObject From {
+            {"token", Token}, {"data", dataDir}, {"mode", {"direct", "interface", "wireguard"}(CInt(newMode))}, {"interface", card}, {"dns", DnsOf(card)},
+            {"wireguard", If(newMode = NetMode.WireGuard, wireGuard, "")}, {"proxyPort", ProxyPort}, {"detach", detach}}
+        Dim p As Process
+        Try
+            p = Process.Start(psi)
+        Catch ex As ComponentModel.Win32Exception
+            Throw New NetException("start", ex.Message)
+        End Try
+        Try
+            Await p.StandardInput.WriteLineAsync(cfg.ToJsonString()).ConfigureAwait(False)
+            Await p.StandardInput.FlushAsync().ConfigureAwait(False)
+            Dim line = Await p.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(40)).ConfigureAwait(False)
+            Dim r = If(String.IsNullOrEmpty(line), Nothing, JsonNode.Parse(line))
+            If r Is Nothing Then Throw New NetException("start", "")
+            If r("error") IsNot Nothing Then Throw New NetException(r("error").ToString(), If(r("detail")?.ToString(), ""))
+            ProxyPort = r("proxyPort").GetValue(Of Integer)()
+            ControlUrl = $"http://127.0.0.1:{r("port")}/{Token}"
+            _process = p : _detached = detach
+        Catch ex As Exception
+            If Not p.HasExited Then p.Kill()
+            p.Dispose()
+            If TypeOf ex Is NetException Then Throw
+            Throw New NetException("start", ex.Message)
+        End Try
+    End Function
+
+    ''' <summary>An engine that was left running for Prowlarr by an earlier start of the app.</summary>
+    Public Async Function StopOldAsync(url As String) As Task
+        If Not url.StartsWith("http://127.0.0.1:", StringComparison.Ordinal) Then Return
+        Try
+            Using cts As New CancellationTokenSource(2000)
+                Await Local.PostAsync(url & "/quit", Nothing, cts.Token).ConfigureAwait(False)
+            End Using
+            Await Task.Delay(400).ConfigureAwait(False)
+        Catch ex As Exception When TypeOf ex Is HttpRequestException OrElse TypeOf ex Is OperationCanceledException
+        End Try
+    End Function
+
+    Public Async Function StopAsync() As Task
+        Dim p = _process
+        _process = Nothing
+        If p Is Nothing Then Return
+        If Not p.HasExited Then
+            Await StopOldAsync(ControlUrl).ConfigureAwait(False)
+            If Not p.WaitForExit(4000) Then p.Kill()
+        End If
+        p.Dispose()
+    End Function
+
+    Public ReadOnly Property Detached As Boolean
+        Get
+            Return Running AndAlso _detached
+        End Get
+    End Property
+
+    Private Async Function CallAsync(method As HttpMethod, path As String, body As JsonNode, ct As CancellationToken) As Task(Of JsonNode)
+        If Not Running Then Throw New NetException("start", "")
+        Using req As New HttpRequestMessage(method, ControlUrl & path)
+            If body IsNot Nothing Then req.Content = New StringContent(body.ToJsonString(), Encoding.UTF8, "application/json")
+            Using resp = Await Local.SendAsync(req, ct).ConfigureAwait(False)
+                Dim n = JsonNode.Parse(Await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(False))
+                If Not resp.IsSuccessStatusCode Then Throw New NetException(If(n?("error")?.ToString(), "start"), If(n?("detail")?.ToString(), ""))
+                Return n
+            End Using
+        End Using
+    End Function
+
+    Public Async Function StatusAsync() As Task(Of (Up As Boolean, Detail As String))
+        If Not Running Then Return (False, "")
+        Try
+            Using cts As New CancellationTokenSource(3000)
+                Dim n = Await CallAsync(HttpMethod.Get, "/status", Nothing, cts.Token).ConfigureAwait(False)
+                Return (n("up").GetValue(Of Boolean)(), n("detail").ToString())
+            End Using
+        Catch ex As Exception When TypeOf ex Is HttpRequestException OrElse TypeOf ex Is OperationCanceledException OrElse TypeOf ex Is NetException
+            Return (False, "")
+        End Try
+    End Function
+
+    ''' <summary>The address and country that the world sees.</summary>
+    Public Async Function CheckAsync() As Task(Of String)
+        Using cts As New CancellationTokenSource(30000)
+            Dim n = Await CallAsync(HttpMethod.Get, "/check", Nothing, cts.Token).ConfigureAwait(False)
+            Return n("ip")?.ToString() & " (" & n("loc")?.ToString() & ")"
+        End Using
+    End Function
+
+    Public Async Function OpenAsync(target As DownloadTarget, season As Integer, episode As Integer, free As Long, peers As String(), ct As CancellationToken) As Task(Of (Url As String, File As String))
+        Dim body As New JsonObject From {{"magnet", target.Magnet}, {"season", season}, {"episode", episode}, {"free", free}}
+        If target.Data IsNot Nothing Then body("torrent") = Convert.ToBase64String(target.Data)
+        If peers IsNot Nothing Then body("peers") = New JsonArray(peers.Select(Function(p) CType(JsonValue.Create(p), JsonNode)).ToArray())
+        Dim n = Await CallAsync(HttpMethod.Post, "/open", body, ct).ConfigureAwait(False)
+        Return (ControlUrl.Substring(0, ControlUrl.LastIndexOf("/"c)) & n("path").ToString(), n("file").ToString())
+    End Function
+
+    Public Async Function StatsAsync(ct As CancellationToken) As Task(Of (Speed As Long, Peers As Integer, Percent As Integer, File As String))
+        Dim n = Await CallAsync(HttpMethod.Get, "/stats", Nothing, ct).ConfigureAwait(False)
+        Return (n("speed").GetValue(Of Long)(), n("peers").GetValue(Of Integer)(), n("percent").GetValue(Of Integer)(), n("file").ToString())
+    End Function
+
+    Public Async Function StopWatchingAsync() As Task
+        Try
+            Using cts As New CancellationTokenSource(10000)
+                Await CallAsync(HttpMethod.Post, "/stop", Nothing, cts.Token).ConfigureAwait(False)
+            End Using
+        Catch ex As Exception When TypeOf ex Is HttpRequestException OrElse TypeOf ex Is OperationCanceledException OrElse TypeOf ex Is NetException
+        End Try
+    End Function
+End Module

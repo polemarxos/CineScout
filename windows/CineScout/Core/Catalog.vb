@@ -36,7 +36,7 @@ End Class
 
 ''' <summary>Popular titles, posters and subtitles from Stremio's open add-ons. No account and no key.</summary>
 Public Module Catalog
-    Private ReadOnly Http As New HttpClient With {.Timeout = TimeSpan.FromSeconds(25)}
+    Private ReadOnly Http As New HttpClient(NetEngine.Handler()) With {.Timeout = TimeSpan.FromSeconds(25)}
     Public Const Base As String = "https://v3-cinemeta.strem.io"
     Public Const SubBase As String = "https://opensubtitles-v3.strem.io"
 

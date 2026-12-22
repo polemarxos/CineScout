@@ -143,9 +143,10 @@ Partial Public Class MainForm
         Dim it = Current, rel = Chosen
         If Not bWatch.Enabled Then Return
         If it.Kind = MediaKind.Series AndAlso (it.Season = 0 OrElse it.Episode = 0) Then Say(L("Choose season and episode first, then search.", "Διάλεξε πρώτα σεζόν και επεισόδιο και κάνε αναζήτηση."), True) : Return
-        If Not _set.StreamNoticeSeen Then
-            Dim t = L("Watching a torrent connects this computer straight to other people. They can see your IP address, and parts of the video are sent to them. Turn on your VPN if you want to hide it, and watch only what you have the right to.",
-                      "Στην προβολή torrent ο υπολογιστής συνδέεται απευθείας με άλλους. Βλέπουν τη διεύθυνση IP σου και τους στέλνονται κομμάτια του βίντεο. Αν θέλεις να κρύβεται, άνοιξε το VPN σου, και βλέπε μόνο ό,τι έχεις δικαίωμα.")
+        If _set.Net <> NetMode.Direct AndAlso Not (Await NetEngine.StatusAsync()).Up Then Say(L("The chosen network is down, so nothing is sent. See Network.", "Το δίκτυο που διάλεξες είναι εκτός, οπότε δεν στέλνεται τίποτα. Δες το «Δίκτυο»."), True) : Return
+        If _set.Net = NetMode.Direct AndAlso Not _set.StreamNoticeSeen Then
+            Dim t = L("Watching a torrent connects this computer straight to other people. They can see your IP address, and parts of the video are sent to them. To hide it, choose your VPN or a WireGuard configuration in Network. Watch only what you have the right to.",
+                      "Στην προβολή torrent ο υπολογιστής συνδέεται απευθείας με άλλους. Βλέπουν τη διεύθυνση IP σου και τους στέλνονται κομμάτια του βίντεο. Για να κρύβεται, διάλεξε το VPN σου ή ρύθμιση WireGuard στο «Δίκτυο». Βλέπε μόνο ό,τι έχεις δικαίωμα.")
             If MessageBox.Show(Me, t & vbCrLf & vbCrLf & L("Continue?", "Συνέχεια;"), "CineScout", MessageBoxButtons.YesNo, MessageBoxIcon.Information) <> DialogResult.Yes Then Return
             _set.StreamNoticeSeen = True
         End If

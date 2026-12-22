@@ -39,8 +39,8 @@ data class Server(val url: String, val key: String) {
 class Prowlarr(private val server: Server) {
     private class Reply(val code: Int, val location: String?, val body: ByteArray)
 
-    private suspend fun call(method: String, url: String, body: String? = null, withKey: Boolean = true): Reply = runInterruptible(Dispatchers.IO) {
-        val c = URL(url).openConnection() as HttpURLConnection
+    private suspend fun call(method: String, url: String, body: String? = null, withKey: Boolean = true): Reply = NetEngine.route(url, false).let { u -> runInterruptible(Dispatchers.IO) {
+        val c = URL(u).openConnection() as HttpURLConnection
         try {
             c.requestMethod = method
             c.instanceFollowRedirects = false
@@ -66,7 +66,7 @@ class Prowlarr(private val server: Server) {
         } finally {
             c.disconnect()
         }
-    }
+    } }
 
     private suspend fun api(method: String, path: String, body: String? = null): String {
         val r = call(method, server.url + path, body)

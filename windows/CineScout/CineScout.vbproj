@@ -4,7 +4,7 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <RootNamespace>CineScout</RootNamespace>
     <AssemblyName>CineScout</AssemblyName>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <Authors>polemarxos</Authors>
     <Product>CineScout</Product>
     <UseWindowsForms>true</UseWindowsForms>
@@ -31,10 +31,10 @@
     <Import Include="System.Threading" />
     <Import Include="System.Threading.Tasks" />
     <Import Include="System.Collections.Generic" />
+    <None Include="tools\cinescout-net.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="Assets\cinescout.ico" LogicalName="icon.ico" />
     <EmbeddedResource Include="Assets\icon.png" LogicalName="icon.png" />
     <PackageReference Include="LibVLCSharp.WinForms" Version="3.10.2" />
-    <PackageReference Include="MonoTorrent" Version="3.0.2" />
     <PackageReference Include="QRCoder" Version="1.6.0" />
     <PackageReference Include="SkiaSharp" Version="4.159.0" />
     <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" />

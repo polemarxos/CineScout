@@ -4,3 +4,6 @@ TestResults/
 *.jks
 *.user
 .vs/
+net/build/
+windows/CineScout/tools/
+android/app/src/*/jniLibs/

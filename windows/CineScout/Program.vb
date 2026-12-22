@@ -3,6 +3,20 @@ Imports System.Globalization
 
 Public Module Program
     Public Property Restart As Boolean
+    ''' <summary>The downloaded new version, to be started when this one has closed.</summary>
+    Public Property NextExe As String = ""
+
+    Public ReadOnly Property Current As Version
+        Get
+            Return GetType(Program).Assembly.GetName().Version
+        End Get
+    End Property
+
+    Public ReadOnly Property UpdateDir As String
+        Get
+            Return Path.Combine(Settings.DataDir, "update")
+        End Get
+    End Property
 
     <STAThread>
     Public Sub Main(args As String())
@@ -11,19 +25,51 @@ Public Module Program
         Application.SetCompatibleTextRenderingDefault(False)
         If args.Length >= 2 AndAlso args(0) = "--screenshots" Then Screenshots(args(1)) : Return
         If args.Length >= 3 AndAlso args(0) = "--play-selftest" Then Environment.ExitCode = PlaySelfTest(args(1), args(2)) : Return
+        If args.Length >= 3 AndAlso args(0) = "--finish-update" Then FinishUpdate(args(1), args(2), args.Length < 4) : Return
         Dim mine As Boolean
         Using m As New Mutex(True, "CineScout-" & Convert.ToHexString(Security.Cryptography.SHA256.HashData(Text.Encoding.UTF8.GetBytes(AppContext.BaseDirectory.ToLowerInvariant()))).Substring(0, 16), mine)
             If Not mine Then Return
             Do
                 Restart = False
-                StreamSession.CleanUp(Path.Combine(Settings.DataDir, "stream"))
+                RemoveUpdate()
                 Dim s = Settings.Load()
                 Ui.Greek = If(s.Language <> "", s.Language, CultureInfo.CurrentUICulture.TwoLetterISOLanguageName) = "el"
                 Using f As New MainForm(s)
                     Application.Run(f)
                 End Using
             Loop While Restart
+            ' The engine's file is replaced too, so before an update it always ends.
+            If Not NetEngine.Detached OrElse NextExe <> "" Then NetEngine.StopAsync().Wait(8000)
         End Using
+        If NextExe <> "" Then Process.Start(New ProcessStartInfo(NextExe) With {.UseShellExecute = False, .Arguments = $"--finish-update ""{AppContext.BaseDirectory.TrimEnd("\"c)}"" {Environment.ProcessId}"})?.Dispose()
+    End Sub
+
+    ''' <summary>Runs in the new version, from the update folder.</summary>
+    Private Sub FinishUpdate(target As String, oldId As String, start As Boolean)
+        Try
+            Using p = Process.GetProcessById(Integer.Parse(oldId))
+                p.WaitForExit(30000)
+            End Using
+        Catch ex As ArgumentException
+        End Try
+        Try
+            Updater.Replace(AppContext.BaseDirectory, target)
+        Catch ex As Exception
+            Environment.ExitCode = 1
+            If start Then MessageBox.Show("CineScout: " & ex.Message & vbCrLf & "https://github.com/" & Updater.Repo & "/releases", "CineScout", MessageBoxButtons.OK, MessageBoxIcon.Error)
+        End Try
+        If start Then Process.Start(New ProcessStartInfo(Path.Combine(target, "CineScout.exe")) With {.UseShellExecute = False, .WorkingDirectory = target})?.Dispose()
+    End Sub
+
+    Private Sub RemoveUpdate()
+        For i = 1 To 10
+            Try
+                If Directory.Exists(UpdateDir) Then Directory.Delete(UpdateDir, True)
+                Return
+            Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException
+                Thread.Sleep(300)
+            End Try
+        Next
     End Sub
 
     ''' <summary>Used by the automatic check: plays a video through the bundled VLC and reports how far it got.</summary>
@@ -78,7 +124,7 @@ Public Module Program
             Const Conn = "Prowlarr 3.2.1.5871 · 5 indexers"
             it.ImdbId = wall(0).Imdb
             Using f As New MainForm(New Settings With {.Discover = True})
-                f.DemoMode() : f.Show() : Pump(500) : f.Demo(found, Conn, wall) : Pump(300) : Snap(f, Path.Combine(dir, "discover-" & tag & ".png"))
+                f.DemoMode() : f.Show() : Pump(500) : f.Demo(found, Conn, wall) : f.DemoNet() : Pump(300) : Snap(f, Path.Combine(dir, "discover-" & tag & ".png"))
             End Using
             it.ImdbId = ""
             Using f As New MainForm(New Settings With {.Items = s.Items, .Discover = False})
@@ -90,6 +136,9 @@ Public Module Program
             End Using
             Using f As New ServerForm(New Settings(), New PortableServer(Path.Combine(dir, "none")))
                 f.Show() : Pump(300) : f.Demo() : Pump(200) : Snap(f, Path.Combine(dir, "server-" & tag & ".png"))
+            End Using
+            Using f As New NetworkForm(New Settings(), Function() Task.CompletedTask)
+                f.Show() : Pump(300) : f.Demo() : Pump(200) : Snap(f, Path.Combine(dir, "network-" & tag & ".png"))
             End Using
             Using f As New PhoneForm("http://192.168.1.10:9696", "example")
                 f.Show() : Pump(300) : Snap(f, Path.Combine(dir, "phone-" & tag & ".png"))

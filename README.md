@@ -20,7 +20,9 @@
 - **Λίστες:** εξαγωγές από IMDb, Letterboxd και Trakt, οποιοδήποτε CSV με στήλη τίτλου, ή κείμενο με έναν τίτλο ανά γραμμή (`Metropolis (1927)`, `The Lone Ranger S01E03`).
 - **Αναζήτηση** ενός τίτλου ή ολόκληρης της λίστας. Ο σωστός τίτλος μπαίνει πρώτος, μετά μετράνε η ποιότητα που θέλεις και τα seeds.
 - **Λήψη** με το πρόγραμμα λήψης του Prowlarr, ή άνοιγμα με την εφαρμογή torrent της συσκευής.
+- **Δίκτυο:** όλα μόνο από μία διεπαφή δικτύου (Windows) ή μόνο μέσω WireGuard (Windows και Android).
 - **Portable Prowlarr** για Windows με ένα κουμπί.
+- **Ενημερώσεις** μέσα από την εφαρμογή, με έλεγχο SHA-256.
 
 ## Ξεκίνημα
 
@@ -31,11 +33,23 @@
 
 **Κινητό:** τσέκαρε «Να συνδέονται κινητά…», πάτησε **Σύνδεση κινητού…** και σάρωσε τον κωδικό από το CineScout του κινητού. Χρειάζεται το ίδιο Wi-Fi και ο υπολογιστής ανοιχτός.
 
+## Δίκτυο και VPN
+
+![Δίκτυο](docs/windows-network-el.png)
+
+- **Windows, «Δίκτυο…»:** κανονική σύνδεση, μόνο μία διεπαφή (π.χ. το VPN που ήδη έχεις), ή αρχείο `.conf` του WireGuard.
+- **Android, εικονίδιο με την κλειδαριά:** ρύθμιση WireGuard από αρχείο, QR ή επικόλληση.
+
+Το WireGuard τρέχει μέσα στο CineScout, χωρίς δικαιώματα διαχειριστή, και αφορά μόνο αυτό. Από την επιλογή σου περνούν η προβολή, ο κατάλογος, οι αφίσες, οι υπότιτλοι, οι ενημερώσεις, τα ερωτήματα DNS και, στα Windows, οι αναζητήσεις του portable Prowlarr. Αν είναι εκτός, δεν στέλνεται τίποτα.
+
+**Δεν** καλύπτονται: το πρόγραμμα λήψης σου (π.χ. qBittorrent), άλλη εφαρμογή torrent, ο browser, και Prowlarr σε άλλον υπολογιστή. Αυτά θέλουν δική τους ρύθμιση. Η συνομιλία του κινητού με το Prowlarr γίνεται μέσα στο σπίτι, από το Wi-Fi. Το ιδιωτικό κλειδί του WireGuard αποθηκεύεται στον φάκελο `data` (Windows) ή στον ιδιωτικό χώρο της εφαρμογής (Android).
+
 ## Φάκελοι στα Windows
 
 | Φάκελος | Περιεχόμενο |
 |---|---|
 | `data` | λίστα, ρυθμίσεις και προσωρινά αρχεία προβολής |
+| `tools\cinescout-net.exe` | η μηχανή δικτύου: torrent, διεπαφή, WireGuard |
 | `tools\Prowlarr` | το πρόγραμμα Prowlarr |
 | `tools\Prowlarr-data` | ρυθμίσεις, indexers και κλειδί του Prowlarr |
 | `tools\Start-Prowlarr.cmd` | ξεκινά το Prowlarr χωρίς το CineScout |
@@ -46,7 +60,7 @@
 
 Ο διακομιστής ξεκινά κλειστός: απαντά μόνο στον ίδιο υπολογιστή και ζητά κωδικό. Ανοίγει στο δίκτυο του σπιτιού μόνο αν το τσεκάρεις. Η σύνδεση εκεί είναι απλό HTTP, οπότε μην ανοίγεις τη θύρα στο internet. Το QR περιέχει το κλειδί του διακομιστή.
 
-Στην προβολή torrent η συσκευή συνδέεται απευθείας με άλλους: βλέπουν τη διεύθυνση IP σου και τους στέλνονται κομμάτια του βίντεο. Το CineScout δεν έχει δικό του VPN.
+Στην προβολή torrent η συσκευή συνδέεται απευθείας με άλλους: βλέπουν τη διεύθυνση IP σου και τους στέλνονται κομμάτια του βίντεο. Για να κρύβεται η διεύθυνσή σου, χρησιμοποίησε το «Δίκτυο».
 
 Χρησιμοποίησέ το μόνο για περιεχόμενο που έχεις δικαίωμα να κατεβάσεις.
 
@@ -62,22 +76,25 @@ See what is popular or load your own list, and CineScout looks up every movie an
 - **Lists:** IMDb, Letterboxd and Trakt exports, any CSV with a title column, or text with one title per line.
 - **Search** one title or the whole list. The right title comes first, then your preferred quality and seeders.
 - **Download** with Prowlarr's download client, or open it in the torrent app of the device.
+- **Network:** send everything through one network interface (Windows) or only through WireGuard running inside the app (Windows and Android), DNS and the portable Prowlarr's searches included. If it is down, nothing is sent. Your download client, the browser and a Prowlarr on another computer are not covered.
+- **Updates** from inside the app, checked with SHA-256.
 - **Portable Prowlarr** for Windows with one button: official download, SHA-256 check, no service, no administrator rights.
 
 **Start:** unzip `CineScout-win-x64.zip` to a folder you can write to, open `CineScout.exe`, press **Server… → Install Prowlarr**, write down the password, then add your indexers in Prowlarr. CineScout comes with none. For the phone, tick "Allow phones…", press **Connect phone…** and scan the code (same Wi-Fi).
 
-The server starts closed: this computer only, sign-in required. On the home network it uses plain HTTP, so don't open its port to the internet. While watching a torrent, other people can see your IP address and receive parts of the video; CineScout has no VPN of its own. Use it only for content you have the right to download.
+The server starts closed: this computer only, sign-in required. On the home network it uses plain HTTP, so don't open its port to the internet. While watching a torrent, other people can see your IP address and receive parts of the video; use Network to hide your address. Use it only for content you have the right to download.
 
 ## Build
 
 ```
+net/build.sh windows        # the network engine, first; also: linux (tests), android (needs ANDROID_NDK_HOME)
 dotnet publish windows/CineScout -c Release -r win-x64 --self-contained true -o out
 dotnet test windows/tests/CineScout.Tests      # PROWLARR_LIVE=1 also runs a real portable Prowlarr
 cd android && ./gradlew testDebugUnitTest lintDebug assembleRelease
 ```
 
-Needs .NET 10, JDK 17 and the Android SDK. Windows 10/11 x64, Android 10 or newer.
+Needs .NET 10, Go, JDK 17, the Android SDK and NDK r27. Windows 10/11 x64, Android 10 or newer.
 
 ## Credits
 
-Catalogue and posters: Stremio's Cinemeta add-on. Subtitles: OpenSubtitles through Stremio's add-on. Both are outside services and may change or stop. Player: libVLC (LGPL). Torrents: MonoTorrent (MIT) and libtorrent4j (MIT). CineScout is not connected to Prowlarr, Stremio or VideoLAN.
+Catalogue and posters: Stremio's Cinemeta add-on. Subtitles: OpenSubtitles through Stremio's add-on. Both are outside services and may change or stop. Player: libVLC (LGPL). Torrents: anacrolix/torrent (MPL 2.0). Tunnel: wireguard-go (MIT). WireGuard is a registered trademark of Jason A. Donenfeld. CineScout is not connected to Prowlarr, Stremio or VideoLAN.

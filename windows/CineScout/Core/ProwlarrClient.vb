@@ -33,7 +33,7 @@ Public Class ProwlarrClient
     Public Sub New(baseUrl As String, apiKey As String)
         _base = CleanUrl(baseUrl)
         _key = If(apiKey, "").Trim()
-        _http = New HttpClient(New HttpClientHandler With {.AllowAutoRedirect = False}) With {.Timeout = TimeSpan.FromSeconds(150)}
+        _http = New HttpClient(NetEngine.Handler(redirects:=False)) With {.Timeout = TimeSpan.FromSeconds(150)}
     End Sub
 
     Public Shared Function CleanUrl(u As String) As String
@@ -183,6 +183,20 @@ Public Class ProwlarrClient
         cfg("username") = user
         cfg("password") = password
         cfg("passwordConfirmation") = password
+        Await SendAsync(HttpMethod.Put, "/api/v1/config/host/" & cfg("id").ToString(), cfg, ct).ConfigureAwait(False)
+    End Function
+
+    ''' <summary>Sends Prowlarr's own traffic through the network engine. It keeps the setting, so with the engine off it can't get out.</summary>
+    Public Async Function SetProxyAsync(on_ As Boolean, port As Integer, password As String, ct As CancellationToken) As Task
+        Dim cfg = JsonNode.Parse(Await SendAsync(HttpMethod.Get, "/api/v1/config/host", Nothing, ct).ConfigureAwait(False)).AsObject()
+        If Not on_ AndAlso Not cfg("proxyEnabled").GetValue(Of Boolean)() Then Return
+        cfg("proxyEnabled") = on_
+        If on_ Then
+            cfg("proxyType") = "http" : cfg("proxyHostname") = "127.0.0.1" : cfg("proxyPort") = port
+            cfg("proxyUsername") = "cinescout" : cfg("proxyPassword") = password
+            cfg("proxyBypassFilter") = "" : cfg("proxyBypassLocalAddresses") = True
+        End If
+        cfg("passwordConfirmation") = cfg("password")?.DeepClone()
         Await SendAsync(HttpMethod.Put, "/api/v1/config/host/" & cfg("id").ToString(), cfg, ct).ConfigureAwait(False)
     End Function
 

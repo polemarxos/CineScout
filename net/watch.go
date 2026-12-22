@@ -1,0 +1,282 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/anacrolix/dht/v2"
+	"github.com/anacrolix/log"
+	"github.com/anacrolix/torrent"
+	"github.com/anacrolix/torrent/metainfo"
+	"golang.org/x/time/rate"
+)
+
+// Watch is one torrent that is being watched. Its files are deleted when it stops.
+type Watch struct {
+	dir     string
+	client  *torrent.Client
+	dht     *dht.Server
+	tor     atomic.Pointer[torrent.Torrent]
+	file    atomic.Pointer[torrent.File]
+	last    int64
+	lastAt  time.Time
+	speed   int64
+	closers []io.Closer
+}
+
+type openRequest struct {
+	Magnet  string   `json:"magnet"`
+	Torrent []byte   `json:"torrent"` // base64 in JSON
+	Season  int      `json:"season"`
+	Episode int      `json:"episode"`
+	Free    int64    `json:"free"` // free bytes on the disk, 0 = unknown
+	Peers   []string `json:"peers"`
+}
+
+type peerDialer struct{ n Network }
+
+func (d peerDialer) Dial(ctx context.Context, addr string) (net.Conn, error) {
+	return d.n.Dial(ctx, "tcp", addr)
+}
+func (d peerDialer) DialerNetwork() string { return "tcp" }
+
+func newWatch(n Network, dir string) (*Watch, error) {
+	w := &Watch{dir: dir}
+	c := torrent.NewDefaultClientConfig()
+	c.DataDir = dir
+	c.Logger = log.Default.FilterLevel(log.Disabled)
+	c.Slogger = slog.New(slog.DiscardHandler)
+	c.UploadRateLimiter = rate.NewLimiter(512<<10, 1<<20)
+	c.EstablishedConnsPerTorrent = 60
+	c.DisableWebtorrent = true
+	c.LocalServiceDiscovery = nil
+	c.HTTPProxy = func(*http.Request) (*url.URL, error) { return nil, nil }
+	c.HTTPDialContext = n.Dial
+	c.TrackerDialContext = n.Dial
+	c.TrackerListenPacket = n.ListenPacket
+	c.ListenPort = 0
+	if !n.Direct() {
+		// The library must not open anything by itself.
+		c.DisableTCP, c.DisableUTP, c.NoDHT, c.NoDefaultPortForwarding = true, true, true, true
+		c.AcceptPeerConnections = false
+		c.ListenPacket = n.ListenPacket
+	}
+	cl, err := torrent.NewClient(c)
+	if err != nil {
+		return nil, err
+	}
+	w.client = cl
+	if !n.Direct() {
+		cl.AddDialer(peerDialer{n})
+		if pc, err := n.ListenPacket("udp4", ""); err == nil {
+			dc := dht.NewDefaultServerConfig()
+			dc.Conn = pc
+			dc.Logger = log.Default.FilterLevel(log.Disabled)
+			dc.StartingNodes = func() ([]dht.Addr, error) { return dht.GlobalBootstrapAddrs("udp4") }
+			if s, err := dht.NewServer(dc); err == nil {
+				w.dht = s
+				cl.AddDhtServer(torrent.AnacrolixDhtServerWrapper{Server: s})
+				go s.Bootstrap()
+			} else {
+				pc.Close()
+			}
+		}
+	}
+	return w, nil
+}
+
+func (w *Watch) close() {
+	if w.dht != nil {
+		w.dht.Close()
+	}
+	w.client.Close()
+	for i := 0; i < 15; i++ {
+		if os.RemoveAll(w.dir) == nil {
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+func (a *App) stopWatch() {
+	a.mu.Lock()
+	w := a.watch
+	a.watch = nil
+	a.mu.Unlock()
+	if w != nil {
+		w.close()
+	}
+}
+
+var videoExt = map[string]bool{".mkv": true, ".mp4": true, ".avi": true, ".m4v": true, ".mov": true, ".ts": true, ".m2ts": true, ".webm": true, ".wmv": true, ".mpg": true, ".mpeg": true, ".flv": true, ".ogv": true}
+
+type entry struct {
+	path string
+	size int64
+}
+
+// pick finds the file to play: the asked episode, otherwise the biggest video. -1 when there is none.
+func pick(files []entry, season, episode int) int {
+	var v []int
+	for i, f := range files {
+		if videoExt[strings.ToLower(path.Ext(f.path))] {
+			v = append(v, i)
+		}
+	}
+	if len(v) == 0 {
+		return -1
+	}
+	sort.SliceStable(v, func(a, b int) bool { return files[v[a]].size > files[v[b]].size })
+	if len(v) == 1 || episode <= 0 {
+		return v[0]
+	}
+	exact := regexp.MustCompile(fmt.Sprintf(`(?i)(?:^|[^a-z0-9])(?:s0*%d\W?e0*%d|0*%dx0*%d)(?:\D|$)`, season, episode, season, episode))
+	for _, i := range v {
+		if exact.MatchString(path.Base(files[i].path)) {
+			return i
+		}
+	}
+	loose := regexp.MustCompile(fmt.Sprintf(`(?i)(?:^|[^a-z0-9])(?:e|ep|episode)?[ ._-]*0*%d(?:\D|$)`, episode))
+	found := -1
+	for _, i := range v {
+		b := path.Base(files[i].path)
+		if loose.MatchString(strings.TrimSuffix(b, path.Ext(b))) {
+			if found >= 0 {
+				return -1
+			}
+			found = i
+		}
+	}
+	return found
+}
+
+// open waits for the file list, picks the video and answers with the address to play.
+func (a *App) open(rw http.ResponseWriter, r *http.Request) {
+	var q openRequest
+	if json.NewDecoder(io.LimitReader(r.Body, 64<<20)).Decode(&q) != nil {
+		reply(rw, 400, map[string]string{"error": "request"})
+		return
+	}
+	a.stopWatch()
+	w, err := newWatch(a.net, filepath.Join(a.cfg.Data, fmt.Sprintf("w%d", time.Now().UnixNano())))
+	if err != nil {
+		reply(rw, 500, map[string]string{"error": "engine", "detail": err.Error()})
+		return
+	}
+	a.mu.Lock()
+	a.watch = w
+	a.mu.Unlock()
+	bad := func(code string, err error) {
+		d := ""
+		if err != nil {
+			d = err.Error()
+		}
+		a.stopWatch()
+		reply(rw, 422, map[string]string{"error": code, "detail": d})
+	}
+	var t *torrent.Torrent
+	if q.Magnet != "" {
+		t, err = w.client.AddMagnet(q.Magnet)
+	} else {
+		var mi *metainfo.MetaInfo
+		if mi, err = metainfo.Load(bytes.NewReader(q.Torrent)); err == nil {
+			t, err = w.client.AddTorrent(mi)
+		}
+	}
+	if err != nil {
+		bad("torrent", err)
+		return
+	}
+	w.tor.Store(t)
+	for _, p := range q.Peers {
+		t.AddPeers([]torrent.PeerInfo{{Addr: torrent.StringAddr(p), Trusted: true}})
+	}
+	select {
+	case <-t.GotInfo():
+	case <-t.Closed():
+		reply(rw, 410, map[string]string{"error": "stopped"})
+		return
+	case <-r.Context().Done():
+		a.stopWatch()
+		return
+	}
+	var list []entry
+	for _, f := range t.Files() {
+		list = append(list, entry{f.Path(), f.Length()})
+	}
+	i := pick(list, q.Season, q.Episode)
+	if i < 0 {
+		bad("novideo", nil)
+		return
+	}
+	f := t.Files()[i]
+	if q.Free > 0 && q.Free < f.Length()+200_000_000 {
+		bad("space", nil)
+		return
+	}
+	w.file.Store(f)
+	name := path.Base(f.Path())
+	reply(rw, 200, map[string]any{"file": name, "length": f.Length(), "path": "/" + a.cfg.Token + "/video/v" + strings.ToLower(path.Ext(name))})
+}
+
+func (a *App) current() *Watch {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.watch
+}
+
+func (a *App) stats(rw http.ResponseWriter, r *http.Request) {
+	res := map[string]any{"speed": 0, "peers": 0, "percent": 0, "file": ""}
+	if w := a.current(); w != nil {
+		if t := w.tor.Load(); t != nil {
+			s := t.Stats()
+			got := s.BytesReadData.Int64()
+			a.mu.Lock()
+			if d := time.Since(w.lastAt).Seconds(); d >= 0.4 {
+				if !w.lastAt.IsZero() {
+					w.speed = int64(float64(got-w.last) / d)
+				}
+				w.last, w.lastAt = got, time.Now()
+			}
+			res["speed"] = w.speed
+			a.mu.Unlock()
+			res["peers"] = s.ActivePeers
+			if f := w.file.Load(); f != nil && f.Length() > 0 {
+				res["percent"] = int(f.BytesCompleted() * 100 / f.Length())
+				res["file"] = path.Base(f.Path())
+			}
+		}
+	}
+	reply(rw, 200, res)
+}
+
+// video serves the file while it downloads. The library fetches first what the player reads.
+func (a *App) video(rw http.ResponseWriter, r *http.Request) {
+	w := a.current()
+	if w == nil || w.file.Load() == nil {
+		http.NotFound(rw, r)
+		return
+	}
+	rd := w.file.Load().NewReader()
+	defer rd.Close()
+	rd.SetContext(r.Context())
+	rd.SetResponsive()
+	rd.SetReadahead(48 << 20)
+	rw.Header().Set("Content-Type", "application/octet-stream")
+	http.ServeContent(rw, r, "", time.Time{}, rd)
+}

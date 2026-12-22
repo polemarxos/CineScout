@@ -1,3 +1,10 @@
+## 1.2.0
+
+- Network: choose one network interface on Windows, and everything goes only through it.
+- WireGuard inside the app for Windows and Android: load a .conf file (or scan its QR code on the phone). No administrator rights, and the rest of the computer or phone is not affected.
+- If the chosen way is down, nothing is sent: watching, catalogue, subtitles, name lookups and the searches of the portable Prowlarr.
+- The apps look for new versions and install them.
+
 ## 1.1.0
 
 - Discover: popular, new and recommended movies and series with posters, ratings and descriptions, by genre or by search.

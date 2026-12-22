@@ -116,7 +116,7 @@ Public Class PortableServer
     Public Async Function InstallAsync(progress As IProgress(Of Double), ct As CancellationToken) As Task(Of String)
         Directory.CreateDirectory(_tools)
         Dim os = If(OperatingSystem.IsWindows(), "windows", "linux")
-        Using http As New HttpClient With {.Timeout = TimeSpan.FromMinutes(30)}
+        Using http As New HttpClient(NetEngine.Handler()) With {.Timeout = TimeSpan.FromMinutes(30)}
             Dim feed = JsonNode.Parse(Await http.GetStringAsync($"https://prowlarr.servarr.com/v1/update/master/changes?os={os}&arch=x64&runtime=netcore", ct).ConfigureAwait(False)).AsArray()
             Dim latest = feed.First()
             Dim url = latest("url").ToString(), hash = latest("hash").ToString(), version = latest("version").ToString()

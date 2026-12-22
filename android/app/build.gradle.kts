@@ -4,8 +4,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val appVersion = "1.1.0"
-val appVersionCode = 10100
+val appVersion = "1.2.0"
+val appVersionCode = 10200
 
 android {
     namespace = "com.polemarxos.cinescout"
@@ -16,6 +16,7 @@ android {
         targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersion
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 64 and 32 bit phones and TV boxes. Emulators would only make the APK bigger.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
@@ -30,6 +31,8 @@ android {
         }
     }
     buildTypes {
+        // The emulator of the automatic check is x86_64.
+        debug { ndk { abiFilters += "x86_64" } }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -42,15 +45,13 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    packaging { jniLibs.useLegacyPackaging = true }
+    packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/libcinescoutnet.so" } }
     buildFeatures { compose = true }
     androidResources { generateLocaleConfig = true }
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
-            // libtorrent replaces Java's own signal handlers on a computer; libjsig keeps both. Android does this by itself.
-            val jsig = File(System.getProperty("java.home"), "lib/libjsig.so")
-            if (jsig.exists()) it.environment("LD_PRELOAD", jsig.path)
+            it.systemProperty("engine", rootProject.projectDir.resolve("../net/build/cinescout-net").absolutePath)
             it.systemProperty("shots", System.getenv("CINESCOUT_SHOTS") ?: "")
             it.systemProperty("fixtures", rootProject.projectDir.resolve("../windows/tests/data").absolutePath)
         }
@@ -68,15 +69,14 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("org.videolan.android:libvlc-all:3.7.8")
-    implementation("org.libtorrent4j:libtorrent4j:2.1.0-39")
-    implementation("org.libtorrent4j:libtorrent4j-android-arm64:2.1.0-39")
-    implementation("org.libtorrent4j:libtorrent4j-android-arm:2.1.0-39")
-    testImplementation("org.libtorrent4j:libtorrent4j-linux:2.1.0-39")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.15.1")
     testImplementation("androidx.test.ext:junit:1.2.1")
     testImplementation(platform("androidx.compose:compose-bom:2025.06.00"))
     testImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:core:1.6.1")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

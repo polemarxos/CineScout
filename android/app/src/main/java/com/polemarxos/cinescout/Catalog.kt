@@ -34,14 +34,14 @@ object Catalog {
 
     fun poster(imdb: String) = "https://images.metahub.space/poster/small/$imdb/img"
 
-    private suspend fun get(url: String): ByteArray = runInterruptible(Dispatchers.IO) {
-        val c = URL(url).openConnection() as HttpURLConnection
+    private suspend fun get(url: String): ByteArray = NetEngine.route(url).let { u -> runInterruptible(Dispatchers.IO) {
+        val c = URL(u).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 10_000; c.readTimeout = 25_000
             if (c.responseCode != 200) throw IOException("HTTP ${c.responseCode}")
             c.inputStream.use { it.readBytes() }
         } finally { c.disconnect() }
-    }
+    } }
 
     fun listUrl(series: Boolean, list: Int, genre: String, search: String, skip: Int): String {
         val type = if (series) "series" else "movie"

@@ -150,6 +150,19 @@ Public Module Ui
                 Case Else : Return L("Prowlarr answered with error ", "Το Prowlarr απάντησε με σφάλμα ") & p.Code & extra
             End Select
         End If
+        Dim x = TryCast(ex, NetException)
+        If x IsNot Nothing Then
+            Select Case x.Code
+                Case "missing" : Return L("cinescout-net.exe is missing from the tools folder. An antivirus may have removed it.", "Λείπει το cinescout-net.exe από τον φάκελο tools. Ίσως το αφαίρεσε το antivirus.")
+                Case "interface" : Return L("The network interface is not connected.", "Η διεπαφή δικτύου δεν είναι συνδεδεμένη.") & " (" & x.Message & ")"
+                Case "wgconfig" : Return L("The WireGuard configuration has a mistake: ", "Η ρύθμιση WireGuard έχει λάθος: ") & x.Message
+                Case "wgendpoint" : Return L("The WireGuard server was not found: ", "Δεν βρέθηκε ο διακομιστής WireGuard: ") & x.Message
+                Case "novideo" : Return L("This torrent has no video for this title.", "Αυτό το torrent δεν έχει βίντεο για αυτόν τον τίτλο.")
+                Case "space" : Return L("Not enough free space on this disk.", "Δεν υπάρχει αρκετός ελεύθερος χώρος στον δίσκο.")
+                Case "torrent" : Return L("This torrent can't be read.", "Αυτό το torrent δεν διαβάζεται.")
+                Case Else : Return L("The network engine did not start. ", "Η μηχανή δικτύου δεν ξεκίνησε. ") & If(x.Message = x.Code, "", x.Message)
+            End Select
+        End If
         If TypeOf ex Is HttpRequestException Then Return L("Can't reach the server. Is Prowlarr running?", "Δεν υπάρχει σύνδεση με τον διακομιστή. Τρέχει το Prowlarr;")
         If TypeOf ex Is TaskCanceledException Then Return L("The server took too long to answer.", "Ο διακομιστής άργησε πολύ να απαντήσει.")
         Return ex.Message

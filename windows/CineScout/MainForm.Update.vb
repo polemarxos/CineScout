@@ -1,0 +1,48 @@
+''' <summary>Looks for a new version, and installs it when the user says so.</summary>
+Partial Public Class MainForm
+    Private ReadOnly lVersion As New LinkLabel With {.AutoSize = True, .LinkColor = Ui.Dim2, .ActiveLinkColor = Ui.Fore, .LinkBehavior = LinkBehavior.HoverUnderline, .Margin = New Padding(12, 4, 0, 0), .Text = "CineScout " & Program.Current.ToString(3)}
+    Private bUpdate As Button
+    Private _update As UpdateInfo
+
+    Private Async Function LookForUpdate(asked As Boolean) As Task
+        Try
+            Using cts As New CancellationTokenSource(30000)
+                _update = Await Updater.CheckAsync(Program.Current, cts.Token)
+            End Using
+            If _closing Then Return
+            bUpdate.Visible = _update IsNot Nothing
+            If _update IsNot Nothing Then bUpdate.Text = L("New version ", "Νέα έκδοση ") & _update.Version.ToString()
+            If asked Then Say(If(_update Is Nothing, L("You have the newest version.", "Έχεις τη νεότερη έκδοση."), bUpdate.Text))
+        Catch ex As Exception When TypeOf ex Is Net.Http.HttpRequestException OrElse TypeOf ex Is OperationCanceledException OrElse TypeOf ex Is Text.Json.JsonException
+            If asked AndAlso Not _closing Then Say(L("The check for a new version did not work: ", "Ο έλεγχος για νέα έκδοση δεν έγινε: ") & ex.Message, True)
+        End Try
+    End Function
+
+    Private Async Sub VersionClick(o As Object, e As EventArgs)
+        Say(L("Looking for a new version…", "Έλεγχος για νέα έκδοση…"))
+        Await LookForUpdate(True)
+    End Sub
+
+    Private Async Sub UpdateClick(o As Object, e As EventArgs)
+        If _update Is Nothing OrElse _cts IsNot Nothing Then Return
+        Dim notes = _update.Notes.Trim()
+        If notes.Length > 900 Then notes = notes.Substring(0, 900) & "…"
+        If MessageBox.Show(Me, bUpdate.Text & vbCrLf & vbCrLf & notes & vbCrLf & vbCrLf & L("Install it now? CineScout will restart. Your list, settings and Prowlarr stay.", "Να εγκατασταθεί τώρα; Το CineScout θα ξεκινήσει ξανά. Η λίστα, οι ρυθμίσεις και το Prowlarr μένουν."),
+                           "CineScout", MessageBoxButtons.YesNo, MessageBoxIcon.Question) <> DialogResult.Yes Then Return
+        _cts = New CancellationTokenSource()
+        bar.Style = ProgressBarStyle.Blocks : bar.Value = 0 : bar.Maximum = 100 : bar.Visible = True
+        Buttons() : bUpdate.Enabled = False
+        Say(L("Downloading the new version…", "Λήψη της νέας έκδοσης…"))
+        Try
+            Dim fresh = Await Updater.DownloadAsync(_update, Program.UpdateDir, New Progress(Of Double)(Sub(v) If Not _closing Then bar.Value = CInt(Math.Clamp(v * 100, 0, 100))), _cts.Token)
+            If _closing Then Return
+            Program.NextExe = Path.Combine(fresh, "CineScout.exe")
+        Catch ex As Exception
+            If Not _closing Then Say(L("The update did not work: ", "Η ενημέρωση δεν έγινε: ") & ex.Message, Not TypeOf ex Is OperationCanceledException)
+        Finally
+            _cts.Dispose() : _cts = Nothing
+            If Not _closing Then bar.Visible = False : bUpdate.Enabled = True : Buttons()
+        End Try
+        If Program.NextExe <> "" Then Close()
+    End Sub
+End Class

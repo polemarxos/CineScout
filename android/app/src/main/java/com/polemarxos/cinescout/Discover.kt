@@ -38,12 +38,12 @@ import coil.compose.AsyncImage
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DiscoverScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () -> Unit, toServer: () -> Unit) {
+fun DiscoverScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () -> Unit, toNet: () -> Unit, toServer: () -> Unit) {
     val state = rememberLazyGridState()
     val focus = LocalFocusManager.current
     var genres by remember { mutableStateOf(false) }
     val names = stringArrayResource(R.array.genres)
-    LaunchedEffect(Unit) { if (m.wall.isEmpty()) m.loadWall(true) }
+    LaunchedEffect(Unit) { if (m.wall.isEmpty()) m.loadWall(true); m.lookForUpdate(false) }
     val near by remember { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) > state.layoutInfo.totalItemsCount - 12 } }
     LaunchedEffect(near, m.wall.size) { if (near && m.wall.isNotEmpty()) m.loadWall(false) }
     LaunchedEffect(m.wallKey) { state.scrollToItem(0) }
@@ -53,11 +53,12 @@ fun DiscoverScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () ->
             TopAppBar(
                 navigationIcon = { Image(painterResource(R.drawable.icon), null, Modifier.padding(horizontal = 10.dp).size(42.dp)) },
                 title = { Text("CineScout", fontWeight = FontWeight.Bold) },
-                actions = { IconButton(toServer) { Icon(Icons.Default.Dns, stringResource(R.string.server), tint = m.link.color) } },
+                actions = { NetIcon(m, toNet); IconButton(toServer) { Icon(Icons.Default.Dns, stringResource(R.string.server), tint = m.link.color) } },
             )
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
+            UpdateCard(m)
             OutlinedTextField(
                 m.wallSearch, { m.wallSearch = it; if (it.isEmpty()) m.loadWall(true) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), singleLine = true,
                 placeholder = { Text(stringResource(R.string.find)) }, leadingIcon = { Icon(Icons.Default.Search, null) },
@@ -96,7 +97,7 @@ private fun Poster(e: Entry, pictures: Boolean, go: () -> Unit) {
     Column(Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = go)) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3).clip(RoundedCornerShape(10.dp)).background(Panel), Alignment.Center) {
             Text(e.title, Modifier.padding(8.dp), color = Dim, textAlign = TextAlign.Center, maxLines = 4, style = MaterialTheme.typography.labelLarge)
-            if (pictures) AsyncImage(e.poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            if (pictures) AsyncImage(poster(e.imdb), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             if (e.rating.isNotEmpty()) Text("★ ${e.rating}", Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xDD0C1118)).padding(6.dp, 1.dp), color = Tan, style = MaterialTheme.typography.labelMedium)
         }
         Text(e.title, Modifier.padding(4.dp, 5.dp, 4.dp, 0.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
@@ -112,10 +113,33 @@ fun About(m: AppModel, item: MediaItem) {
     val e = m.about[item.imdb]
     var all by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(bottom = 10.dp).clickable { all = !all }) {
-        Box(Modifier.width(92.dp).aspectRatio(2f / 3).clip(RoundedCornerShape(8.dp)).background(Panel)) { if (!m.offline) AsyncImage(Catalog.poster(item.imdb), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        Box(Modifier.width(92.dp).aspectRatio(2f / 3).clip(RoundedCornerShape(8.dp)).background(Panel)) { if (!m.offline) AsyncImage(poster(item.imdb), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         Column(Modifier.padding(start = 14.dp).weight(1f)) {
             Text(listOf(if (e?.rating.isNullOrEmpty()) "" else "★ ${e?.rating}", e?.genres ?: "").filter(String::isNotEmpty).joinToString(" · "), color = Tan, style = MaterialTheme.typography.labelLarge)
             Text(e?.description ?: "", Modifier.padding(top = 4.dp), color = Dim, maxLines = if (all) 40 else 5, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+/** A poster's request, through the tunnel when it is on. */
+@Composable
+private fun poster(imdb: String): Any? {
+    val url = Catalog.poster(imdb)
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val real by produceState<String?>(if (NetEngine.on) null else url, url) {
+        if (value == null) value = try { NetEngine.route(url) } catch (_: java.io.IOException) { null }
+    }
+    return real?.let { coil.request.ImageRequest.Builder(ctx).data(it).diskCacheKey(url).memoryCacheKey(url).build() }
+}
+
+@Composable
+fun UpdateCard(m: AppModel) {
+    val u = m.update ?: return
+    Card(Modifier.fillMaxWidth().padding(16.dp, 0.dp, 16.dp, 10.dp), colors = CardDefaults.cardColors(Color(0xFF24535B))) {
+        Row(Modifier.padding(16.dp, 6.dp, 8.dp, 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.up_new, u.version), Modifier.weight(1f), color = Color.White)
+            val p = m.updating
+            if (p == null) TextButton({ m.install(u) }) { Text(stringResource(R.string.up_install)) } else CircularProgressIndicator({ p }, Modifier.padding(10.dp).size(28.dp))
         }
     }
 }

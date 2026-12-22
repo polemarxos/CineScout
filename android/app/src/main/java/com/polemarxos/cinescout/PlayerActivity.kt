@@ -1,6 +1,5 @@
 package com.polemarxos.cinescout
 
-import android.content.Context
 import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Bundle
@@ -53,7 +52,6 @@ class PlayRequest(val item: MediaItem, val release: Release, val target: Target)
 
 /** Watch while it downloads. Everything is removed when the player closes. */
 class PlayerActivity : ComponentActivity() {
-    private lateinit var session: StreamSession
     private lateinit var req: PlayRequest
     private var vlc: LibVLC? = null
     private var player by mutableStateOf<MediaPlayer?>(null)
@@ -80,14 +78,12 @@ class PlayerActivity : ComponentActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(WindowInsetsCompat.Type.systemBars())
         }
-        session = StreamSession(folder)
         setContent { AppTheme { Screen() } }
         lifecycleScope.launch { run() }
         lifecycleScope.launch {
             while (true) {
                 delay(1000)
-                stats = withContext(Dispatchers.IO) { session.stats() }
-                name = session.fileName
+                try { if (name.isNotEmpty() || time <= 0) stats = NetEngine.stats() } catch (_: IOException) { }
             }
         }
     }
@@ -95,8 +91,8 @@ class PlayerActivity : ComponentActivity() {
     private suspend fun run() {
         val found = lifecycleScope.async { try { Catalog.subtitles(req.item, req.release.title) } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() } }
         try {
-            withContext(Dispatchers.IO) { session.prepare(req.target) }
-            val url = withContext(Dispatchers.IO) { session.open(req.item.season, req.item.episode) }
+            val (url, file) = NetEngine.open(req.target, req.item.season, req.item.episode)
+            name = file
             val v = LibVLC(this, arrayListOf("--network-caching=2500", "--subsdec-encoding=UTF-8"))
             vlc = v
             val p = MediaPlayer(v)
@@ -118,8 +114,8 @@ class PlayerActivity : ComponentActivity() {
             player = p // the video view attaches itself and starts it
             subs = found.await()
             if (subs.isNotEmpty() && prefs.getBoolean("auto", true)) use(subs[0])
-        } catch (e: CancellationException) { throw e } catch (e: StreamException) {
-            error = getString(if (e.reason == "space") R.string.play_space else R.string.play_novideo)
+        } catch (e: CancellationException) { throw e } catch (e: NetException) {
+            error = netText(this, e)
         } catch (e: Exception) { error = e.message ?: e.javaClass.simpleName }
     }
 
@@ -149,11 +145,11 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        if (!::session.isInitialized) return
+        if (!::req.isInitialized) return
         if (length > 0 && time > 0) prefs.edit().apply { if (time > length * 0.94 || time < 60_000) remove(req.item.key) else putInt(req.item.key, (time / 1000).toInt()) }.apply()
-        val p = player; val v = vlc; val s = session
+        val p = player; val v = vlc
         p?.setEventListener(null); p?.detachViews()
-        thread { p?.stop(); p?.release(); v?.release(); s.close() }
+        thread { p?.stop(); p?.release(); v?.release(); NetEngine.stopWatching() }
     }
 
     @Composable
@@ -221,8 +217,4 @@ class PlayerActivity : ComponentActivity() {
 
     private fun clock(ms: Long): String { val s = ms / 1000; return if (s >= 3600) "%d:%02d:%02d".format(Locale.ROOT, s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(Locale.ROOT, s / 60, s % 60) }
 
-    companion object {
-        /** Leftovers of a run that ended badly. */
-        fun cleanUp(c: Context) { thread { File(c.cacheDir, "stream").deleteRecursively() } }
-    }
 }

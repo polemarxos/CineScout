@@ -84,41 +84,37 @@ class AppTest {
         assertTrue(Catalog.listUrl(true, 0, "Sci-Fi", "", 50).endsWith("/catalog/series/top/genre=Sci-Fi&skip=50.json"))
         val s = Catalog.parseSubtitles("""{"subtitles":[{"lang":"eng","url":"https://x/1"},{"lang":"ell","url":"https://x/2","subtitleFileName":"Metropolis.DVDRip"},{"lang":"ell","url":"https://x/3","subtitleFileName":"Metropolis.1927.1080p.BluRay"},{"lang":"fre","url":"https://x/4"}]}""", "Metropolis 1927 1080p BluRay")
         assertEquals(listOf("https://x/3", "https://x/2", "https://x/1"), s.map { it.url })
-        val f = listOf("Show/Show.S01E03.mkv" to 5L, "Show/Show.S01E13.mkv" to 9L, "Show/Show.S01E01.mkv" to 7L, "Show/readme.txt" to 99L)
-        assertEquals(listOf(0, 2, 1, -1), listOf(1 to 3, 1 to 1, 0 to 0, 1 to 7).map { (a, b) -> VideoFiles.pick(f, a, b) })
     }
 
-    /** A real transfer between two torrent sessions on this computer, read through the player's address. */
-    @Test fun streamsFromAnotherPeer() {
-        val root = java.nio.file.Files.createTempDirectory("cs").toFile()
-        val so = File(root, "libtorrent4j.so")
-        javaClass.getResourceAsStream("/lib/x86_64/libtorrent4j.so")!!.use { i -> so.outputStream().use { i.copyTo(it) } }
-        System.setProperty("libtorrent4j.jni.path", so.path)
-        val video = ByteArray(12_345_679).also { java.util.Random(5).nextBytes(it) }
-        File(root, "seed/Film").mkdirs(); File(root, "seed/Film/film.mkv").writeBytes(video); File(root, "seed/Film/info.txt").writeText("hello")
-        val torrent = org.libtorrent4j.TorrentBuilder().path(File(root, "seed/Film")).generate().entry().bencode()
-        val seed = org.libtorrent4j.SessionManager()
-        seed.start(org.libtorrent4j.SessionParams(org.libtorrent4j.SettingsPack().listenInterfaces("127.0.0.1:0").also { it.setEnableDht(false); it.setEnableLsd(false) }))
-        val ti = org.libtorrent4j.TorrentInfo(torrent)
-        seed.download(ti, File(root, "seed"))
-        for (magnet in listOf(false, true)) {
-            val s = StreamSession(File(root, "play"))
-            s.prepare(if (magnet) Target(magnet = "magnet:?xt=urn:btih:" + ti.infoHash().toHex()) else Target(data = torrent))
-            val until = System.currentTimeMillis() + 20_000
-            while (s.torrent == null && System.currentTimeMillis() < until) Thread.sleep(50)
-            Thread.sleep(1500)
-            s.torrent!!.swig().connect_peer(org.libtorrent4j.TcpEndpoint("127.0.0.1", seed.swig().listen_port()).swig())
-            val url = runBlocking { kotlinx.coroutines.withTimeout(60_000) { s.open(0, 0) } }
-            assertEquals("film.mkv", s.fileName)
-            val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
-            c.setRequestProperty("Range", "bytes=${video.size - 70000}-"); c.readTimeout = 60_000
-            assertEquals(206, c.responseCode); assertArrayEquals(video.copyOfRange(video.size - 70000, video.size), c.inputStream.readBytes())
-            assertArrayEquals(video, java.net.URL(url).readBytes())
-            assertEquals(404, (java.net.URL(url.replace("/video", "x/video")).openConnection() as java.net.HttpURLConnection).responseCode)
-            s.close()
-            assertEquals(0, File(root, "play").listFiles()!!.size)
-        }
-        seed.stop(); root.deleteRecursively()
+    /** The same engine as in the phone, built for this computer. Its own tests cover the tunnel and torrents. */
+    @Test fun engine() = runBlocking {
+        NetEngine.program = System.getProperty("engine")!!
+        NetEngine.folder = java.nio.file.Files.createTempDirectory("cs").toFile()
+        fun code(f: suspend () -> Unit) = try { runBlocking { f() }; "" } catch (e: NetException) { e.code }
+        assertTrue(NetEngine.up())
+        assertEquals(Triple(0, 0, 0), NetEngine.stats())
+        assertEquals("torrent", code { NetEngine.open(Target(data = byteArrayOf(1, 2, 3)), 0, 0) })
+        assertEquals("https://example.org/a", NetEngine.route("https://example.org/a"))
+        NetEngine.use("[Interface]\n[Peer]")
+        assertEquals("wgconfig", code { NetEngine.route("https://example.org/a") })
+        assertEquals("http://192.168.1.5:9696/x", NetEngine.route("http://192.168.1.5:9696/x"))
+        // a tunnel to nowhere: it starts, is not up, and lets nothing out
+        val k = java.util.Base64.getEncoder().encodeToString(ByteArray(32) { 7 })
+        NetEngine.use("[Interface]\nPrivateKey = $k\nAddress = 10.0.0.2/32\n[Peer]\nPublicKey = $k\nAllowedIPs = 0.0.0.0/0\nEndpoint = 127.0.0.1:9")
+        assertTrue(NetEngine.route("https://example.org/a").contains("/fetch?url=https%3A%2F%2Fexample.org%2Fa"))
+        assertFalse(NetEngine.up())
+        NetEngine.use("")
+        assertTrue(listOf("127.0.0.1", "nas", "pc.local", "172.20.0.1", "[::1]").all(NetEngine::isHome))
+        assertTrue(listOf("1.1.1.1", "172.32.0.1", "example.org").none(NetEngine::isHome))
+    }
+
+    @Test fun updates() {
+        fun j(v: String, host: String = "https://github.com/polemarxos/CineScout/releases/download/v$v") = """{"tag_name":"v$v","body":"x","assets":[{"name":"CineScout.apk","browser_download_url":"$host/CineScout.apk"},{"name":"SHA256SUMS.txt","browser_download_url":"$host/SHA256SUMS.txt"}]}"""
+        assertEquals("1.10.0", Updater.parse(j("1.10.0"), "1.9.2")!!.version)
+        assertNull(Updater.parse(j("1.2.0"), "1.2.0")); assertNull(Updater.parse(j("1.1.9"), "1.2.0"))
+        assertNull(Updater.parse(j("9.0.0", "https://example.org"), "1.2.0"))
+        val h = "a".repeat(64)
+        assertEquals(h, Updater.sumOf("${"b".repeat(64)}  other.zip\n$h  CineScout.apk\n", "CineScout.apk")); assertEquals("", Updater.sumOf("zz CineScout.apk", "CineScout.apk"))
     }
 
     private fun shot(name: String) {
@@ -148,7 +144,8 @@ class AppTest {
     @Test fun screens() {
         val m = demo()
         rule.activity.runOnUiThread { rule.activity.setContentView(androidx.compose.ui.platform.ComposeView(rule.activity).apply { setContent { App(m) } }) }
-        shot("discover")
+        rule.activity.runOnUiThread { m.update = Update("1.3.0", "", "", "") }; shot("update")
+        rule.activity.runOnUiThread { m.update = null }; shot("discover")
         rule.onAllNodesWithText("Metropolis")[0].performClick(); shot("results")
         rule.onNodeWithText("Metropolis.1927.RESTORED.1080p.BluRay.x264").performClick(); rule.onNodeWithText("Προβολή").assertExists()
         m.opened = null; rule.waitForIdle()
@@ -161,6 +158,9 @@ class AppTest {
         rule.waitForIdle()
         rule.onNodeWithContentDescription("Διακομιστής").performClick()
         shot("server")
+        rule.activity.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.onNodeWithContentDescription("Δίκτυο").performClick()
+        rule.onNodeWithText("Μόνο μέσω WireGuard").assertExists(); shot("network")
         rule.activity.runOnUiThread { m.clear() }
         rule.activity.runOnUiThread { rule.activity.setContentView(androidx.compose.ui.platform.ComposeView(rule.activity).apply { setContent { App(m) } }) }
         rule.onNodeWithText("Η λίστα μου").performClick()

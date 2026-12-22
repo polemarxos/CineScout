@@ -1,0 +1,95 @@
+''' <summary>Keeps the network engine running and shows its state.</summary>
+Partial Public Class MainForm
+    Private ReadOnly lNet As Label = Ui.Lbl("", Ui.Dim2)
+    Private WithEvents NetTimer As New System.Windows.Forms.Timer With {.Interval = 5000}
+
+    ' Prowlarr that stays on after closing needs the engine to stay on too, otherwise its searches would be blocked.
+    Private Function WantDetached() As Boolean
+        Return _set.KeepServer AndAlso _set.UsePortable AndAlso _set.Net <> NetMode.Direct
+    End Function
+
+    Private Async Function StartNetAsync(quiet As Boolean) As Task
+        If quiet AndAlso NetEngine.Running Then NetTimer.Start() : Await ShowNet() : Return
+        NetEngine.Mode = _set.Net
+        lNet.ForeColor = Ui.Dim2 : lNet.Text = L("Network: connecting…", "Δίκτυο: σύνδεση…")
+        If _set.NetToken = "" Then _set.NetToken = NetEngine.NewToken()
+        NetEngine.Token = _set.NetToken : NetEngine.ProxyPort = _set.NetProxyPort
+        Try
+            If _set.NetLeft <> "" Then Await NetEngine.StopOldAsync(_set.NetLeft) : _set.NetLeft = ""
+            StreamCleanUp()
+            Await NetEngine.StartAsync(_set.Net, _set.NetCard, _set.WireGuard, Path.Combine(Settings.DataDir, "stream"), WantDetached())
+            _set.NetProxyPort = NetEngine.ProxyPort
+            If NetEngine.Detached Then _set.NetLeft = NetEngine.ControlUrl
+            SaveNow()
+        Catch ex As NetException
+            lNet.ForeColor = Ui.Bad : lNet.Text = Ui.Explain(ex)
+            NetTimer.Start()
+            If quiet Then Return
+            Throw
+        End Try
+        NetTimer.Start()
+        Await ShowNet()
+    End Function
+
+    Private Shared Sub StreamCleanUp()
+        Try
+            Dim d = Path.Combine(Settings.DataDir, "stream")
+            If Directory.Exists(d) Then Directory.Delete(d, True)
+        Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException
+        End Try
+    End Sub
+
+    Private Async Function ShowNet() As Task
+        If _set.Net = NetMode.Direct Then lNet.Text = If(NetEngine.Running, "", lNet.Text) : Return
+        If Not NetEngine.Running Then Return
+        Dim s = Await NetEngine.StatusAsync()
+        If _closing Then Return
+        lNet.ForeColor = If(s.Up, Ui.Good, Ui.Bad)
+        lNet.Text = If(_set.Net = NetMode.WireGuard, "WireGuard", _set.NetCard) & If(s.Up, L(": on, everything goes through it", ": ενεργό, όλα περνούν από εδώ"), L(": down, nothing is sent", ": εκτός, δεν στέλνεται τίποτα"))
+    End Function
+
+    Private Async Sub NetTimer_Tick(o As Object, e As EventArgs) Handles NetTimer.Tick
+        If _closing OrElse _demo Then Return
+        ' The card came back, or the engine ended: try again by itself.
+        If Not NetEngine.Running AndAlso _set.Net <> NetMode.Direct Then
+            NetTimer.Stop()
+            Await StartNetAsync(True)
+            If NetEngine.Running AndAlso Not _closing Then
+                If grid.Items.Count = 0 Then Dim t = LoadCatalog(True)
+                If _client Is Nothing Then Await ConnectAsync()
+            End If
+        Else
+            Await ShowNet()
+        End If
+    End Sub
+
+    ''' <summary>The portable Prowlarr goes the same way as the app.</summary>
+    Private Async Function ApplyProxyAsync() As Task
+        Dim want = _set.Net <> NetMode.Direct
+        If Not want AndAlso Not _set.ProxySet Then Return
+        If Not Await _server.IsRunningAsync() Then Return
+        Using c As New ProwlarrClient(_server.LocalUrl, _server.ApiKey), cts As New CancellationTokenSource(15000)
+            Await c.SetProxyAsync(want, If(NetEngine.ProxyPort > 0, NetEngine.ProxyPort, 9), NetEngine.Token, cts.Token)
+        End Using
+        _set.ProxySet = want
+        SaveNow()
+    End Function
+
+    Private Async Sub NetClick(o As Object, e As EventArgs)
+        Dim before = (_set.Net, _set.NetCard, _set.WireGuard)
+        Using d As New NetworkForm(_set, Async Function()
+                                             Await StartNetAsync(False)
+                                             If _set.UsePortable AndAlso _server.IsInstalled Then Await ApplyProxyAsync()
+                                         End Function)
+            d.ShowDialog(Me)
+        End Using
+        SaveNow()
+        If before.Equals((_set.Net, _set.NetCard, _set.WireGuard)) OrElse _closing Then Return
+        Dim t = LoadCatalog(True)
+        Await ConnectAsync()
+    End Sub
+
+    Friend Sub DemoNet()
+        lNet.ForeColor = Ui.Good : lNet.Text = "WireGuard" & L(": on, everything goes through it", ": ενεργό, όλα περνούν από εδώ")
+    End Sub
+End Class

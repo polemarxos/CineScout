@@ -93,13 +93,14 @@ fun App(m: AppModel, pending: Server? = null, setPending: (Server?) -> Unit = {}
     AppTheme {
         var tab by rememberSaveable { mutableStateOf(0) }
         var server by rememberSaveable { mutableStateOf(false) }
+        var net by rememberSaveable { mutableStateOf(false) }
         var firstSize by remember { mutableIntStateOf(-1) }
         val snack = remember { SnackbarHostState() }
         val msg = m.message
         LaunchedEffect(msg) { if (msg != null) { snack.showSnackbar(msg, duration = SnackbarDuration.Long); if (m.message == msg) m.message = null } }
         val item = m.opened
         LaunchedEffect(m.items.size) { if (firstSize >= 0 && m.items.size > firstSize && m.opened == null) tab = 1; firstSize = m.items.size }
-        BackHandler(server || item != null || tab == 1) { if (server) server = false else if (item != null) m.opened = null else tab = 0 }
+        BackHandler(net || server || item != null || tab == 1) { if (net) net = false else if (server) server = false else if (item != null) m.opened = null else tab = 0 }
         val nav: @Composable () -> Unit = {
             NavigationBar(containerColor = Panel) {
                 NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Default.Explore, null) }, label = { Text(stringResource(R.string.discover)) })
@@ -107,10 +108,11 @@ fun App(m: AppModel, pending: Server? = null, setPending: (Server?) -> Unit = {}
             }
         }
         when {
+            net -> NetworkScreen(m, snack) { net = false }
             server -> ServerScreen(m, snack, { setPending(it) }) { server = false }
             item != null -> DetailScreen(m, item, snack) { m.opened = null }
-            tab == 0 -> DiscoverScreen(m, snack, nav) { server = true }
-            else -> ListScreen(m, snack, nav, { server = true }) { m.opened = it }
+            tab == 0 -> DiscoverScreen(m, snack, nav, { net = true }) { server = true }
+            else -> ListScreen(m, snack, nav, { net = true }, { server = true }) { m.opened = it }
         }
         if (pending != null) AlertDialog(
             onDismissRequest = { setPending(null) },
@@ -125,7 +127,7 @@ internal val Link.color get() = when (this) { Link.OK -> Good; Link.ERROR -> Bad
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ListScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () -> Unit, toServer: () -> Unit, open: (MediaItem) -> Unit) {
+fun ListScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () -> Unit, toNet: () -> Unit, toServer: () -> Unit, open: (MediaItem) -> Unit) {
     var adding by rememberSaveable { mutableStateOf(false) }
     var clearing by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
@@ -138,6 +140,7 @@ fun ListScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () -> Uni
                 navigationIcon = { Image(painterResource(R.drawable.icon), null, Modifier.padding(horizontal = 10.dp).size(42.dp)) },
                 title = { Text("CineScout", fontWeight = FontWeight.Bold) },
                 actions = {
+                    NetIcon(m, toNet)
                     IconButton(toServer) { Icon(Icons.Default.Dns, stringResource(R.string.server)) }
                     IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
                     DropdownMenu(menu, { menu = false }) {
@@ -300,7 +303,8 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, back: (
     chosen?.let { r -> ModalBottomSheet({ chosen = null }) {
         Actions(m, item, r, {
             if (item.series && (item.season == 0 || item.episode == 0)) m.message = m.text(R.string.need_episode)
-            else if (m.noticeSeen) play(r) else watch = r
+            else if (m.wgOn && m.netUp != true) m.message = m.text(R.string.net_down)
+            else if (m.wgOn || m.noticeSeen) play(r) else watch = r
         }) { chosen = null }
     } }
     watch?.let { r -> AlertDialog({ watch = null }, text = { Text(stringResource(R.string.notice)) },
@@ -372,6 +376,10 @@ fun ServerScreen(m: AppModel, snack: SnackbarHostState, ask: (Server) -> Unit, b
             OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.api_key)) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
             Button({ m.connect(Server(Server.clean(url), key.trim())) }, Modifier.fillMaxWidth(), enabled = url.isNotBlank() && key.isNotBlank() && m.link != Link.BUSY) { Text(stringResource(R.string.test_save)) }
             if (m.link != Link.NONE) Text(m.linkText, color = m.link.color)
+            HorizontalDivider(Modifier.padding(vertical = 6.dp))
+            Text("CineScout ${m.version}", color = Dim)
+            UpdateCard(m)
+            OutlinedButton({ m.lookForUpdate(true) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.up_check)) }
         }
     }
 }

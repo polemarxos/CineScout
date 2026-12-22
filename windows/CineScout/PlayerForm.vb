@@ -10,7 +10,6 @@ Public Class PlayerForm
     Private ReadOnly _rel As Release
     Private ReadOnly _target As DownloadTarget
     Private ReadOnly _set As Settings
-    Private ReadOnly _session As StreamSession
     Private ReadOnly _cts As New CancellationTokenSource()
     Private ReadOnly _folder As String = Path.Combine(Settings.DataDir, "stream")
     Private _player As MediaPlayer
@@ -18,6 +17,9 @@ Public Class PlayerForm
     Private _subs As List(Of SubtitleTrack)
     Private _lastMove As Date = Date.Now
     Private _lastPoint As Point
+    Private _file As String = ""
+    Private _asking As Boolean
+    Private _stats As (Speed As Long, Peers As Integer, Percent As Integer, File As String)
     Private _before As Rectangle
 
     Private ReadOnly view As New VideoView With {.Dock = DockStyle.Fill, .BackColor = Color.Black, .Visible = False}
@@ -31,7 +33,6 @@ Public Class PlayerForm
 
     Public Sub New(item As MediaItem, rel As Release, target As DownloadTarget, s As Settings)
         _item = item : _rel = rel : _target = target : _set = s
-        _session = New StreamSession(_folder)
         Ui.Dress(Me)
         Text = item.Display() & " – CineScout"
         BackColor = Color.Black : ClientSize = New Size(1100, 680) : MinimumSize = New Size(700, 420) : StartPosition = FormStartPosition.CenterParent : KeyPreview = True
@@ -76,15 +77,19 @@ Public Class PlayerForm
         tick.Start()
         Try
             Dim subsTask = Catalog.SubtitlesAsync(_item, _rel.Title, _cts.Token)
-            Await _session.PrepareAsync(_target)
-            Dim url = Await _session.OpenAsync(_item.Season, _item.Episode, _cts.Token)
+            Directory.CreateDirectory(_folder)
+            Dim root = Path.GetPathRoot(Path.GetFullPath(_folder))
+            Dim free = If(root.Length >= 2 AndAlso root(1) = ":"c, New DriveInfo(root).AvailableFreeSpace, 0L)
+            Dim opened = Await NetEngine.OpenAsync(_target, _item.Season, _item.Episode, free, Nothing, _cts.Token)
+            Dim url = opened.Url
+            _file = opened.File
             If _closing Then Return
             _player = New MediaPlayer(Vlc()) With {.EnableKeyInput = False, .EnableMouseInput = False}
             view.MediaPlayer = _player
             view.Visible = True : _started = True
             AddHandler _player.EndReached, Sub() Later(Sub() Close())
             AddHandler _player.EncounteredError, Sub() Later(Sub() Fail(L("This video can't be played.", "Αυτό το βίντεο δεν παίζει.")))
-            Dim m As New Media(Vlc(), New Uri(url))
+            Dim m As New Media(Vlc(), New System.Uri(url))
             Dim start = 0
             If _set.Positions.TryGetValue(_item.Key(), start) AndAlso start > 60 Then m.AddOption(":start-time=" & Math.Max(0, start - 5))
             _player.Play(m)
@@ -98,8 +103,6 @@ Public Class PlayerForm
             Catch ex As Exception When Not _closing
                 _subs = New List(Of SubtitleTrack)
             End Try
-        Catch ex As StreamException
-            Fail(If(ex.Reason = "space", L("Not enough free space on this disk.", "Δεν υπάρχει αρκετός ελεύθερος χώρος στον δίσκο."), L("This torrent has no video for this title.", "Αυτό το torrent δεν έχει βίντεο για αυτόν τον τίτλο.")))
         Catch ex As OperationCanceledException
         Catch ex As Exception
             If Not _closing Then Fail(Ui.Explain(ex))
@@ -120,18 +123,27 @@ Public Class PlayerForm
         Return If(t.TotalHours >= 1, $"{CInt(Math.Floor(t.TotalHours))}:{t.Minutes:00}:{t.Seconds:00}", $"{t.Minutes}:{t.Seconds:00}")
     End Function
 
-    Private Sub OnTick(o As Object, e As EventArgs)
+    Private Async Sub OnTick(o As Object, e As EventArgs)
         If _closing Then Return
-        Dim net = TextTools.FormatSize(_session.Speed).Replace("–", "0 KB") & "/s · " & _session.PeerCount & L(" peers", " συνδέσεις")
+        If Not _asking Then
+            _asking = True
+            Try
+                _stats = Await NetEngine.StatsAsync(_cts.Token)
+            Catch ex As Exception When TypeOf ex Is Net.Http.HttpRequestException OrElse TypeOf ex Is OperationCanceledException OrElse TypeOf ex Is NetException
+            End Try
+            _asking = False
+        End If
+        If _closing Then Return
+        Dim net = TextTools.FormatSize(_stats.Speed).Replace("–", "0 KB") & "/s · " & _stats.Peers & L(" peers", " συνδέσεις")
         If _player Is Nothing OrElse Not _showed Then
             If _player IsNot Nothing AndAlso _player.Time > 0 Then
                 _showed = True : lWait.Visible = False
                 _player.Volume = vol.Value
             Else
-                lWait.Text = If(_session.FileName = "", L("Looking for the video…", "Αναζήτηση του βίντεο…"), L("Filling the first part…", "Γεμίζει το πρώτο κομμάτι…") & vbCrLf & _session.FileName) & vbCrLf & vbCrLf & net
+                lWait.Text = If(_file = "", L("Looking for the video…", "Αναζήτηση του βίντεο…"), L("Filling the first part…", "Γεμίζει το πρώτο κομμάτι…") & vbCrLf & _file) & vbCrLf & vbCrLf & net
             End If
         End If
-        lInfo.Text = net & If(_session.FileName = "", "", " · " & _session.Percent.ToString("0") & "%")
+        lInfo.Text = net & If(_file = "", "", " · " & _stats.Percent & "%")
         If _player Is Nothing Then Return
         Dim len = _player.Length
         lTime.Text = Clock(_player.Time) & " / " & Clock(len)
@@ -180,7 +192,7 @@ Public Class PlayerForm
     Private Async Function UseSubtitle(s As SubtitleTrack) As Task
         Try
             Dim f = Await Catalog.DownloadSubtitleAsync(s, Path.Combine(_folder, "subs"), _cts.Token)
-            If Not _closing Then _player.AddSlave(MediaSlaveType.Subtitle, New Uri(f).AbsoluteUri, True)
+            If Not _closing Then _player.AddSlave(MediaSlaveType.Subtitle, New System.Uri(f).AbsoluteUri, True)
         Catch ex As Exception When Not _closing
             lInfo.Text = L("The subtitles did not load.", "Οι υπότιτλοι δεν φορτώθηκαν.")
         End Try
@@ -205,7 +217,7 @@ Public Class PlayerForm
         Next
         m.Items.Add(L("From a file…", "Από αρχείο…"), Nothing, Sub()
                                                                   Using d As New OpenFileDialog With {.Filter = "*.srt;*.ass;*.ssa;*.sub;*.vtt|*.srt;*.ass;*.ssa;*.sub;*.vtt"}
-                                                                      If d.ShowDialog(Me) = DialogResult.OK Then _player.AddSlave(MediaSlaveType.Subtitle, New Uri(d.FileName).AbsoluteUri, True)
+                                                                      If d.ShowDialog(Me) = DialogResult.OK Then _player.AddSlave(MediaSlaveType.Subtitle, New System.Uri(d.FileName).AbsoluteUri, True)
                                                                   End Using
                                                               End Sub)
         m.Items.Add(New ToolStripSeparator())
@@ -242,7 +254,7 @@ Public Class PlayerForm
                                p.Dispose()
                            End Sub)
         End If
-        Await Task.Run(Function() _session.CloseAsync())
+        Await NetEngine.StopWatchingAsync()
         Close()
     End Sub
 

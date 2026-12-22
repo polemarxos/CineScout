@@ -19,7 +19,7 @@ Partial Public Class MainForm
     Private ReadOnly nEpisode As New NumericUpDown With {.Maximum = 999, .Width = 66, .BackColor = Ui.Field, .ForeColor = Ui.Fore, .Margin = New Padding(0, 4, 12, 8)}
     Private ReadOnly cQuality As ComboBox
     Private ReadOnly cMatch As CheckBox
-    Private ReadOnly bLoad, bAdd, bRemove, bAll, bServer, bLang, bSearch, bGrab, bOpen, bCopy, bPage As Button
+    Private ReadOnly bLoad, bAdd, bRemove, bAll, bServer, bNet, bLang, bSearch, bGrab, bOpen, bCopy, bPage As Button
     Private ReadOnly bar As New ProgressBar With {.Width = 180, .Height = 8, .Visible = False, .Margin = New Padding(8, 12, 0, 0)}
 
     Public Sub New(s As Settings)
@@ -37,6 +37,9 @@ Partial Public Class MainForm
         bRemove = Ui.Btn(L("Remove", "Αφαίρεση"), AddressOf RemoveClick)
         bAll = Ui.Btn(L("Search all", "Αναζήτηση όλων"), AddressOf AllClick)
         bServer = Ui.Btn(L("Server…", "Διακομιστής…"), AddressOf ServerClick)
+        bUpdate = Ui.Btn("", AddressOf UpdateClick, True) : bUpdate.Visible = False
+        AddHandler lVersion.LinkClicked, AddressOf VersionClick
+        bNet = Ui.Btn(L("Network…", "Δίκτυο…"), AddressOf NetClick)
         bLang = Ui.Btn(If(Ui.Greek, "English", "Ελληνικά"), AddressOf LangClick)
         bSearch = Ui.Btn(L("Search", "Αναζήτηση"), AddressOf SearchClick, True)
         bGrab = Ui.Btn(L("Download", "Λήψη"), AddressOf GrabClick)
@@ -55,10 +58,10 @@ Partial Public Class MainForm
         Dim pic As New PictureBox With {.Image = Ui.Picture(), .SizeMode = PictureBoxSizeMode.Zoom, .Size = New Size(46, 46), .Margin = New Padding(0, 0, 10, 4)}
         Dim head = Table({SizeType.AutoSize, SizeType.Percent, SizeType.AutoSize})
         head.Controls.Add(pic, 0, 0)
-        Dim names = Ui.Stack(Ui.Lbl("CineScout", size:=14, bold:=True), lConn)
-        names.Controls(0).Margin = New Padding(0) : lConn.Margin = New Padding(0)
+        Dim names = Ui.Stack(Ui.Lbl("CineScout", size:=14, bold:=True), lConn, lNet)
+        names.Controls(0).Margin = New Padding(0) : lConn.Margin = New Padding(0) : lNet.Margin = New Padding(0)
         head.Controls.Add(names, 1, 0)
-        Dim topRight = Ui.Flow(bServer, bLang) : topRight.WrapContents = False
+        Dim topRight = Ui.Flow(bUpdate, bNet, bServer, bLang) : topRight.WrapContents = False
         head.Controls.Add(topRight, 2, 0)
         head.Padding = New Padding(14, 12, 6, 4)
 
@@ -86,7 +89,7 @@ Partial Public Class MainForm
         body.RowStyles.Add(New RowStyle(SizeType.Percent, 100))
         body.Controls.Add(Side(left), 0, 0) : body.Controls.Add(right, 1, 0)
 
-        Dim foot = Ui.Flow(lStatus, bar) : foot.WrapContents = False : foot.Padding = New Padding(14, 0, 14, 6)
+        Dim foot = Ui.Flow(lStatus, bar, lVersion) : foot.WrapContents = False : foot.Padding = New Padding(14, 0, 14, 6)
         Dim root As New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 1, .RowCount = 3}
         root.RowStyles.Add(New RowStyle(SizeType.AutoSize)) : root.RowStyles.Add(New RowStyle(SizeType.Percent, 100)) : root.RowStyles.Add(New RowStyle(SizeType.AutoSize))
         root.Controls.Add(head, 0, 0) : root.Controls.Add(body, 0, 1) : root.Controls.Add(foot, 0, 2)
@@ -133,9 +136,12 @@ Partial Public Class MainForm
     Protected Overrides Async Sub OnShown(e As EventArgs)
         MyBase.OnShown(e)
         If _demo Then Return
+        Await StartNetAsync(True)
+        If _closing Then Return
         Dim shop = LoadCatalog(True)
         Await ConnectAsync()
         Await shop
+        If Not _closing Then Await LookForUpdate(False)
     End Sub
 
     Private Async Function ConnectAsync() As Task
@@ -148,6 +154,7 @@ Partial Public Class MainForm
                     Await _server.StartAsync(CancellationToken.None)
                 End If
                 _set.Url = _server.LocalUrl : _set.ApiKey = _server.ApiKey
+                Await ApplyProxyAsync()
             End If
             If _set.Url = "" Then
                 lConn.ForeColor = Ui.Tan
@@ -288,7 +295,7 @@ Partial Public Class MainForm
         bAll.Enabled = busy OrElse (_set.Items.Count > 0 AndAlso _client IsNot Nothing)
         bAll.Text = If(busy, L("Stop", "Διακοπή"), L("Search all", "Αναζήτηση όλων"))
         bRemove.Enabled = Not _discover AndAlso Current IsNot Nothing AndAlso Not busy
-        For Each c As Control In New Control() {bLoad, bAdd, bServer, bLang, nSeason, nEpisode, tFilter, bTabFind, bTabList, grid}
+        For Each c As Control In New Control() {bLoad, bAdd, bServer, bNet, bLang, nSeason, nEpisode, tFilter, bTabFind, bTabList, grid}
             c.Enabled = Not busy
         Next
     End Sub
@@ -459,6 +466,7 @@ Partial Public Class MainForm
             d.ShowDialog(Me)
         End Using
         SaveNow()
+        If NetEngine.Detached <> WantDetached() Then Await StartNetAsync(False)
         Await ConnectAsync()
     End Sub
 
@@ -482,7 +490,7 @@ Partial Public Class MainForm
         _closing = True
         _cts?.Cancel()
         SaveNow()
-        If Program.Restart OrElse _set.KeepServer OrElse Not _set.UsePortable OrElse Not _server.IsInstalled OrElse e.CloseReason = CloseReason.WindowsShutDown Then Return
+        If Program.Restart OrElse Program.NextExe <> "" OrElse _set.KeepServer OrElse Not _set.UsePortable OrElse Not _server.IsInstalled OrElse e.CloseReason = CloseReason.WindowsShutDown Then Return
         e.Cancel = True
         Enabled = False : lConn.Text = L("Stopping Prowlarr…", "Σταματά το Prowlarr…")
         Try

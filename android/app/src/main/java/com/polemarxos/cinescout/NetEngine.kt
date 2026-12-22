@@ -1,0 +1,132 @@
+package com.polemarxos.cinescout
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.Base64
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+
+/** code: start, wgconfig, wgendpoint, novideo, space, torrent */
+class NetException(val code: String, detail: String = "") : IOException(detail)
+
+/**
+ * Runs the bundled network engine. With WireGuard on, everything that leaves the app goes through
+ * its tunnel; there is no other way out, so when the tunnel is down requests fail.
+ */
+object NetEngine {
+    var program = ""
+    var folder = File("")
+    @Volatile var wireGuard = ""; private set
+    val on: Boolean get() = wireGuard.isNotEmpty()
+
+    private val lock = Mutex()
+    @Volatile private var process: Process? = null
+    @Volatile private var base = ""
+
+    fun setUp(c: Context) {
+        if (program.isEmpty()) program = File(c.applicationInfo.nativeLibraryDir, "libcinescoutnet.so").path
+        folder = File(c.cacheDir, "stream")
+        wireGuard = c.getSharedPreferences("network", 0).let { if (it.getBoolean("on", false)) it.getString("wg", "") ?: "" else "" }
+    }
+
+    /** Empty text = normal connection. The engine starts again when it is next needed. */
+    suspend fun use(text: String) = lock.withLock { withContext(Dispatchers.IO) { end(); wireGuard = text } }
+
+    private fun end() {
+        val p = process ?: return
+        process = null
+        try { p.outputStream.close() } catch (_: IOException) { }
+        if (!p.waitFor(4, TimeUnit.SECONDS)) p.destroyForcibly()
+    }
+
+    suspend fun ensure(): String = lock.withLock {
+        withContext(Dispatchers.IO) {
+            if (process?.isAlive == true) return@withContext base
+            end()
+            folder.deleteRecursively(); folder.mkdirs()
+            val token = UUID.randomUUID().toString().replace("-", "")
+            val p = try {
+                ProcessBuilder(program).directory(folder).redirectError(File("/dev/null")).apply { environment()["TMPDIR"] = folder.path; environment()["HOME"] = folder.path }.start()
+            } catch (e: IOException) { throw NetException("start", e.message ?: "") }
+            try {
+                val c = JSONObject().put("token", token).put("data", folder.path).put("mode", if (on) "wireguard" else "direct").put("wireguard", wireGuard)
+                p.outputStream.write((c.toString() + "\n").toByteArray()); p.outputStream.flush()
+                val r = JSONObject(p.inputStream.bufferedReader().readLine() ?: throw NetException("start"))
+                if (r.has("error")) throw NetException(r.getString("error"), r.optString("detail"))
+                base = "http://127.0.0.1:${r.getInt("port")}/$token"
+                process = p
+                base
+            } catch (e: Exception) {
+                p.destroyForcibly()
+                throw if (e is NetException) e else NetException("start", e.message ?: "")
+            }
+        }
+    }
+
+    /** Addresses inside the home are reached directly. */
+    fun isHome(host: String): Boolean {
+        val h = host.trim('[', ']').lowercase()
+        if (h == "::1" || h.startsWith("fe80:") || Regex("f[cd][0-9a-f]{2}:.*").matches(h)) return true
+        if (':' in h) return false
+        val b = h.split('.').map { it.toIntOrNull() }
+        if (b.size != 4 || b.any { it == null }) return '.' !in h || h.endsWith(".local")
+        return b[0] == 127 || b[0] == 10 || (b[0] == 172 && b[1]!! in 16..31) || (b[0] == 192 && b[1] == 168) || (b[0] == 169 && b[1] == 254)
+    }
+
+    /** The address to really open for this one: itself, or the engine that brings it through the tunnel. */
+    suspend fun route(url: String, follow: Boolean = true): String =
+        if (!on || isHome(URL(url).host)) url else ensure() + "/fetch?" + (if (follow) "" else "follow=0&") + "url=" + URLEncoder.encode(url, "UTF-8")
+
+    private suspend fun call(method: String, path: String, body: String? = null, wait: Int = 35_000): JSONObject {
+        val b = ensure()
+        return runInterruptible(Dispatchers.IO) {
+            val c = URL(b + path).openConnection() as HttpURLConnection
+            try {
+                c.requestMethod = method; c.connectTimeout = 5000; c.readTimeout = wait
+                if (body != null) { c.doOutput = true; c.outputStream.use { it.write(body.toByteArray()) } }
+                val ok = c.responseCode == 200
+                val j = try { JSONObject((if (ok) c.inputStream else c.errorStream).use { String(it.readBytes()) }) } catch (_: JSONException) { throw NetException("start") }
+                if (!ok) throw NetException(j.optString("error"), j.optString("detail"))
+                j
+            } finally { c.disconnect() }
+        }
+    }
+
+    /** True when the VPN server answers. */
+    suspend fun up(): Boolean = call("GET", "/status").getBoolean("up")
+
+    /** The address and country that the world sees. */
+    suspend fun check(): String = call("GET", "/check").let { "${it.optString("ip")} (${it.optString("loc")})" }
+
+    /** Waits for the torrent's file list and returns the video's address and name. */
+    suspend fun open(t: Target, season: Int, episode: Int): Pair<String, String> {
+        val b = JSONObject().put("magnet", t.magnet).put("season", season).put("episode", episode).put("free", folder.usableSpace)
+        if (t.data != null) b.put("torrent", Base64.getEncoder().encodeToString(t.data))
+        val r = call("POST", "/open", b.toString(), 0)
+        return base.substringBeforeLast('/') + r.getString("path") to r.getString("file")
+    }
+
+    /** Speed in bytes, connections, percent of the video that is here. */
+    suspend fun stats(): Triple<Int, Int, Int> = call("GET", "/stats").let { Triple(it.optInt("speed"), it.optInt("peers"), it.optInt("percent")) }
+
+    /** Stops the torrent and deletes its files. Blocks: not for the main thread. */
+    fun stopWatching() {
+        if (process?.isAlive != true) return
+        try {
+            val c = URL("$base/stop").openConnection() as HttpURLConnection
+            c.requestMethod = "POST"; c.readTimeout = 10_000
+            c.responseCode; c.disconnect()
+        } catch (_: IOException) { }
+    }
+}

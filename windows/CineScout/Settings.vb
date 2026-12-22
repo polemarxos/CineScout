@@ -15,6 +15,13 @@ Public Class Settings
     Public Property StreamNoticeSeen As Boolean = False
     Public Property Discover As Boolean = True
     Public Property Positions As New Dictionary(Of String, Integer)
+    Public Property Net As NetMode = NetMode.Direct
+    Public Property NetCard As String = ""
+    Public Property WireGuard As String = ""
+    Public Property NetToken As String = ""
+    Public Property NetProxyPort As Integer
+    Public Property NetLeft As String = ""
+    Public Property ProxySet As Boolean
     Public Property Items As New List(Of MediaItem)
 
     Private Shared ReadOnly Opt As New JsonSerializerOptions With {.WriteIndented = True}

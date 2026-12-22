@@ -104,6 +104,7 @@ Public Class CoreTests
             Assert.Equal(0, Await c.CountAsync("indexer", CancellationToken.None))
             Assert.Equal(0, Await c.CountAsync("downloadclient", CancellationToken.None))
             Await SearchThroughRealProwlarr(s, c)
+            Await ProwlarrUsesTheProxy(s, c)
         End Using
         Using h As New Net.Http.HttpClient(New Net.Http.HttpClientHandler With {.AllowAutoRedirect = False})
             Dim page = Await h.GetAsync(s.LocalUrl & "/")
@@ -182,50 +183,123 @@ Public Class CoreTests
     End Sub
 
     <Fact>
-    Public Sub EpisodeFileIsPicked()
-        Dim f As New List(Of (Path As String, Length As Long)) From {("Show/Show.S01E03.mkv", 5), ("Show/Show.S01E13.mkv", 9), ("Show/Show.S01E01.mkv", 7), ("Show/readme.txt", 99)}
-        Assert.Equal(0, VideoFiles.Pick(f, 1, 3)) : Assert.Equal(2, VideoFiles.Pick(f, 1, 1)) : Assert.Equal(1, VideoFiles.Pick(f, 0, 0)) : Assert.Equal(-1, VideoFiles.Pick(f, 1, 7))
-        Assert.Equal(1, VideoFiles.Pick(New List(Of (Path As String, Length As Long)) From {("a/01 - x.avi", 5), ("a/02 - y.avi", 4)}, 1, 2))
-        Assert.Equal(-1, VideoFiles.Pick(New List(Of (Path As String, Length As Long)) From {("a.exe", 5)}, 0, 0))
+    Public Sub HomeAddresses()
+        For Each h In {"127.0.0.1", "localhost", "192.168.1.5", "10.1.2.3", "172.20.0.1", "[::1]", "nas", "pc.local"}
+            Assert.True(NetEngine.IsHome(h), h)
+        Next
+        For Each h In {"1.1.1.1", "172.32.0.1", "example.org", "192.169.1.1"}
+            Assert.False(NetEngine.IsHome(h), h)
+        Next
     End Sub
 
-    ''' <summary>A real transfer between two torrent programs on this computer, read through the player's address.</summary>
-    <Theory>
-    <InlineData(False)>
-    <InlineData(True)>
-    Public Async Function StreamsFromAnotherPeer(magnet As Boolean) As Task
-        Dim root = Directory.CreateTempSubdirectory("cs-stream").FullName
-        Dim src = Path.Combine(root, "seed", "Film") : Directory.CreateDirectory(src)
-        Dim video(12_345_678) As Byte
-        Call New Random(5).NextBytes(video)
-        File.WriteAllBytes(Path.Combine(src, "film.mkv"), video) : File.WriteAllText(Path.Combine(src, "info.txt"), "hello")
-        Dim tf = Path.Combine(root, "t.torrent")
-        Await New MonoTorrent.TorrentCreator(MonoTorrent.TorrentType.V1Only).CreateAsync(New MonoTorrent.TorrentFileSource(src), tf)
-        Dim t = Await MonoTorrent.Torrent.LoadAsync(tf)
-        Dim es As New MonoTorrent.Client.EngineSettingsBuilder With {.CacheDirectory = Path.Combine(root, "c"), .AllowPortForwarding = False, .AllowLocalPeerDiscovery = False, .DhtEndPoint = Nothing}
-        Dim port = PortableServer.FreePort(41000 + If(magnet, 100, 0))
-        es.ListenEndPoints.Clear() : es.ListenEndPoints("ipv4") = New IPEndPoint(IPAddress.Loopback, port)
-        Using seed As New MonoTorrent.Client.ClientEngine(es.ToSettings())
-            Dim sm = Await seed.AddAsync(t, Path.Combine(root, "seed"))
-            Await sm.HashCheckAsync(True)
-            Dim s As New StreamSession(Path.Combine(root, "play"))
-            Await s.PrepareAsync(If(magnet, New DownloadTarget With {.Magnet = "magnet:?xt=urn:btih:" & t.InfoHashes.V1.ToHex()}, New DownloadTarget With {.Data = File.ReadAllBytes(tf)}))
-            Await s.Manager.AddPeerAsync(New MonoTorrent.PeerInfo(New Uri($"ipv4://127.0.0.1:{port}")))
-            Using cts As New CancellationTokenSource(60000), h As New Net.Http.HttpClient()
-                Dim url = Await s.OpenAsync(0, 0, cts.Token)
-                Assert.Equal("film.mkv", s.FileName)
-                Dim req As New Net.Http.HttpRequestMessage(Net.Http.HttpMethod.Get, url)
-                req.Headers.Range = New Net.Http.Headers.RangeHeaderValue(video.Length - 70000, Nothing)
-                Dim tail = Await h.SendAsync(req, cts.Token)
-                Assert.Equal(HttpStatusCode.PartialContent, tail.StatusCode)
-                Assert.Equal(video.AsSpan(video.Length - 70000).ToArray(), Await tail.Content.ReadAsByteArrayAsync(cts.Token))
-                Assert.Equal(System.Security.Cryptography.SHA256.HashData(video), System.Security.Cryptography.SHA256.HashData(Await h.GetByteArrayAsync(url, cts.Token)))
-                Assert.Equal(HttpStatusCode.NotFound, (Await h.GetAsync(url.Replace("/video", "x/video"), cts.Token)).StatusCode)
-            End Using
-            Await s.CloseAsync()
-            Assert.Empty(Directory.GetDirectories(Path.Combine(root, "play")))
-            Await seed.StopAllAsync()
-        End Using
-        Directory.Delete(root, True)
+    Private Shared Function EnginePath() As String
+        Dim name = If(OperatingSystem.IsWindows(), "windows\CineScout\tools\cinescout-net.exe", "net/build/cinescout-net")
+        Dim d = New DirectoryInfo(AppContext.BaseDirectory)
+        While d IsNot Nothing AndAlso Not Directory.Exists(Path.Combine(d.FullName, "windows", "CineScout"))
+            d = d.Parent
+        End While
+        Return Path.Combine(d.FullName, name)
     End Function
+
+    ''' <summary>The engine is started like the app does it; the chosen card is this computer's own loopback.</summary>
+    <Fact>
+    Public Async Function EngineStartsBindsAndBlocks() As Task
+        NetEngine.ExePath = EnginePath()
+        Dim lo = NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().First(Function(n) n.NetworkInterfaceType = NetworkInformation.NetworkInterfaceType.Loopback).Name
+        Dim data = Directory.CreateTempSubdirectory("cs-net").FullName
+        Try
+            Await NetEngine.StartAsync(NetMode.Direct, "", "", data, False)
+            Assert.True((Await NetEngine.StatusAsync()).Up)
+            Dim e = Await Assert.ThrowsAsync(Of NetException)(Function() NetEngine.OpenAsync(New DownloadTarget With {.Data = {1, 2, 3}}, 0, 0, 0, Nothing, CancellationToken.None))
+            Assert.Equal("torrent", e.Code)
+            Await NetEngine.StartAsync(NetMode.NetworkCard, lo, "", data, False)
+            Assert.True((Await NetEngine.StatusAsync()).Up)
+            Using h As New Net.Http.HttpClient(NetEngine.Handler()) With {.Timeout = TimeSpan.FromSeconds(40)}
+                ' Loopback leads nowhere, so a public address must fail even though this computer is online.
+                Dim r = Await Record.ExceptionAsync(Async Function()
+                                                        Dim x = Await h.GetAsync("http://1.1.1.1/")
+                                                        x.EnsureSuccessStatusCode()
+                                                    End Function)
+                Assert.IsType(Of Net.Http.HttpRequestException)(r)
+                Assert.Contains("502", r.Message)
+                Await NetEngine.StopAsync()
+                Assert.IsType(Of Net.Http.HttpRequestException)(Await Record.ExceptionAsync(Function() h.GetAsync("http://1.1.1.1/")))
+            End Using
+            Assert.Equal("interface", (Await Assert.ThrowsAsync(Of NetException)(Function() NetEngine.StartAsync(NetMode.NetworkCard, "no such card", "", data, False))).Code)
+            Assert.Equal("wgconfig", (Await Assert.ThrowsAsync(Of NetException)(Function() NetEngine.StartAsync(NetMode.WireGuard, "", "[Interface]", data, False))).Code)
+        Finally
+            NetEngine.Mode = NetMode.Direct
+        End Try
+        Await NetEngine.StopAsync()
+    End Function
+
+    ''' <summary>A name that exists nowhere: only a request that goes to the proxy can carry it.</summary>
+    Private Shared Async Function ProwlarrUsesTheProxy(s As PortableServer, c As ProwlarrClient) As Task
+        Dim l As New Sockets.TcpListener(IPAddress.Loopback, 0) : l.Start()
+        Dim port = CType(l.LocalEndpoint, IPEndPoint).Port, got As New List(Of String)
+        Dim fake = Task.Run(Async Function()
+                                Do
+                                    Dim t As Sockets.TcpClient
+                                    Try
+                                        t = Await l.AcceptTcpClientAsync()
+                                    Catch ex As Exception
+                                        Return
+                                    End Try
+                                    Using t
+                                        Dim b(8191) As Byte
+                                        Dim n = Await t.GetStream().ReadAsync(b)
+                                        Dim head = Text.Encoding.ASCII.GetString(b, 0, n)
+                                        SyncLock got
+                                            got.Add(head)
+                                        End SyncLock
+                                        Dim a = If(head.Contains("Proxy-Authorization"), "HTTP/1.1 502 Bad Gateway", "HTTP/1.1 407 Proxy Authentication Required" & vbCrLf & "Proxy-Authenticate: Basic realm=""x""")
+                                        Await t.GetStream().WriteAsync(Text.Encoding.ASCII.GetBytes(a & vbCrLf & "Content-Length: 0" & vbCrLf & "Connection: close" & vbCrLf & vbCrLf))
+                                    End Using
+                                Loop
+                            End Function)
+        Await c.SetProxyAsync(True, port, "secret-token", CancellationToken.None)
+        Using h As New Net.Http.HttpClient()
+            h.DefaultRequestHeaders.Add("X-Api-Key", s.ApiKey)
+            Dim schema = Text.Json.Nodes.JsonNode.Parse(Await h.GetStringAsync(s.LocalUrl & "/api/v1/indexer/schema")).AsArray()
+            Dim ix = schema.First(Function(n) n("implementation").ToString() = "Torznab" AndAlso n("name").ToString().Contains("Generic")).DeepClone().AsObject()
+            ix("name") = "Far" : ix("enable") = True : ix("appProfileId") = 1 : ix("priority") = 25
+            For Each f In ix("fields").AsArray()
+                If f("name").ToString() = "baseUrl" Then f("value") = "http://indexer.invalid"
+                If f("name").ToString() = "apiPath" Then f("value") = "/api"
+            Next
+            Await h.PostAsync(s.LocalUrl & "/api/v1/indexer", New Net.Http.StringContent(ix.ToJsonString(), Text.Encoding.UTF8, "application/json"))
+        End Using
+        SyncLock got
+            Assert.Contains(got, Function(x) x.StartsWith("GET http://indexer.invalid/") AndAlso x.Contains("Proxy-Authorization: Basic " & Convert.ToBase64String(Text.Encoding.ASCII.GetBytes("cinescout:secret-token"))))
+        End SyncLock
+        Await c.SetProxyAsync(False, 0, "", CancellationToken.None)
+        l.Stop()
+        Await fake
+    End Function
+
+    <Fact>
+    Public Sub UpdatesAreRecognised()
+        Dim j = Function(v As String, host As String) $"{{""tag_name"":""v{v}"",""body"":""x"",""assets"":[{{""name"":""{Updater.Asset}"",""browser_download_url"":""{host}/{Updater.Asset}""}},{{""name"":""SHA256SUMS.txt"",""browser_download_url"":""{host}/SHA256SUMS.txt""}}]}}"
+        Dim ours = "https://github.com/polemarxos/CineScout/releases/download/v"
+        Assert.Equal(New Version(1, 10, 0), Updater.Parse(j("1.10.0", ours), New Version(1, 9, 2, 0)).Version)
+        Assert.Null(Updater.Parse(j("1.2.0", ours), New Version(1, 2, 0, 0))) : Assert.Null(Updater.Parse(j("1.1.9", ours), New Version(1, 2, 0, 0)))
+        Assert.Null(Updater.Parse(j("9.0.0", "https://example.org"), New Version(1, 2, 0, 0)))
+        Dim h As New String("a"c, 64)
+        Assert.Equal(h, Updater.SumOf(New String("b"c, 64) & "  other" & vbLf & h & "  " & Updater.Asset & vbLf, Updater.Asset))
+    End Sub
+
+    <Fact>
+    Public Sub UpdateKeepsListAndProwlarr()
+        Dim root = Directory.CreateTempSubdirectory("cs-up").FullName
+        Dim put = Sub(p As String, t As String)
+                      Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(root, p))) : File.WriteAllText(Path.Combine(root, p), t)
+                  End Sub
+        put("app/CineScout.exe", "old") : put("app/data/cinescout.json", "my list") : put("app/tools/Prowlarr-data/config.xml", "my key") : put("app/tools/cinescout-net.exe", "old")
+        put("new/CineScout.exe", "new") : put("new/tools/cinescout-net.exe", "new") : put("new/libvlc/a.dll", "new") : put("new/data/cinescout.json", "wrong")
+        Updater.Replace(Path.Combine(root, "new"), Path.Combine(root, "app"))
+        Dim read = Function(p As String) File.ReadAllText(Path.Combine(root, "app", p))
+        Assert.Equal({"new", "my list", "my key", "new", "new"}, {read("CineScout.exe"), read("data/cinescout.json"), read("tools/Prowlarr-data/config.xml"), read("tools/cinescout-net.exe"), read("libvlc/a.dll")})
+        Assert.Empty(Directory.GetFiles(root, "*.new", SearchOption.AllDirectories))
+        Directory.Delete(root, True)
+    End Sub
 End Class
