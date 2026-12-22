@@ -7,10 +7,11 @@ Public Class ServerForm
 
     Private ReadOnly _set As Settings
     Private ReadOnly _srv As PortableServer
+    Private ReadOnly _phone As Action(Of Form)
     Private _busy As Boolean
 
     Private ReadOnly lState As Label = Ui.Lbl("", Ui.Dim2), lMsg As Label = Ui.Lbl("", Ui.Dim2), lTest As Label = Ui.Lbl("", Ui.Dim2)
-    Private ReadOnly bInstall, bStart, bOpen, bPhone, bFire, bPass, bImport, bBackup As Button
+    Private ReadOnly bInstall, bStart, bOpen, bPhone, bPass, bImport, bBackup As Button
     Private ReadOnly cLan, cStart, cKeep As CheckBox
     Private ReadOnly tUrl As TextBox = Ui.Txt(300), tKey As TextBox = Ui.Txt(300)
     Private ReadOnly tUser As TextBox = Ui.Txt(220), tPass As TextBox = Ui.Txt(220)
@@ -18,8 +19,8 @@ Public Class ServerForm
     Private ReadOnly bar As New ProgressBar With {.Width = 640, .Height = 10, .Visible = False, .Margin = New Padding(0, 4, 0, 8)}
     Private _running As Boolean
 
-    Public Sub New(s As Settings, srv As PortableServer)
-        _set = s : _srv = srv
+    Public Sub New(s As Settings, srv As PortableServer, phone As Action(Of Form))
+        _phone = phone : _set = s : _srv = srv
         Ui.Dress(Me)
         Text = L("Prowlarr server", "Διακομιστής Prowlarr")
         FormBorderStyle = FormBorderStyle.FixedDialog : MaximizeBox = False : MinimizeBox = False : StartPosition = FormStartPosition.CenterParent
@@ -32,7 +33,6 @@ Public Class ServerForm
         bPass = Ui.Btn(L("New password", "Νέος κωδικός"), AddressOf PassClick)
         bImport = Ui.Btn(L("Import settings…", "Εισαγωγή ρυθμίσεων…"), AddressOf ImportClick)
         bBackup = Ui.Btn(L("Save backup…", "Αποθήκευση αντιγράφου…"), AddressOf BackupClick)
-        bFire = Ui.Btn(L("Allow in firewall", "Άδεια στο τείχος προστασίας"), AddressOf FireClick)
         cLan = Ui.Chk(L("Allow phones and other devices in my home network", "Να συνδέονται κινητά και άλλες συσκευές του σπιτιού"), srv.IsInstalled AndAlso srv.LanAllowed)
         cStart = Ui.Chk(L("Start Prowlarr together with CineScout", "Εκκίνηση του Prowlarr μαζί με το CineScout"), s.StartServer)
         cKeep = Ui.Chk(L("Keep Prowlarr running when I close CineScout", "Το Prowlarr να μένει ανοιχτό όταν κλείνω το CineScout"), s.KeepServer)
@@ -53,7 +53,7 @@ Public Class ServerForm
         Dim line As New Panel With {.Height = 1, .Width = 640, .BackColor = Ui.Line, .Margin = New Padding(0, 8, 0, 10)}
         Dim t = Ui.Stack(
             Ui.Lbl(L("Portable Prowlarr on this computer", "Portable Prowlarr σε αυτόν τον υπολογιστή"), size:=12, bold:=True), intro, lState,
-            Ui.Flow(bInstall, bStart, bOpen, bPhone), bar, cLan, cStart, cKeep, Ui.Flow(bBackup, bImport, bPass, bFire), lMsg, pLogin, line,
+            Ui.Flow(bInstall, bStart, bOpen, bPhone), bar, cLan, cStart, cKeep, Ui.Flow(bBackup, bImport, bPass), lMsg, pLogin, line,
             Ui.Lbl(L("Or a Prowlarr that already runs", "Ή ένα Prowlarr που ήδη τρέχει"), size:=12, bold:=True),
             Ui.Flow(Ui.Lbl(L("Address", "Διεύθυνση")), tUrl), Ui.Flow(Ui.Lbl(L("API key", "Κλειδί API")), tKey),
             Ui.Flow(Ui.Btn(L("Test and use", "Δοκιμή και χρήση"), AddressOf TestClick), Ui.Btn(L("Close", "Κλείσιμο"), Sub() Close())), lTest)
@@ -89,8 +89,7 @@ Public Class ServerForm
             c.Enabled = _running AndAlso Not _busy
         Next
         bImport.Enabled = i AndAlso Not _busy : bBackup.Enabled = bImport.Enabled
-        bPhone.Enabled = _running AndAlso _srv.LanAllowed AndAlso Not _busy
-        bFire.Enabled = i AndAlso _srv.LanAllowed AndAlso Not _busy
+        bPhone.Enabled = _running AndAlso Not _busy
     End Sub
 
     Private Sub Say(t As String, Optional c As Color? = Nothing)
@@ -251,29 +250,21 @@ Public Class ServerForm
                 _srv.SetLan(allow)
                 If was Then Await _srv.StartAsync(CancellationToken.None)
             End Function)
-        If allow AndAlso _srv.LanAllowed Then Say(L("If Windows asks, allow access on private networks. If the phone can't connect, press Allow in firewall.", "Αν ρωτήσουν τα Windows, επίτρεψε την πρόσβαση σε ιδιωτικά δίκτυα. Αν δεν συνδέεται το κινητό, πάτησε «Άδεια στο τείχος προστασίας»."), Ui.Tan)
+        If allow AndAlso _srv.LanAllowed Then Say(L("If Windows asks, allow access on private networks. Then press Connect phone.", "Αν ρωτήσουν τα Windows, επίτρεψε την πρόσβαση σε ιδιωτικά δίκτυα. Μετά πάτησε «Σύνδεση κινητού»."), Ui.Tan)
     End Sub
 
-    ''' <summary>The only step that needs administrator rights, and only if the user presses it.</summary>
-    Private Sub FireClick(o As Object, e As EventArgs)
-        Try
-            Dim cmd = "/c netsh advfirewall firewall delete rule name=""CineScout Prowlarr"" & netsh advfirewall firewall add rule name=""CineScout Prowlarr"" dir=in action=allow protocol=TCP localport=" & _srv.Port & " profile=private remoteip=localsubnet"
-            Using p = Process.Start(New ProcessStartInfo("cmd.exe", cmd) With {.UseShellExecute = True, .Verb = "runas", .WindowStyle = ProcessWindowStyle.Hidden})
-                p.WaitForExit(15000)
-                Dim ok = p.HasExited AndAlso p.ExitCode = 0
-                Say(If(ok, L("Allowed for your private home network.", "Επιτράπηκε για το ιδιωτικό δίκτυο του σπιτιού."), L("The rule was not added.", "Ο κανόνας δεν προστέθηκε.")), If(ok, Ui.Good, Ui.Bad))
-            End Using
-        Catch ex As Win32Exception
-            Say(L("Cancelled. Nothing changed.", "Ακυρώθηκε. Δεν άλλαξε τίποτα."), Ui.Tan)
-        End Try
-    End Sub
-
-    Private Sub PhoneClick(o As Object, e As EventArgs)
-        Dim url = _srv.LanUrl()
-        If url = "" Then Say(L("This computer has no home network connection.", "Ο υπολογιστής δεν έχει σύνδεση στο δίκτυο του σπιτιού."), Ui.Bad) : Return
-        Using f As New PhoneForm(url, _srv.ApiKey)
-            f.ShowDialog(Me)
-        End Using
+    Private Async Sub PhoneClick(o As Object, e As EventArgs)
+        If Not _srv.LanAllowed Then
+            If MessageBox.Show(Me, L("For searches from the phone, Prowlarr has to be open to the devices of your home. It still asks for its key. Open it?", "Για αναζητήσεις από το κινητό, το Prowlarr πρέπει να είναι ανοιχτό στις συσκευές του σπιτιού. Ζητά πάντα το κλειδί του. Να ανοίξει;"),
+                               "CineScout", MessageBoxButtons.YesNo, MessageBoxIcon.Question) = DialogResult.Yes AndAlso
+                Not Await Work(L("Restarting Prowlarr…", "Επανεκκίνηση του Prowlarr…"),
+                    Async Function()
+                        Await _srv.StopAsync()
+                        _srv.SetLan(True)
+                        Await _srv.StartAsync(CancellationToken.None)
+                    End Function) Then Return
+        End If
+        _phone(Me)
     End Sub
 
     Private Async Sub TestClick(o As Object, e As EventArgs)
@@ -297,7 +288,7 @@ Public Class ServerForm
     Friend Sub Demo()
         lState.Text = L("Running at ", "Τρέχει στο ") & "http://127.0.0.1:9696" : lState.ForeColor = Ui.Good
         bInstall.Text = L("Update Prowlarr", "Ενημέρωση Prowlarr") : bStart.Text = L("Stop", "Διακοπή") : cLan.Checked = True
-        For Each c As Control In New Control() {bInstall, bStart, bOpen, bPhone, bPass, bImport, bBackup, bFire, cLan, cStart, cKeep}
+        For Each c As Control In New Control() {bInstall, bStart, bOpen, bPhone, bPass, bImport, bBackup, cLan, cStart, cKeep}
             c.Enabled = True
         Next
         ShowLogin("example-only")
@@ -307,23 +298,42 @@ End Class
 Public Class PhoneForm
     Inherits Form
 
-    Public Sub New(url As String, key As String)
+    Private ReadOnly lMsg As Label = Ui.Lbl("", Ui.Dim2)
+
+    Public Sub New(code As String, ip As String, server As Boolean, ports As List(Of Integer))
         Ui.Dress(Me)
         Text = L("Connect phone", "Σύνδεση κινητού")
         FormBorderStyle = FormBorderStyle.FixedDialog : MaximizeBox = False : MinimizeBox = False : StartPosition = FormStartPosition.CenterParent
-        AutoSize = True : AutoSizeMode = AutoSizeMode.GrowAndShrink
-        Dim code = Pairing.Create(url, key)
         Dim img As Image
         Using g As New QRCodeGenerator(), d = g.CreateQrCode(code, QRCodeGenerator.ECCLevel.M)
             img = Image.FromStream(New MemoryStream(New PngByteQRCode(d).GetGraphic(8)))
         End Using
-        Dim how = Ui.Lbl(L("In CineScout on the phone: Server, Scan QR code. The phone must be on the same Wi-Fi.", "Στο CineScout του κινητού: Διακομιστής, Σάρωση QR. Το κινητό πρέπει να είναι στο ίδιο Wi-Fi."))
-        how.MaximumSize = New Size(340, 0)
-        Dim warn = Ui.Lbl(L("The code contains the key of your server. Don't share a picture of it.", "Ο κωδικός περιέχει το κλειδί του διακομιστή σου. Μη μοιράζεσαι φωτογραφία του."), Ui.Tan)
-        warn.MaximumSize = New Size(340, 0)
-        Dim s = Ui.Stack(how, New PictureBox With {.Image = img, .SizeMode = PictureBoxSizeMode.Zoom, .Size = New Size(340, 340), .BackColor = Color.White}, Ui.Lbl(url, Ui.Dim2), warn,
-            Ui.Flow(Ui.Btn(L("Copy code", "Αντιγραφή κωδικού"), Sub() Clipboard.SetText(code)), Ui.Btn(L("Close", "Κλείσιμο"), Sub() Close(), True)))
+        Dim how = Ui.Lbl(L("In CineScout on the phone: Settings, Scan QR code. The phone must be on the same Wi-Fi.", "Στο CineScout του κινητού: Ρυθμίσεις, Σάρωση QR. Το κινητό πρέπει να είναι στο ίδιο Wi-Fi.") & vbCrLf &
+            If(server, L("It connects the searches and the sync.", "Συνδέει τις αναζητήσεις και τον συγχρονισμό."), L("It connects only the sync, because Prowlarr is not open to the home network.", "Συνδέει μόνο τον συγχρονισμό, γιατί το Prowlarr δεν είναι ανοιχτό στο δίκτυο του σπιτιού.")))
+        Dim warn = Ui.Lbl(L("The code contains your keys. Don't share a picture of it.", "Ο κωδικός περιέχει τα κλειδιά σου. Μη μοιράζεσαι φωτογραφία του."), Ui.Tan)
+        For Each x In {how, warn, lMsg}
+            x.MaximumSize = New Size(400, 0)
+        Next
+        Dim s = Ui.Stack(how, New PictureBox With {.Image = img, .SizeMode = PictureBoxSizeMode.Zoom, .Size = New Size(340, 340), .BackColor = Color.White}, warn,
+            Ui.Flow(Ui.Btn(L("Close", "Κλείσιμο"), Sub() Close(), True), Ui.Btn(L("Copy code", "Αντιγραφή κωδικού"), Sub() Clipboard.SetText(code)), Ui.Btn(L("It doesn't connect", "Δεν συνδέεται"), Sub() Allow(ports))), lMsg)
         s.Padding = New Padding(18)
         Controls.Add(s)
+        Ui.Fit(Me, s)
+    End Sub
+
+    ''' <summary>The only step that needs administrator rights, and only if the user presses it.</summary>
+    Private Sub Allow(ports As List(Of Integer))
+        If ports.Count = 0 OrElse MessageBox.Show(Me, L("Let devices of your home network reach CineScout through the Windows firewall? Windows will ask for your permission.", "Να επιτρέπεται στις συσκευές του σπιτιού να βρίσκουν το CineScout μέσα από το τείχος προστασίας; Τα Windows θα ζητήσουν την άδειά σου."), "CineScout", MessageBoxButtons.YesNo, MessageBoxIcon.Question) <> DialogResult.Yes Then Return
+        Try
+            Dim cmd = "/c netsh advfirewall firewall delete rule name=""CineScout Prowlarr"" & netsh advfirewall firewall add rule name=""CineScout Prowlarr"" dir=in action=allow protocol=TCP localport=" & String.Join(",", ports) & " profile=private remoteip=localsubnet"
+            Using p = Process.Start(New ProcessStartInfo("cmd.exe", cmd) With {.UseShellExecute = True, .Verb = "runas", .WindowStyle = ProcessWindowStyle.Hidden})
+                p.WaitForExit(15000)
+                Dim ok = p.HasExited AndAlso p.ExitCode = 0
+                lMsg.ForeColor = If(ok, Ui.Good, Ui.Bad)
+                lMsg.Text = If(ok, L("Allowed for your private home network. If it still fails, set this Wi-Fi as Private in Windows.", "Επιτράπηκε για το ιδιωτικό δίκτυο του σπιτιού. Αν πάλι δεν γίνεται, όρισε αυτό το Wi-Fi ως Ιδιωτικό στα Windows."), L("The rule was not added.", "Ο κανόνας δεν προστέθηκε."))
+            End Using
+        Catch ex As Win32Exception
+            lMsg.ForeColor = Ui.Tan : lMsg.Text = L("Cancelled. Nothing changed.", "Ακυρώθηκε. Δεν άλλαξε τίποτα.")
+        End Try
     End Sub
 End Class

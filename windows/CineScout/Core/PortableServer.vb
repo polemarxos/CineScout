@@ -259,7 +259,7 @@ End Class
 
 ''' <summary>The code in the QR picture: cinescout://pair?u=address&amp;k=key</summary>
 Public Module Pairing
-    Public Function Create(url As String, key As String) As String
-        Return "cinescout://pair?u=" & Uri.EscapeDataString(url) & "&k=" & Uri.EscapeDataString(key)
+    Public Function Create(url As String, key As String, Optional sync As String = "", Optional syncKey As String = "") As String
+        Return "cinescout://pair?" & String.Join("&", {("u", url), ("k", If(url = "", "", key)), ("s", sync), ("sk", If(sync = "", "", syncKey))}.Where(Function(x) x.Item2 <> "").Select(Function(x) x.Item1 & "=" & Uri.EscapeDataString(x.Item2)))
     End Function
 End Module

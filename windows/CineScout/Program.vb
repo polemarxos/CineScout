@@ -25,6 +25,7 @@ Public Module Program
         Application.SetCompatibleTextRenderingDefault(False)
         If args.Length >= 2 AndAlso args(0) = "--screenshots" Then Screenshots(args(1)) : Return
         If args.Length >= 3 AndAlso args(0) = "--play-selftest" Then Environment.ExitCode = PlaySelfTest(args(1), args(2)) : Return
+        If args.Length >= 3 AndAlso args(0) = "--cast-selftest" Then Environment.ExitCode = CastSelfTest(args(1), args(2), If(args.Length > 3, args(3), "")) : Return
         If args.Length >= 3 AndAlso args(0) = "--finish-update" Then FinishUpdate(args(1), args(2), args.Length < 4) : Return
         Dim mine As Boolean
         Using m As New Mutex(True, "CineScout-" & Convert.ToHexString(Security.Cryptography.SHA256.HashData(Text.Encoding.UTF8.GetBytes(AppContext.BaseDirectory.ToLowerInvariant()))).Substring(0, 16), mine)
@@ -158,7 +159,11 @@ Public Module Program
             Dim found As New Dictionary(Of MediaItem, List(Of Release)) From {{it, best}}
             Const Conn = "Prowlarr 3.2.1.5871 · 5 indexers"
             it.ImdbId = wall(0).Imdb
-            Using f As New MainForm(New Settings With {.Discover = True})
+            Dim before As New List(Of ContinueEntry) From {
+                New ContinueEntry With {.Item = Library.Copy(s.Items(1)), .At = 2900, .Length = 5760, .[When] = Date.UtcNow},
+                New ContinueEntry With {.Item = Library.Copy(s.Items(4), 1, 4), .[When] = Date.UtcNow.AddDays(-1)},
+                New ContinueEntry With {.Item = Library.Copy(s.Items(6)), .At = 1300, .Length = 4600, .[When] = Date.UtcNow.AddDays(-2)}}
+            Using f As New MainForm(New Settings With {.Discover = True, .Continues = before})
                 f.DemoMode() : f.Show() : Pump(500) : f.Demo(found, Conn, wall) : f.DemoNet() : Pump(300) : Snap(f, Path.Combine(dir, "discover-" & tag & ".png"))
             End Using
             it.ImdbId = ""
@@ -185,7 +190,7 @@ Public Module Program
                 g.Clear(Color.FromArgb(24, 34, 46)) : g.DrawImage(Ui.Picture(), 440, 130, 400, 400)
                 f.Show() : f.Demo(b) : Pump(300) : Snap(f, Path.Combine(dir, "player-" & tag & ".png"))
             End Using
-            Using f As New ServerForm(New Settings(), New PortableServer(Path.Combine(dir, "none")))
+            Using f As New ServerForm(New Settings(), New PortableServer(Path.Combine(dir, "none")), Sub(w) Return)
                 f.Show() : Pump(300) : f.Demo() : Pump(200) : Snap(f, Path.Combine(dir, "server-" & tag & ".png"))
             End Using
             Using f As New DownloadsForm(New Settings(), DemoDownloads(el), Sub(d) Return)
@@ -194,7 +199,10 @@ Public Module Program
             Using f As New NetworkForm(New Settings(), Function() Task.CompletedTask)
                 f.Show() : Pump(300) : f.Demo() : Pump(200) : Snap(f, Path.Combine(dir, "network-" & tag & ".png"))
             End Using
-            Using f As New PhoneForm("http://192.168.1.10:9696", "example")
+            Using f As New SettingsForm(New Settings With {.Language = tag, .SyncOn = True}, Sub() Return)
+                f.Show() : Pump(300) : Snap(f, Path.Combine(dir, "settings-" & tag & ".png"))
+            End Using
+            Using f As New PhoneForm(Pairing.Create("http://192.168.1.10:9696", "example"), "192.168.1.10", True, New List(Of Integer))
                 f.Show() : Pump(300) : Snap(f, Path.Combine(dir, "phone-" & tag & ".png"))
             End Using
         Next
@@ -207,6 +215,32 @@ Public Module Program
             show("The General (1926)", DownloadState.Paused, 4.1, 0.27, 0), show("Night of the Living Dead (1968)", DownloadState.Done, 5.5, 1, 0)}
         l(4).Subtitles.AddRange({"a.el.srt", "a.en.srt"})
         Return New DownloadManager(l, "")
+    End Function
+
+    ''' <summary>Used by the automatic check, next to a program that behaves like a Chromecast.</summary>
+    Private Function CastSelfTest(video As String, report As String, address As String) As Integer
+        Dim text = ""
+        Try
+            Using f As New PlayerForm(New MediaItem With {.Title = "Test"}, New Release(), Nothing, New Settings())
+                f.Show()
+                f.PlayFile(Path.GetFullPath(video))
+                For i = 1 To 200
+                    Pump(100)
+                    If f.Report().Time > 500 Then Exit For
+                Next
+                Dim t = f.CastTest(30, address)
+                While Not t.IsCompleted
+                    Pump(100)
+                End While
+                text = t.Result
+                f.Close()
+                Pump(3000)
+            End Using
+        Catch ex As Exception
+            text = ex.ToString()
+        End Try
+        File.WriteAllText(report, text)
+        Return If(text.StartsWith("tv=", StringComparison.Ordinal), 0, 1)
     End Function
 
     Private Sub Pump(ms As Integer)

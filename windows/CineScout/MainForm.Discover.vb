@@ -28,15 +28,15 @@ Partial Public Class MainForm
         lAbout.AutoSize = False : lAbout.AutoEllipsis = True : lAbout.Dock = DockStyle.Fill : lAbout.Height = 66
         lGrid.AutoSize = False : lGrid.Dock = DockStyle.Fill : lGrid.TextAlign = ContentAlignment.MiddleCenter : lGrid.BackColor = Ui.Panel
 
-        pFind = New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 1, .RowCount = 3, .Margin = New Padding(0)}
-        For Each r In {SizeType.AutoSize, SizeType.AutoSize, SizeType.Percent}
+        pFind = New TableLayoutPanel With {.Dock = DockStyle.Fill, .ColumnCount = 1, .RowCount = 4, .Margin = New Padding(0)}
+        For Each r In {SizeType.AutoSize, SizeType.AutoSize, SizeType.AutoSize, SizeType.Percent}
             pFind.RowStyles.Add(New RowStyle(r, 100))
         Next
         tFind.Dock = DockStyle.Fill : tFind.Margin = New Padding(0, 0, 0, 8)
         pFind.Controls.Add(Ui.Flow(cKind, cList, cGenre), 0, 0) : pFind.Controls.Add(tFind, 0, 1)
         Dim host As New Panel With {.Dock = DockStyle.Fill, .Margin = New Padding(0, 0, 0, 8)}
         host.Controls.Add(lGrid) : host.Controls.Add(grid)
-        pFind.Controls.Add(host, 0, 2)
+        pFind.Controls.Add(strip, 0, 2) : pFind.Controls.Add(host, 0, 3)
 
         AddHandler grid.Picked, AddressOf PosterPicked
         AddHandler grid.NeedMore, Async Sub() Await LoadCatalog(False)
@@ -144,7 +144,7 @@ Partial Public Class MainForm
         Dim it = Current, rel = Chosen
         If Not bWatch.Enabled Then Return
         If it.Kind = MediaKind.Series AndAlso (it.Season = 0 OrElse it.Episode = 0) Then Say(L("Choose an episode first.", "Διάλεξε πρώτα επεισόδιο."), True) : Return
-        If _set.Net <> NetMode.Direct AndAlso Not (Await NetEngine.StatusAsync()).Up Then Say(L("The chosen network is down, so nothing is sent. See Network.", "Το δίκτυο που διάλεξες είναι εκτός, οπότε δεν στέλνεται τίποτα. Δες το «Δίκτυο»."), True) : Return
+        If Not Await NetworkReadyAsync() Then Return
         If Not Agreed() Then Return
         Dim target As DownloadTarget = Nothing
         Await WithRelease(Async Function(r)
@@ -152,11 +152,8 @@ Partial Public Class MainForm
                               Return L("Playing: ", "Προβολή: ") & r.Title
                           End Function)
         If target Is Nothing OrElse _closing Then Return
-        Using f As New PlayerForm(it, rel, target, _set)
-            f.ShowDialog(Me)
-        End Using
-        SaveNow()
-        MarkEpisodes()
+        Await PlayAsync(Me, it, rel.Title, target)
+        If _closing Then Return
         Say(L("Ready", "Έτοιμο"))
     End Sub
 
@@ -183,7 +180,7 @@ Partial Public Class MainForm
             grid.SetPicture(posters(i).Imdb, b)
         Next
         _known(posters(0).Imdb) = results.Keys.First()
-        ShowTab(True) : grid.Choose(0)
+        ShowTab(True) : ShowStrip() : grid.Choose(0)
     End Sub
 
     Friend Sub DemoMode()

@@ -63,6 +63,7 @@ Partial Public Class MainForm
             Await ShowNet()
         End If
         _ticks += 1
+        If Not _closing AndAlso NetEngine.Running Then Await LookForEpisodesAsync()
         If _ticks Mod 6 = 0 AndAlso Not _closing Then Await HealAsync()
     End Sub
 

@@ -224,7 +224,7 @@ Public Class DownloadManager
         End Try
     End Function
 
-    ''' <summary>Greek and English, named like the video, so that every player and TV finds them.</summary>
+    ''' <summary>In the wanted languages, named like the video, so that every player and TV finds them.</summary>
     Private Async Function SubtitlesAsync() As Task
         Dim d = Items.FirstOrDefault(Function(x) x.State = DownloadState.Done AndAlso x.SubtitleTries < 6 AndAlso x.NextTry < Date.Now)
         If d Is Nothing Then Return
@@ -232,9 +232,9 @@ Public Class DownloadManager
             If Not File.Exists(d.File) Then d.SubtitleTries = 6 : Return
             Using cts As New CancellationTokenSource(45000)
                 Dim all = Await Catalog.SubtitlesAsync(d.Item, d.Release, cts.Token)
-                For Each lang In {("ell", "el"), ("eng", "en")}
-                    Dim s = all.FirstOrDefault(Function(x) x.Language = lang.Item1)
-                    Dim target = Path.Combine(Path.GetDirectoryName(d.File), Path.GetFileNameWithoutExtension(d.File) & "." & lang.Item2 & ".srt")
+                For Each lang In Catalog.SubtitleLanguages
+                    Dim s = all.FirstOrDefault(Function(x) x.Language = lang)
+                    Dim target = Path.Combine(Path.GetDirectoryName(d.File), Path.GetFileNameWithoutExtension(d.File) & "." & Languages.Ext(lang) & ".srt")
                     If s Is Nothing OrElse d.Subtitles.Contains(target) Then Continue For
                     If Not File.Exists(target) Then Await Catalog.SaveSubtitleAsync(s, target, cts.Token)
                     d.Subtitles.Add(target)

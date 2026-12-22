@@ -50,7 +50,7 @@ Public Class DownloadsForm
             Case DownloadState.Paused : Return L("Paused", "Σε παύση") & If(d.Percent > 0, $" · {d.Percent}%", "")
             Case DownloadState.Failed : Return Ui.Explain(New NetException(d.ErrorCode, d.ErrorText))
             Case DownloadState.Done
-                If d.Subtitles.Count > 0 Then Return L("Ready · subtitles: ", "Έτοιμο · υπότιτλοι: ") & String.Join(", ", d.Subtitles.Select(Function(f) If(f.EndsWith(".el.srt", StringComparison.Ordinal), L("Greek", "Ελληνικά"), L("English", "Αγγλικά"))))
+                If d.Subtitles.Count > 0 Then Return L("Ready · subtitles: ", "Έτοιμο · υπότιτλοι: ") & String.Join(", ", d.Subtitles.Select(Function(f) Languages.OfFile(f)))
                 Return If(d.SubtitleTries < 6, L("Ready · looking for subtitles…", "Έτοιμο · αναζήτηση υποτίτλων…"), L("Ready · no subtitles found", "Έτοιμο · δεν βρέθηκαν υπότιτλοι"))
         End Select
         Dim left = If(d.Speed > 20000, TimeSpan.FromSeconds((d.Size - d.Have) / d.Speed), TimeSpan.Zero)

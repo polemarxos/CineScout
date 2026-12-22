@@ -40,10 +40,11 @@ Partial Public Class MainForm
         bUpdate = Ui.Btn("", AddressOf UpdateClick, True) : bUpdate.Visible = False
         AddHandler lVersion.LinkClicked, AddressOf VersionClick
         bNet = Ui.Btn(L("Network…", "Δίκτυο…"), AddressOf NetClick)
-        bLang = Ui.Btn(If(Ui.Greek, "English", "Ελληνικά"), AddressOf LangClick)
+        bLang = Ui.Btn(L("Settings…", "Ρυθμίσεις…"), AddressOf SettingsClick)
         bSearch = Ui.Btn(L("Search", "Αναζήτηση"), AddressOf SearchClick, True)
         bGrab = Ui.Btn(L("Download", "Λήψη"), AddressOf DownloadClick)
         MakeDownloads()
+        MakeWatch()
         MakeDiscover()
         MakeEpisodes()
         lSeason.Text = L("Season", "Σεζόν") : lEpisode.Text = L("Episode", "Επεισόδιο")
@@ -75,7 +76,7 @@ Partial Public Class MainForm
             right.RowStyles.Add(New RowStyle(r, 100))
         Next
         right.Controls.Add(lTitle, 0, 0)
-        right.Controls.Add(Ui.Flow(lSeason, cSeason, nSeason, lEpisode, nEpisode, cQuality, bSearch, bKeep, cMatch), 0, 2)
+        right.Controls.Add(Ui.Flow(lSeason, cSeason, nSeason, lEpisode, nEpisode, cQuality, bSearch, bSeason, bKeep, cMatch), 0, 2)
         right.Controls.Add(lAbout, 0, 1)
         Dim host As New Panel With {.Dock = DockStyle.Fill, .Margin = New Padding(0, 0, 0, 8), .BackColor = Ui.Panel}
         lEmpty.AutoSize = False : lEmpty.Dock = DockStyle.Fill : lEmpty.TextAlign = ContentAlignment.MiddleCenter : lEmpty.BackColor = Ui.Panel : lEmpty.Padding = New Padding(40)
@@ -119,8 +120,10 @@ Partial Public Class MainForm
                                 If e.KeyCode = Keys.F5 Then SearchClick(o, e)
                                 If e.KeyCode = Keys.Delete AndAlso gList.Focused Then RemoveClick(o, e)
                             End Sub
+        Catalog.SubtitleLanguages = s.Languages()
         FillList(Nothing)
         ShowTab(s.Discover)
+        ShowStrip()
         Say(L("Ready", "Έτοιμο"))
     End Sub
 
@@ -137,6 +140,7 @@ Partial Public Class MainForm
         MyBase.OnShown(e)
         If _demo Then Return
         DownTimer.Start()
+        StartSync()
         Await StartNetAsync(True)
         If _closing Then Return
         Dim shop = LoadCatalog(True)
@@ -218,7 +222,8 @@ Partial Public Class MainForm
         Dim it = CType(r.Tag, MediaItem)
         r.Cells(0).Value = it.Title & If(it.Kind = MediaKind.Series, "  · " & If(it.Season > 0, it.EpisodeCode(), L("series", "σειρά")), "")
         r.Cells(1).Value = If(it.Year > 0, it.Year.ToString(), "")
-        r.Cells(2).Value = StatusText(it.Status)
+        Dim fresh = it.Kind = MediaKind.Series AndAlso _news.Contains(Library.SeriesKey(it))
+        r.Cells(2).Value = If(fresh, L("New episode", "Νέο επεισόδιο"), StatusText(it.Status))
         r.Cells(2).Style.ForeColor = If(it.Status = ItemStatus.Found OrElse it.Status = ItemStatus.Sent OrElse it.Status = ItemStatus.Ready, Ui.Good, If(it.Status = ItemStatus.Failed, Ui.Bad, Ui.Dim2))
     End Sub
 
@@ -299,6 +304,7 @@ Partial Public Class MainForm
         bKeep.Enabled = bKeep.Visible AndAlso Not _set.Items.Contains(Current)
         bMore.Enabled = bGrab.Enabled
         bSearch.Enabled = Current IsNot Nothing AndAlso _client IsNot Nothing AndAlso Not busy
+        bSeason.Enabled = bSearch.Enabled
         bAll.Enabled = busy OrElse (_set.Items.Count > 0 AndAlso _client IsNot Nothing)
         bAll.Text = If(busy, L("Stop", "Διακοπή"), L("Search all", "Αναζήτηση όλων"))
         bRemove.Enabled = Not _discover AndAlso Current IsNot Nothing AndAlso Not busy
@@ -470,7 +476,7 @@ Partial Public Class MainForm
     End Sub
 
     Private Async Sub ServerClick(o As Object, e As EventArgs)
-        Using d As New ServerForm(_set, _server)
+        Using d As New ServerForm(_set, _server, Sub(w) ConnectPhone(w))
             d.ShowDialog(Me)
         End Using
         SaveNow()
@@ -478,13 +484,8 @@ Partial Public Class MainForm
         Await ConnectAsync()
     End Sub
 
-    Private Sub LangClick(o As Object, e As EventArgs)
-        _set.Language = If(Ui.Greek, "en", "el")
-        Program.Restart = True
-        Close()
-    End Sub
-
     Private Sub SaveNow()
+        If Not _demo Then TrackChanges()
         Try
             _set.Save()
         Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException
@@ -502,6 +503,7 @@ Partial Public Class MainForm
         End If
         _closing = True
         NetTimer.Stop() : DownTimer.Stop()
+        _sync?.Dispose() : _tray?.Dispose()
         _cts?.Cancel()
         SaveNow()
         If Program.Restart OrElse e.CloseReason = CloseReason.WindowsShutDown Then Return

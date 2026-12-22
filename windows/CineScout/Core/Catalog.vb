@@ -141,11 +141,19 @@ Public Module Catalog
         Return If(main.FirstOrDefault(Function(x) Not watched(x.Season, x.Number)), main.FirstOrDefault())
     End Function
 
+    ''' <summary>The episode after this one that is already on the air.</summary>
+    Public Function Following(all As List(Of EpisodeInfo), season As Integer, number As Integer, now As Date) As EpisodeInfo
+        Return all.Where(Function(x) x.Season > 0 AndAlso (Not x.Aired.HasValue OrElse x.Aired.Value <= now) AndAlso (x.Season > season OrElse (x.Season = season AndAlso x.Number > number))).FirstOrDefault()
+    End Function
+
     Public Async Function PosterAsync(url As String, ct As CancellationToken) As Task(Of Byte())
         Return Await Http.GetByteArrayAsync(url, ct).ConfigureAwait(False)
     End Function
 
-    ''' <summary>Subtitles in Greek first, then English. Those made for the same release come first.</summary>
+    ''' <summary>The wanted languages in order; the first one shows by itself.</summary>
+    Public Property SubtitleLanguages As String() = {"ell", "eng"}
+
+    ''' <summary>Subtitles in the wanted languages, in order. Those made for the same release come first.</summary>
     Public Async Function SubtitlesAsync(it As MediaItem, releaseTitle As String, ct As CancellationToken) As Task(Of List(Of SubtitleTrack))
         Dim id = Await FindImdbAsync(it, ct).ConfigureAwait(False)
         If id = "" OrElse (it.Kind = MediaKind.Series AndAlso (it.Season <= 0 OrElse it.Episode <= 0)) Then Return New List(Of SubtitleTrack)
@@ -157,10 +165,10 @@ Public Module Catalog
         Dim arr = TryCast(JsonNode.Parse(json)?("subtitles"), JsonArray)
         If arr Is Nothing Then Return New List(Of SubtitleTrack)
         Dim want = TextTools.Normalize(releaseTitle).Split(" "c).ToHashSet()
-        Dim all = arr.Select(Function(n) New SubtitleTrack With {.Language = If(n("lang")?.ToString(), ""), .Url = If(n("url")?.ToString(), ""), .Name = If(n("subtitleFileName")?.ToString(), "")}).
+        Dim all = arr.Select(Function(n) New SubtitleTrack With {.Language = Languages.Same(n("lang")?.ToString()), .Url = If(n("url")?.ToString(), ""), .Name = If(n("subtitleFileName")?.ToString(), "")}).
             Where(Function(s) s.Url.StartsWith("https://", StringComparison.Ordinal)).ToList()
         Dim res As New List(Of SubtitleTrack)
-        For Each lang In {"ell", "eng"}
+        For Each lang In SubtitleLanguages
             res.AddRange(all.Where(Function(s) s.Language = lang).
                 OrderByDescending(Function(s) TextTools.Normalize(s.Name).Split(" "c).Distinct().Count(Function(w) want.Contains(w))).Take(12))
         Next

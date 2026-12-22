@@ -25,7 +25,25 @@ Public Class Settings
     Public Property ProxySet As Boolean
     Public Property DownloadFolder As String = ""
     Public Property Downloads As New List(Of DownloadItem)
+    Public Property Continues As New List(Of ContinueEntry)
+    Public Property SubFirst As String = "ell"
+    Public Property SubSecond As String = "eng"
+    Public Property SubSize As Integer = 1
+    Public Property SubColor As Integer = 0
+    Public Property SubBox As Boolean = False
+    Public Property Alerts As Boolean = True
+    Public Property Told As New Dictionary(Of String, String)
+    Public Property SyncOn As Boolean = False
+    Public Property SyncKey As String = ""
+    Public Property SyncPort As Integer
+    Public Property LastSync As Date
     Public Property Items As New List(Of MediaItem)
+
+    Public Shared ReadOnly SubColors As Color() = {Color.White, Color.FromArgb(255, 225, 60), Color.FromArgb(170, 240, 170), Color.FromArgb(160, 215, 255)}
+
+    Public Function Languages() As String()
+        Return {SubFirst, SubSecond}.Where(Function(x) x <> "").Distinct().ToArray()
+    End Function
 
     Private Shared ReadOnly Opt As New JsonSerializerOptions With {.WriteIndented = True}
 

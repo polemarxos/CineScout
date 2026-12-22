@@ -35,11 +35,8 @@ Partial Public Class MainForm
         _downForm.Activate()
     End Sub
 
-    Private Sub PlayDownload(d As DownloadItem)
-        Using f As New PlayerForm(d.Item, New Release With {.Title = d.Release}, Nothing, _set, d.File, d.Subtitles)
-            f.ShowDialog(_downForm)
-        End Using
-        SaveNow() : MarkEpisodes()
+    Private Async Sub PlayDownload(d As DownloadItem)
+        Await PlayAsync(_downForm, d.Item, d.Release, Nothing, d.File, d.Subtitles)
     End Sub
 
     ''' <summary>Said once: how torrents work when no VPN is chosen.</summary>

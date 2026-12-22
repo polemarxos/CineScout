@@ -235,6 +235,102 @@ Public Class CoreTests
         Await NetEngine.StopAsync()
     End Function
 
+    Private Shared Function Lib1(root As String) As Library
+        Return New Library(New HashSet(Of String), New Dictionary(Of String, Integer), New List(Of ContinueEntry), root)
+    End Function
+
+    <Fact> Public Sub ContinueWatching()
+        Dim root = Directory.CreateTempSubdirectory("cs lib ").FullName, l = Lib1(root), now = New Date(2026, 1, 1)
+        Dim film As New MediaItem With {.Title = "Metropolis", .Year = 1927, .ImdbId = "tt0017136"}
+        Dim ep = Function(n As Integer) New MediaItem With {.Title = "The Lone Ranger", .Kind = MediaKind.Series, .Season = 1, .Episode = n}
+        l.Played(film, 40, 9000, "r", New DownloadTarget With {.Magnet = "m"}, Nothing, now)
+        Assert.Empty(l.Entries)
+        l.Played(film, 3000, 9000, "r", New DownloadTarget With {.Data = {1, 2, 3}}, Nothing, now)
+        Assert.Equal(3000, l.Positions(film.Key())) : Assert.True(l.Entries(0).HasTarget) : Assert.Equal({1, 2, 3}, l.Target(l.Entries(0)).Data.Select(Function(b) CInt(b)))
+        l.Played(ep(1), 1000, 1500, "e1", Nothing, Nothing, now.AddDays(1))
+        l.Played(ep(2), 1490, 1500, "e2", Nothing, ep(3), now.AddDays(2))
+        Assert.Contains(ep(2).Key(), l.Watched)
+        Assert.Equal({"The Lone Ranger S01E03", "Metropolis (1927)"}, l.Latest().Select(Function(e) e.Item.Display()))
+        l.Forget(ep(3))
+        Assert.Single(l.Entries) : Assert.False(l.Positions.ContainsKey(ep(1).Key())) : Assert.Contains(ep(2).Key(), l.Watched)
+        l.Played(film, 8900, 9000, "r", Nothing, Nothing, now.AddDays(3))
+        Assert.Empty(l.Entries) : Assert.Empty(Directory.GetFiles(root))
+        Directory.Delete(root, True)
+    End Sub
+
+    ''' <summary>The phone app has the same test with the same texts: both must write the same thing.</summary>
+    <Fact> Public Sub SyncTextIsTheSameOnBothApps()
+        Dim it As New MediaItem With {.Title = "Στέλλα", .AltTitle = "Stella", .Year = 1955, .Kind = MediaKind.Series, .ImdbId = "", .Season = 2, .Episode = 7}
+        Assert.Equal("Στέλλα|Stella|1955|1||2|7", Library.Pack(it).Replace(ChrW(31), "|"c))
+        Assert.Equal("στελλα|1955|1|2|7", it.Key())
+        Assert.Equal(it.Key(), Library.Unpack(Library.Pack(it)).Key())
+        Dim key = New String("0"c, 62) & "ff"
+        Assert.Equal("Στέλλα ok", SyncCrypt.Open(key, Convert.FromBase64String("AAECAwQFBgcICQoLbOZlkLXiRYDPJMwxc4r5ifzFUIf9ibSHANh+wYINkQ=="), "test"))
+    End Sub
+
+    <Fact> Public Sub SyncJoinsBothSides()
+        Dim pc = Lib1(""), phone = Lib1(""), pcItems As New List(Of MediaItem), phoneItems As New List(Of MediaItem), a As New SyncTable, b As New SyncTable
+        Dim m = Function(t As String) New MediaItem With {.Title = t, .Year = 1950}
+        Dim trade = Sub(now As Long)
+                        a.Track(pc.Snapshot(pcItems), now) : b.Track(phone.Snapshot(phoneItems), now)
+                        If a.Merge(SyncTable.FromJson(b.ToJson()), now) Then pc.Apply(a, pcItems)
+                        If b.Merge(SyncTable.FromJson(a.ToJson()), now) Then phone.Apply(b, phoneItems)
+                        Assert.Equal(pc.Snapshot(pcItems).OrderBy(Function(x) x.Key), phone.Snapshot(phoneItems).OrderBy(Function(x) x.Key))
+                        Assert.False(a.Track(pc.Snapshot(pcItems), now + 1)) : Assert.False(b.Track(phone.Snapshot(phoneItems), now + 1))
+                    End Sub
+        pcItems.AddRange({m("One"), m("Two")}) : phoneItems.AddRange({m("Two"), m("Three")})
+        pc.Played(m("One"), 500, 5000, "", Nothing, Nothing, Date.UtcNow)
+        trade(1000)
+        Assert.Equal(3, pcItems.Count) : Assert.Equal(500, phone.Positions(m("One").Key()))
+        phoneItems.RemoveAll(Function(x) x.Title = "Two") ' removed on the phone, so it must go here too and not come back
+        phone.Played(m("One"), 4990, 5000, "", Nothing, Nothing, Date.UtcNow)
+        trade(2000)
+        Assert.Equal({"One", "Three"}, pcItems.Select(Function(x) x.Title).Order()) : Assert.Empty(pc.Entries) : Assert.Empty(pc.Positions) : Assert.Contains(m("One").Key(), pc.Watched)
+        pcItems.Add(m("Two")) ' added again later
+        trade(3000)
+        Assert.Equal(3, phoneItems.Count)
+        Dim open = pcItems(0)
+        phoneItems.Add(m("Four")) : trade(4000)
+        Assert.Same(open, pcItems(0))
+        ' a clock far in the future must not win for ever
+        b.Entries("W:x|0|0|0") = New SyncTable.Mark With {.Time = 99_000_000_000_000, .Text = "1"}
+        a.Merge(b, 5000) : Assert.Equal(65000, a.Entries("W:x|0|0|0").Time)
+    End Sub
+
+    <Fact> Public Async Function SyncServerNeedsTheKey() As Task
+        Dim key = SyncCrypt.NewKey(), calls = 0
+        Using s As New SyncServer(key, 9890, Function(t)
+                                                 calls += 1
+                                                 Return Task.FromResult(t & "!")
+                                             End Function), h As New Net.Http.HttpClient()
+            Dim post = Async Function(body As Byte()) Await h.PostAsync($"http://127.0.0.1:{s.Port}/sync", New Net.Http.ByteArrayContent(body))
+            Dim r = Await post(SyncCrypt.Seal(key, "Γεια", SyncCrypt.Ask))
+            Assert.Equal("Γεια!", SyncCrypt.Open(key, Await r.Content.ReadAsByteArrayAsync(), SyncCrypt.Answer))
+            Assert.Equal(403, CInt((Await post(SyncCrypt.Seal(SyncCrypt.NewKey(), "x", SyncCrypt.Ask))).StatusCode))
+            Assert.Equal(403, CInt((Await post(SyncCrypt.Seal(key, "x", SyncCrypt.Answer))).StatusCode))
+            Assert.Equal(403, CInt((Await post({1, 2, 3})).StatusCode))
+            Assert.Equal(404, CInt((Await h.GetAsync($"http://127.0.0.1:{s.Port}/")).StatusCode))
+            Dim big = SyncCrypt.Seal(key, New String("x"c, 3000000), SyncCrypt.Ask)
+            Assert.Equal(big.Length + 1, (Await (Await post(big)).Content.ReadAsByteArrayAsync()).Length)
+            Assert.Equal(2, calls)
+        End Using
+    End Function
+
+    <Fact> Public Sub SeasonsAlertsAndLanguages()
+        Assert.True(Chooser.IsPack("Show.S01.1080p.WEB")) : Assert.True(Chooser.IsPack("Show Season 1 Complete")) : Assert.False(Chooser.IsPack("Show.S01E02.1080p")) : Assert.False(Chooser.IsPack("Show 1x02"))
+        Dim r = Function(t As String, seeds As Integer) New Release With {.Title = t, .Match = 2, .Seeders = seeds}
+        Assert.Equal("Show.S01.720p", Chooser.Best({r("Show.S01E01.1080p", 9), r("Show.S01.2160p", 0), r("Show.S01.HDCAM", 9), r("Show.S01.720p", 3)}, True).Title)
+        Dim now = New Date(2026, 5, 5), e = Function(s As Integer, n As Integer, d As Integer) New EpisodeInfo With {.Season = s, .Number = n, .Aired = now.AddDays(d)}
+        Dim all As New List(Of EpisodeInfo) From {e(1, 1, -30), e(1, 2, -1), e(1, 3, 6), e(0, 9, -1)}
+        Dim last = EpisodeAlerts.Newest(all, now)
+        Assert.Equal("1|2", EpisodeAlerts.Code(last))
+        Assert.False(EpisodeAlerts.IsNews(last, "")) : Assert.True(EpisodeAlerts.IsNews(last, "1|1")) : Assert.False(EpisodeAlerts.IsNews(last, "1|2")) : Assert.False(EpisodeAlerts.IsNews(last, "2|1"))
+        Assert.Equal(2, Catalog.Following(all, 1, 1, now).Number) : Assert.Null(Catalog.Following(all, 1, 2, now))
+        Assert.Equal("fra", Languages.Same("fre")) : Assert.Equal("Français", Languages.OfFile("a.b.fr.srt")) : Assert.Equal("Português (Brasil)", Languages.OfFile("a.pt-BR.srt"))
+        Assert.Equal(Languages.All.Length, Languages.All.Select(Function(x) x.Ext).Distinct().Count())
+        Assert.Equal("cinescout://pair?s=1.2.3.4%3A97&sk=ab", Pairing.Create("", "secret", "1.2.3.4:97", "ab"))
+    End Sub
+
     <Fact> Public Sub FileNamesAreSafe()
         For Each x In {("Face/Off (1997)", "Face Off (1997)"), ("Mission: Impossible?", "Mission Impossible"), ("CON", "Video CON"), ("..", "Video"), ("Στέλλα (1955)", "Στέλλα (1955)"), ("a. ", "a")}
             Assert.Equal(x.Item2, DownloadManager.CleanName(x.Item1))

@@ -51,7 +51,8 @@ Partial Public Class MainForm
 
     Private Sub LayoutEpisodes(tv As Boolean, list As List(Of EpisodeInfo))
         Dim known = tv AndAlso list IsNot Nothing AndAlso list.Count > 0
-        lSeason.Visible = tv : cSeason.Visible = known
+        lSeason.Visible = tv : cSeason.Visible = known : bSeason.Visible = known
+        If tv AndAlso Current IsNot Nothing AndAlso _news.Remove(Library.SeriesKey(Current)) Then Repaint(Current)
         For Each c As Control In New Control() {nSeason, lEpisode, nEpisode}
             c.Visible = tv AndAlso Not known
         Next
