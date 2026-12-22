@@ -118,6 +118,49 @@ class DeviceTest {
         v.release()
     }
 
+    /** The whole player: plays a kept file, starts again with another look of the subtitles, remembers the place. */
+    @Test fun playerRemembers() {
+        val f = File(app.cacheDir, "long.mp4")
+        InstrumentationRegistry.getInstrumentation().context.assets.open("sample.mp4").use { i -> f.outputStream().use { i.copyTo(it) } }
+        val sub = File(app.cacheDir, "long.el.srt").apply { writeText("\uFEFF1\n00:00:00,000 --> 00:00:09,000\nΓεια σου\n") }
+        Library.setUp(app)
+        val seen = MediaItem("Seen to the end", year = 2001)
+        PlayRequest.next = PlayRequest(seen, Release("", 0, "", "Seen", 0, 0, 0), null, f.path, listOf(sub.path), MediaItem("The next one", series = true, season = 1, episode = 2))
+        fun wait(what: String, ok: () -> Boolean) { for (i in 1..160) { if (ok()) return; Thread.sleep(250) }; fail(what) }
+        ActivityScenario.launch<PlayerActivity>(android.content.Intent(app, PlayerActivity::class.java)).use { s ->
+            var t = 0L
+            wait("does not play") { s.onActivity { t = it.time }; t > 500 }
+            s.onActivity { it.again { Choices(app).size = 3; Choices(app).color = 1; Choices(app).box = true } }
+            Thread.sleep(1500)
+            wait("does not go on") { var gone = false; try { s.onActivity { t = it.time; gone = it.isFinishing } } catch (_: IllegalStateException) { gone = true }; gone || t > 1500 }
+            wait("not remembered") { Library.watched(seen.key) }
+        }
+        Choices(app).apply { size = 1; color = 0; box = false }
+        android.util.Log.i("CineScoutTest", "after the end: " + Library.latest())
+        assertEquals("The next one", Library.latest().first().item.title)
+        Library.forget(Library.latest().first().item)
+    }
+
+    /** Looking for TVs starts and stops without trouble, also where there is none. */
+    @Test fun looksForTvs() {
+        val v = LibVLC(app, arrayListOf("--sout-chromecast-show-perf-warning=0"))
+        val d = org.videolan.libvlc.RendererDiscoverer(v, "microdns_renderer")
+        assertTrue(d.start()); Thread.sleep(2000); d.stop(); d.release(); v.release()
+    }
+
+    @Test fun newEpisodesAreChecked() = runBlocking {
+        Library.setUp(app)
+        File(app.filesDir, "list.json").writeText("""[{"t":"The Simpsons","y":1989,"s":true,"i":"tt0096697"}]""")
+        assertTrue(EpisodeWorker.check(app).isEmpty()) // the first time nothing is told
+        val told = app.getSharedPreferences("told", 0); val k = "tt0096697|true"
+        assertTrue(told.getString(k, "")!!.isNotEmpty())
+        told.edit().putString(k, "1|1").commit()
+        val news = EpisodeWorker.check(app)
+        android.util.Log.i("CineScoutTest", "news: $news")
+        assertEquals(1, news.size)
+        File(app.filesDir, "list.json").delete(); told.edit().clear().commit(); Unit
+    }
+
     @Test fun appOpens() {
         ActivityScenario.launch(MainActivity::class.java).use { s ->
             Thread.sleep(4000)

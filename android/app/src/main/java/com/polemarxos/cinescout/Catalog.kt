@@ -109,6 +109,10 @@ object Catalog {
         return main.firstOrNull { !watched(it) } ?: main.firstOrNull()
     }
 
+    /** The episode after this one that is already on the air. */
+    fun following(all: List<Episode>, season: Int, number: Int, now: Instant): Episode? =
+        all.firstOrNull { it.season > 0 && (it.aired == null || it.aired <= now) && (it.season > season || (it.season == season && it.number > number)) }
+
     /** Finds the IMDb number of a title that came from a plain text list. Only a sure match counts. */
     private suspend fun findImdb(it: MediaItem): String {
         if (it.imdb.isNotEmpty()) return it.imdb
@@ -116,7 +120,10 @@ object Catalog {
         return list(it.series, 0, "", it.title, 0).first.firstOrNull { e -> normalize(e.title) == t && (it.year == 0 || abs(e.year - it.year) <= 1) }?.imdb ?: ""
     }
 
-    /** Greek first, then English. Those made for the same release come first. */
+    /** The wanted languages in order; the first one shows by itself. */
+    @Volatile var languages = listOf("ell", "eng")
+
+    /** In the wanted languages. Those made for the same release come first. */
     suspend fun subtitles(it: MediaItem, release: String): List<Subtitle> {
         if (it.series && (it.season <= 0 || it.episode <= 0)) return emptyList()
         val id = findImdb(it)
@@ -127,8 +134,8 @@ object Catalog {
     fun parseSubtitles(json: String, release: String): List<Subtitle> {
         val a = JSONObject(json).optJSONArray("subtitles") ?: return emptyList()
         val want = normalize(release).split(' ').toSet()
-        val all = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { Subtitle(it.optString("lang"), it.optString("subtitleFileName"), it.optString("url")) }.filter { it.url.startsWith("https://") }
-        return listOf("ell", "eng").flatMap { l -> all.filter { it.lang == l }.sortedByDescending { s -> normalize(s.name).split(' ').toSet().count { it in want } }.take(12) }
+        val all = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { Subtitle(Languages.same(it.optString("lang")), it.optString("subtitleFileName"), it.optString("url")) }.filter { it.url.startsWith("https://") }
+        return languages.flatMap { l -> all.filter { it.lang == l }.sortedByDescending { s -> normalize(s.name).split(' ').toSet().count { it in want } }.take(12) }
     }
 
     suspend fun download(s: Subtitle, dir: File): File {

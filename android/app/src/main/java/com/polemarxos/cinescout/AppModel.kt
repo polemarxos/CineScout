@@ -128,8 +128,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** When the app comes back: what did not load is tried again. */
     fun wake() {
-        seen++
+        seen++; awake = true
         if (offline) return
+        syncSoon(300)
+        EpisodeWorker.plan(getApplication(), choices.alerts)
         if (link == Link.ERROR) connect()
         if (wallError && wall.isEmpty()) loadWall(true)
         Downloads.start()
@@ -143,9 +145,109 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         markSent(item); text(R.string.dl_started)
     }
 
+    val choices = Choices(app)
+    companion object {
+        fun parseList(json: String): List<MediaItem> {
+            val a = JSONArray(json)
+            return (0 until a.length()).map { a.getJSONObject(it) }.map {
+                MediaItem(it.getString("t"), it.optString("a"), it.optInt("y"), it.optBoolean("s"), it.optString("i"), it.optInt("sn"), it.optInt("ep"), Status.entries.getOrElse(it.optInt("st")) { Status.WAITING })
+            }
+        }
+    }
+
+    // ---- sync with the computer
+    var peer by mutableStateOf(prefs.getString("peer", "")!!.let { if (it.isEmpty()) null else Peer(it, prefs.getString("peerKey", "")!!) }); private set
+    var syncText by mutableStateOf("")
+    var syncGood by mutableStateOf(false)
+    private var syncLoop: Job? = null
+    private var syncing = false
+
+    fun pair(p: Peer?) {
+        peer = p; syncText = ""
+        prefs.edit().putString("peer", p?.address ?: "").putString("peerKey", p?.key ?: "").apply()
+        if (p != null) syncSoon(0)
+    }
+
+    fun syncSoon(wait: Long = 3000) {
+        if (peer == null || offline || !awake) return
+        syncLoop?.cancel()
+        syncLoop = viewModelScope.launch { delay(wait); while (true) { syncNow(); delay(60_000) } }
+    }
+
+    private suspend fun syncNow() {
+        val p = peer ?: return
+        if (syncing) return
+        syncing = true
+        try {
+            if (Sync.trade(p, items)) { seen++; writeList() }
+            syncGood = true; syncText = text(R.string.sy_done, java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)))
+        } catch (_: SyncRefused) { syncGood = false; syncText = text(R.string.sy_refused) } catch (_: IOException) { syncGood = false; syncText = text(R.string.sy_away) } finally { syncing = false }
+    }
+
+    private var awake = false
+    fun sleep() { awake = false; syncLoop?.cancel() }
+
+    // ---- continue watching
+
+    /** Plays the downloaded file, or the same release as last time; otherwise opens the results. */
+    fun goOn(e: ContinueEntry, start: (PlayRequest) -> Unit) {
+        val kept = Downloads.find(e.item)
+        viewModelScope.launch {
+            val next = following(e.item)
+            if (kept?.state == Load.DONE) { start(PlayRequest(e.item, Release("", 0, "", kept.release, 0, 0, 0), null, kept.file, kept.subs, next)); return@launch }
+            val t = withContext(Dispatchers.IO) { Library.target(e) }
+            if (t != null && wgOn && netUp != true) message = text(R.string.net_down)
+            else if (t != null) start(PlayRequest(e.item, Release("", 0, "", e.release, 0, 0, 0), t, following = next))
+            else { opened = items.firstOrNull { it.key == e.item.key } ?: e.item; openedAt++; if (server != null && e.item.key !in results) search(listOf(opened!!)) }
+        }
+    }
+    /** Counts the openings that go straight to the results of an episode. */
+    var openedAt by mutableStateOf(0)
+
+    suspend fun following(it: MediaItem): MediaItem? {
+        if (!it.series) return null
+        kotlinx.coroutines.withTimeoutOrNull(6000) { loadEpisodes(it) }
+        return Catalog.following(episodes[seriesKey(it)].orEmpty(), it.season, it.episode, java.time.Instant.now())?.let { e -> it.copy(season = e.season, episode = e.number, status = Status.WAITING) }
+    }
+
+    // ---- a whole season
+
+    class SeasonPlan(val name: String, val parts: List<Pair<MediaItem, Release>>, val pack: Target?, val missing: Int, val size: Long)
+    var plan by mutableStateOf<SeasonPlan?>(null)
+
+    fun planSeason(item: MediaItem, season: Int) {
+        val s = server ?: run { message = text(R.string.no_server); return }
+        if (job?.isActive == true) return
+        val now = java.time.Instant.now()
+        val todo = episodes[seriesKey(item)].orEmpty().filter { it.season == season && (it.aired == null || it.aired <= now) }.map { item.copy(season = it.season, episode = it.number, status = Status.WAITING) }.filter { Downloads.find(it) == null }
+        if (todo.isEmpty()) { message = text(R.string.se_have); return }
+        job = viewModelScope.launch {
+            try {
+                val p = Prowlarr(s); val whole = item.copy(season = season, episode = 0)
+                progress = 0 to todo.size + 1; progressText = text(R.string.se_looking)
+                val pack = if (todo.size > 1) Chooser.best(p.search(whole, quality), true) else null
+                val parts = if (pack != null) todo.map { it to pack } else todo.mapIndexedNotNull { i, e ->
+                    progress = i + 1 to todo.size + 1; progressText = text(R.string.searching, i + 1, todo.size, e.display)
+                    Chooser.best(p.search(e, quality), false)?.let { e to it }
+                }
+                if (parts.isEmpty()) message = text(R.string.se_none)
+                else plan = SeasonPlan(whole.display, parts, pack?.let { p.resolve(it) }, todo.size - parts.size, pack?.size ?: parts.sumOf { it.second.size })
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { message = explain(e) } finally { progress = null }
+        }
+    }
+
+    fun downloadPlan(x: SeasonPlan) = act { p ->
+        var bad = 0
+        for ((e, r) in x.parts) try { Downloads.add(e, r.title, x.pack ?: p.resolve(r)) } catch (_: IOException) { bad++ } catch (_: ProwlarrException) { bad++ }
+        text(R.string.se_started, x.parts.size - bad) + if (bad > 0) " " + text(R.string.se_bad, bad) else ""
+    }
+
     init {
         NetEngine.setUp(app)
         Downloads.setUp(app)
+        Library.setUp(app); Sync.setUp(app)
+        Catalog.languages = choices.languages
+        Library.changed = { seen++; Sync.track(items); syncSoon() }
         Downloads.finished = { d -> update(d.item.key) { it.copy(status = Status.READY) }; save(); message = text(R.string.dl_ready, d.item.display) }
         viewModelScope.launch {
             while (true) {
@@ -155,18 +257,16 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
         try {
             if (file.exists()) {
-                val a = JSONArray(file.readText())
-                for (i in 0 until a.length()) a.getJSONObject(i).let {
-                    items += MediaItem(it.getString("t"), it.optString("a"), it.optInt("y"), it.optBoolean("s"), it.optString("i"), it.optInt("sn"), it.optInt("ep"),
-                        Status.entries.getOrElse(it.optInt("st")) { Status.WAITING })
-                }
+                items += parseList(file.readText())
             }
         } catch (_: JSONException) { } catch (_: IOException) { }
         val u = prefs.getString("url", "") ?: ""
         if (u.isNotEmpty()) { server = Server(u, prefs.getString("key", "") ?: ""); connect() }
     }
 
-    private fun save() {
+    private fun save() { writeList(); Sync.track(items); syncSoon() }
+
+    private fun writeList() {
         val a = JSONArray()
         items.forEach { a.put(JSONObject().put("t", it.title).put("a", it.altTitle).put("y", it.year).put("s", it.series).put("i", it.imdb).put("sn", it.season).put("ep", it.episode).put("st", it.status.ordinal)) }
         val tmp = File(file.path + ".tmp")
@@ -273,14 +373,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** By series, see seriesKey. */
     val episodes = mutableStateMapOf<String, List<Episode>>()
-    private val positions = app.getSharedPreferences("positions", 0)
     /** Changes when the player closes, so that the ticks are read again. */
     var seen by mutableStateOf(0)
 
     fun seriesKey(it: MediaItem) = it.imdb.ifEmpty { normalize(it.title) + "|" + it.year }
     private fun key(it: MediaItem, e: Episode) = it.copy(season = e.season, episode = e.number).key
-    fun watched(it: MediaItem, e: Episode) = positions.getBoolean("w:" + key(it, e), false)
-    fun leftAt(it: MediaItem, e: Episode) = positions.getInt(key(it, e), 0)
+    fun watched(it: MediaItem, e: Episode) = Library.watched(key(it, e))
+    fun leftAt(it: MediaItem, e: Episode) = Library.position(key(it, e))
 
     suspend fun loadEpisodes(it: MediaItem) {
         val k = seriesKey(it)
@@ -289,6 +388,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun keep(it: MediaItem) { if (items.none { x -> x.key == it.key }) { items.add(it); save(); message = text(R.string.kept) } }
+
+    var askedNotices: Boolean
+        get() = prefs.getBoolean("askedNotices", false)
+        set(v) = prefs.edit().putBoolean("askedNotices", v).apply()
 
     var noticeSeen: Boolean
         get() = prefs.getBoolean("notice", false)

@@ -1,5 +1,9 @@
 package com.polemarxos.cinescout
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -11,9 +15,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -24,6 +30,13 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
+/** Android's own questions before the first download. */
+@Composable
+fun rememberAllow(done: (Boolean) -> Unit): () -> Unit {
+    val l = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { got -> done(got[Manifest.permission.WRITE_EXTERNAL_STORAGE] != false) }
+    return { l.launch(if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else if (Build.VERSION.SDK_INT < 30) arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE) else emptyArray()) }
+}
+
 /** Seasons on top, the episodes of the chosen one below, all in order. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -31,6 +44,13 @@ fun EpisodesScreen(m: AppModel, item: MediaItem, all: List<Episode>, snack: Snac
     val seen = m.seen
     val next = remember(all, seen) { all.firstOrNull { it.season == item.season && it.number == item.episode && !m.watched(item, it) } ?: Catalog.nextEpisode(all, Instant.now()) { m.watched(item, it) } }
     var season by rememberSaveable(m.seriesKey(item)) { mutableIntStateOf(next?.season ?: all.first().season) }
+    m.plan?.let { x ->
+        val allow = rememberAllow { ok -> m.plan = null; if (ok) m.downloadPlan(x) else m.message = m.text(R.string.dl_allow) }
+        AlertDialog({ m.plan = null }, title = { Text(x.name) }, text = {
+            Text(listOfNotNull(stringResource(R.string.se_ask, x.parts.size, formatSize(x.size)), if (x.missing > 0) stringResource(R.string.se_missing, x.missing) else null,
+                if (m.metered()) stringResource(R.string.dl_metered, formatSize(x.size)) else null, if (!m.wgOn && !m.noticeSeen) stringResource(R.string.notice) else null).joinToString("\n\n"))
+        }, confirmButton = { TextButton({ m.noticeSeen = true; allow() }) { Text(stringResource(R.string.dl)) } }, dismissButton = { TextButton({ m.plan = null }) { Text(stringResource(R.string.cancel)) } })
+    }
     val date = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withZone(ZoneId.systemDefault()) }
     Scaffold(
         snackbarHost = { SnackbarHost(snack) },
@@ -52,6 +72,15 @@ fun EpisodesScreen(m: AppModel, item: MediaItem, all: List<Episode>, snack: Snac
                     items(all.map { it.season }.distinct()) { s ->
                         FilterChip(season == s, { season = s }, { Text(if (s == 0) stringResource(R.string.specials) else stringResource(R.string.season) + " $s") })
                     }
+                }
+            }
+            item(key = "season") {
+                val p = m.progress
+                if (p == null) OutlinedButton({ m.planSeason(item, season) }, Modifier.fillMaxWidth().padding(16.dp, 4.dp), enabled = m.server != null) {
+                    Icon(Icons.Default.Download, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.se_get))
+                } else Column(Modifier.padding(16.dp, 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) { Text(m.progressText, Modifier.weight(1f), color = Dim, maxLines = 1, overflow = TextOverflow.Ellipsis); TextButton({ m.stop() }) { Text(stringResource(R.string.stop)) } }
+                    LinearProgressIndicator({ p.first / p.second.toFloat() }, Modifier.fillMaxWidth())
                 }
             }
             items(all.filter { it.season == season }, key = { "${it.season}x${it.number}" }) { e ->

@@ -55,12 +55,21 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           $p = Start-Process out/CineScout/CineScout.exe -ArgumentList '--screenshots','shots' -PassThru
           if (-not $p.WaitForExit(120000)) { $p.Kill(); throw 'The app did not finish' }
-          if ($p.ExitCode -ne 0 -or (Get-ChildItem shots/*.png).Count -ne 18) { throw "Screenshots failed ($($p.ExitCode))" }
+          if ($p.ExitCode -ne 0 -or (Get-ChildItem shots/*.png).Count -ne 20) { throw "Screenshots failed ($($p.ExitCode))" }
           $q = Start-Process out/CineScout/CineScout.exe -ArgumentList '--play-selftest','windows/tests/data/sample.mp4','play.txt' -PassThru
           if (-not $q.WaitForExit(90000)) { $q.Kill(); throw 'The player did not finish' }
           Get-Content play.txt
           Move-Item play.txt-*.png shots -ErrorAction SilentlyContinue
           if ($q.ExitCode -ne 0) { throw 'The player did not play the test video' }
+          # A program that behaves like a TV with Chromecast: found in the network, connected, and given the video.
+          pip install --quiet zeroconf cryptography
+          $tv = Start-Process python -ArgumentList 'windows/tests/cast/fake_tv.py','tv.txt' -PassThru -RedirectStandardError tv-err.txt
+          Start-Sleep 6
+          $q = Start-Process out/CineScout/CineScout.exe -ArgumentList '--cast-selftest','windows/tests/data/sample.mp4','cast.txt' -PassThru
+          if (-not $q.WaitForExit(120000)) { $q.Kill(); throw 'The cast check did not finish' }
+          $tv.Kill()
+          Get-Content cast.txt, tv.txt, tv-err.txt
+          if ($q.ExitCode -ne 0 -or -not (Select-String -Quiet '^video ' tv.txt)) { throw 'The video did not reach the TV' }
           # An update over an older copy: the program is replaced, the list and Prowlarr's data are not.
           $old = "$env:RUNNER_TEMP\My App"
           New-Item -ItemType Directory "$old\data\update", "$old\tools\Prowlarr-data" | Out-Null

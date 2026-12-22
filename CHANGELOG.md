@@ -1,3 +1,13 @@
+## 1.5.0
+
+- Continue watching: a row on the first page. One press goes on from the same minute with the same release. After the end of an episode, the next one appears there.
+- Download a whole season, with subtitles. It prefers one release with the whole season, and shows the size before it starts.
+- Play on a TV with Chromecast, from the player. No Google account or Google service is needed.
+- New Settings page: two subtitle languages out of 32, size, colour and dark box. The look can also be changed in the player.
+- New episodes: a notice for the series of your list. On the phone twice a day, also when the app is closed; on Windows while the app is open.
+- Sync between computer and phone: the list, what was watched and the minutes. Straight over the home Wi-Fi, encrypted with a key that travels only in the QR code.
+- One QR code connects the phone to the searches and to the sync.
+
 ## 1.4.1
 
 - Windows: the Server window fits small and enlarged screens; it scrolls when there is not enough room.

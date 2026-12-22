@@ -189,7 +189,7 @@ object Downloads {
         }
     }
 
-    /** Greek and English, named like the video, so that every player and TV finds them. */
+    /** In the wanted languages, named like the video, so that every player and TV finds them. */
     private suspend fun subtitles() {
         val d = items.firstOrNull { pendingSubs(it) && it.nextTry < System.currentTimeMillis() } ?: return
         val video = File(d.file)
@@ -197,7 +197,8 @@ object Downloads {
         val ok = try {
             if (withContext(Dispatchers.IO) { video.exists() }) {
                 val all = Catalog.subtitles(d.item, d.release)
-                for ((l, ext) in listOf("ell" to "el", "eng" to "en")) {
+                for (l in Catalog.languages) {
+                    val ext = Languages.ext(l)
                     val f = File(video.parentFile, video.nameWithoutExtension + ".$ext.srt")
                     val s = all.firstOrNull { it.lang == l } ?: continue
                     if (f.path in got) continue
@@ -216,7 +217,7 @@ object Downloads {
         Load.FINDING -> c.getString(R.string.dl_finding)
         Load.PAUSED -> c.getString(R.string.dl_paused, d.percent)
         Load.FAILED -> when (d.code) { "disk", "folder" -> c.getString(R.string.dl_disk); else -> netText(c, NetException(d.code, d.detail)) }
-        Load.DONE -> if (d.subs.isNotEmpty()) c.getString(R.string.dl_subs, d.subs.joinToString(", ") { c.getString(if (it.endsWith(".el.srt")) R.string.greek else R.string.english) })
+        Load.DONE -> if (d.subs.isNotEmpty()) c.getString(R.string.dl_subs, d.subs.joinToString(", ") { Languages.ofFile(it) })
             else c.getString(if (d.tries < 6) R.string.dl_subs_wait else R.string.dl_subs_none)
         Load.LOADING -> {
             val left = if (d.speed > 20_000) (d.size - d.have) / d.speed / 60 + 1 else 0

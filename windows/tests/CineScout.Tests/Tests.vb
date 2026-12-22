@@ -297,6 +297,30 @@ Public Class CoreTests
         a.Merge(b, 5000) : Assert.Equal(65000, a.Entries("W:x|0|0|0").Time)
     End Sub
 
+    ''' <summary>By hand, next to the test "syncWithTheWindowsApp" of the phone app.</summary>
+    <Fact> Public Async Function SyncWithThePhoneApp() As Task
+        Dim f = Environment.GetEnvironmentVariable("CINESCOUT_SYNC_CODE")
+        If f = "" Then Return
+        Dim l = Lib1(""), items As New List(Of MediaItem) From {New MediaItem With {.Title = "Στέλλα", .Year = 1955}, New MediaItem With {.Title = "From the computer"}}, t As New SyncTable, asked = 0
+        l.Watched.Add(New MediaItem With {.Title = "Seen", .Year = 2000}.Key())
+        Dim key = SyncCrypt.NewKey()
+        Using s As New SyncServer(key, 9870, Function(json)
+                                                 t.Track(l.Snapshot(items), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
+                                                 If t.Merge(SyncTable.FromJson(json), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) Then l.Apply(t, items)
+                                                 asked += 1
+                                                 Return Task.FromResult(t.ToJson())
+                                             End Function)
+            File.WriteAllText(f, Pairing.Create("", "", "127.0.0.1:" & s.Port, key))
+            For i = 1 To 400
+                If asked >= 2 Then Exit For
+                Await Task.Delay(500)
+            Next
+            Await Task.Delay(3000)
+        End Using
+        Assert.Equal({"From the computer", "From the phone", "Στέλλα"}, items.Select(Function(x) x.Title).Order(StringComparer.Ordinal))
+        Assert.Equal(777, l.Entries.Single().At) : Assert.Equal("tt0017136", l.Entries(0).Item.ImdbId)
+    End Function
+
     <Fact> Public Async Function SyncServerNeedsTheKey() As Task
         Dim key = SyncCrypt.NewKey(), calls = 0
         Using s As New SyncServer(key, 9890, Function(t)

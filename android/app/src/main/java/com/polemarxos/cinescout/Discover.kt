@@ -3,6 +3,7 @@ package com.polemarxos.cinescout
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -18,6 +19,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -38,7 +40,8 @@ import coil.compose.AsyncImage
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DiscoverScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () -> Unit, toNet: () -> Unit, toServer: () -> Unit) {
+fun DiscoverScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () -> Unit, toNet: () -> Unit, toSettings: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val state = rememberLazyGridState()
     val focus = LocalFocusManager.current
     var genres by remember { mutableStateOf(false) }
@@ -53,7 +56,7 @@ fun DiscoverScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () ->
             TopAppBar(
                 navigationIcon = { Image(painterResource(R.drawable.icon), null, Modifier.padding(horizontal = 10.dp).size(42.dp)) },
                 title = { Text("CineScout", fontWeight = FontWeight.Bold) },
-                actions = { NetIcon(m, toNet); IconButton(toServer) { Icon(Icons.Default.Dns, stringResource(R.string.server), tint = m.link.color) } },
+                actions = { NetIcon(m, toNet); IconButton(toSettings) { Icon(Icons.Default.Settings, stringResource(R.string.settings), tint = if (m.link == Link.ERROR) Bad else LocalContentColor.current) } },
             )
         },
     ) { pad ->
@@ -80,6 +83,8 @@ fun DiscoverScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () ->
                     }
                 }
             }
+            val before = remember(m.seen, Library.entries.size) { Library.latest().take(12) }
+            if (before.isNotEmpty() && m.wallSearch.isEmpty()) ContinueRow(m, before) { r -> PlayRequest.next = r; ctx.startActivity(android.content.Intent(ctx, PlayerActivity::class.java)) }
             if (m.wall.isEmpty()) Box(Modifier.fillMaxSize().padding(32.dp), Alignment.Center) {
                 if (m.wallBusy) CircularProgressIndicator() else Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(stringResource(if (m.wallError) R.string.wall_error else R.string.wall_none), color = Dim, textAlign = TextAlign.Center)
@@ -90,6 +95,29 @@ fun DiscoverScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () ->
             }
         }
     }
+}
+
+/** Tap goes on from the same minute, a long press takes the title away. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun ContinueRow(m: AppModel, l: List<ContinueEntry>, start: (PlayRequest) -> Unit) {
+    var gone by remember { mutableStateOf<ContinueEntry?>(null) }
+    Text(stringResource(R.string.continue_row), Modifier.padding(16.dp, 4.dp, 16.dp, 6.dp), color = Dim, style = MaterialTheme.typography.labelLarge)
+    androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(l.size, key = { Library.seriesKey(l[it].item) }) { i ->
+            val e = l[i]
+            Row(Modifier.width(232.dp).height(84.dp).clip(RoundedCornerShape(10.dp)).background(Panel).combinedClickable(onLongClick = { gone = e }) { m.goOn(e, start) }, verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(56.dp).fillMaxHeight().background(Color(0xFF26313F))) { if (!m.offline && e.item.imdb.isNotEmpty()) AsyncImage(poster(e.item.imdb), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                Column(Modifier.padding(10.dp, 6.dp).weight(1f)) {
+                    Text(e.item.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                    Text(listOf(e.item.code, if (e.at > 0 && e.length > 0) stringResource(R.string.left_min, maxOf(1, (e.length - e.at) / 60)) else stringResource(R.string.next_up)).filter(String::isNotEmpty).joinToString(" · "), color = Tan, maxLines = 1, style = MaterialTheme.typography.bodySmall)
+                    if (e.length > 0 && e.at > 0) LinearProgressIndicator({ e.at.toFloat() / e.length }, Modifier.fillMaxWidth().padding(top = 5.dp), drawStopIndicator = {})
+                }
+            }
+        }
+    }
+    gone?.let { e -> AlertDialog({ gone = null }, text = { Text(stringResource(R.string.forget_ask, e.item.title)) },
+        confirmButton = { TextButton({ gone = null; Library.forget(e.item) }) { Text(stringResource(R.string.remove)) } }, dismissButton = { TextButton({ gone = null }) { Text(stringResource(R.string.cancel)) } }) }
 }
 
 @Composable

@@ -65,7 +65,7 @@ private val scheme = darkColorScheme(
 class MainActivity : ComponentActivity() {
     private val model: AppModel by viewModels()
     private var toDownloads by mutableIntStateOf(0)
-    private var pending by mutableStateOf<Server?>(null)
+    private var pending by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.dark(AColor.TRANSPARENT), SystemBarStyle.dark(AColor.TRANSPARENT))
@@ -76,12 +76,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() { super.onResume(); model.wake() }
 
+    override fun onStop() { super.onStop(); model.sleep() }
+
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); take(intent) }
 
     private fun take(i: Intent?) {
+        i?.getStringExtra("title")?.let(Library::unpack)?.let { t -> i.removeExtra("title"); model.opened = t; model.openedAt++; if (model.server != null) model.search(listOf(t)) }
         if (i?.getBooleanExtra("downloads", false) == true) { model.opened = null; toDownloads++ }
         when (i?.action) {
-            Intent.ACTION_VIEW -> pending = Server.fromCode(i.dataString ?: "")
+            Intent.ACTION_VIEW -> pending = i.dataString
             Intent.ACTION_SEND -> {
                 @Suppress("DEPRECATION") val u = i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
                 val t = i.getStringExtra(Intent.EXTRA_TEXT)
@@ -95,19 +98,20 @@ class MainActivity : ComponentActivity() {
 fun AppTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = scheme, content = content)
 
 @Composable
-fun App(m: AppModel, pending: Server? = null, toDownloads: Int = 0, setPending: (Server?) -> Unit = {}) {
+fun App(m: AppModel, pending: String? = null, toDownloads: Int = 0, setPending: (String?) -> Unit = {}) {
     AppTheme {
         var tab by rememberSaveable { mutableStateOf(0) }
+        var settings by rememberSaveable { mutableStateOf(false) }
         var server by rememberSaveable { mutableStateOf(false) }
         var net by rememberSaveable { mutableStateOf(false) }
-        LaunchedEffect(toDownloads) { if (toDownloads > 0) { tab = 2; server = false; net = false } }
+        LaunchedEffect(toDownloads) { if (toDownloads > 0) { tab = 2; server = false; net = false; settings = false } }
         var firstSize by remember { mutableIntStateOf(-1) }
         val snack = remember { SnackbarHostState() }
         val msg = m.message
         LaunchedEffect(msg) { if (msg != null) { snack.showSnackbar(msg, duration = SnackbarDuration.Long); if (m.message == msg) m.message = null } }
         val item = m.opened
         LaunchedEffect(m.items.size) { if (firstSize >= 0 && m.items.size > firstSize && m.opened == null) tab = 1; firstSize = m.items.size }
-        BackHandler(net || server || item != null || tab != 0) { if (net) net = false else if (server) server = false else if (item != null) m.opened = null else tab = 0 }
+        BackHandler(net || server || settings || item != null || tab != 0) { if (net) net = false else if (server) server = false else if (settings) settings = false else if (item != null) m.opened = null else tab = 0 }
         val nav: @Composable () -> Unit = {
             NavigationBar(containerColor = Panel) {
                 NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Default.Explore, null) }, label = { Text(stringResource(R.string.discover)) })
@@ -119,17 +123,28 @@ fun App(m: AppModel, pending: Server? = null, toDownloads: Int = 0, setPending: 
         when {
             net -> NetworkScreen(m, snack) { net = false }
             server -> ServerScreen(m, snack, { setPending(it) }) { server = false }
+            settings -> SettingsScreen(m, snack, { setPending(it) }, { server = true }, { net = true }) { settings = false }
             item != null -> DetailScreen(m, item, snack) { m.opened = null }
             tab == 2 -> DownloadsScreen(m, snack, nav)
-            tab == 0 -> DiscoverScreen(m, snack, nav, { net = true }) { server = true }
-            else -> ListScreen(m, snack, nav, { net = true }, { server = true }) { m.opened = it }
+            tab == 0 -> DiscoverScreen(m, snack, nav, { net = true }) { settings = true }
+            else -> ListScreen(m, snack, nav, { net = true }, { server = true }, { settings = true }) { m.opened = it }
         }
-        if (pending != null) AlertDialog(
-            onDismissRequest = { setPending(null) },
-            text = { Text(stringResource(R.string.pair_ask, pending.url)) },
-            confirmButton = { TextButton({ m.connect(pending); setPending(null); server = false }) { Text(stringResource(R.string.connect)) } },
-            dismissButton = { TextButton({ setPending(null) }) { Text(stringResource(R.string.cancel)) } },
-        )
+        // One code can bring the server, the sync, or both.
+        if (pending != null) {
+            val srv = Server.fromCode(pending); val peer = Peer.fromCode(pending)
+            if (srv == null && peer == null) LaunchedEffect(pending) { m.message = m.text(R.string.bad_code); setPending(null) }
+            else AlertDialog(
+                onDismissRequest = { setPending(null) },
+                text = { Text(listOfNotNull(srv?.let { stringResource(R.string.pair_ask, it.url) }, peer?.let { stringResource(R.string.sy_ask, it.address.substringBefore(':')) }).joinToString("\n\n")) },
+                confirmButton = { TextButton({ if (srv != null) m.connect(srv); if (peer != null) m.pair(peer); setPending(null); server = false }) { Text(stringResource(R.string.connect)) } },
+                dismissButton = { TextButton({ setPending(null) }) { Text(stringResource(R.string.cancel)) } },
+            )
+        }
+        // Android asks once whether the notices about new episodes may be shown.
+        if (Build.VERSION.SDK_INT >= 33 && !m.offline && m.items.any { it.series }) {
+            val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+            LaunchedEffect(Unit) { if (m.choices.alerts && !m.askedNotices) { m.askedNotices = true; ask.launch(Manifest.permission.POST_NOTIFICATIONS) } }
+        }
     }
 }
 
@@ -137,7 +152,7 @@ internal val Link.color get() = when (this) { Link.OK -> Good; Link.ERROR -> Bad
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ListScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () -> Unit, toNet: () -> Unit, toServer: () -> Unit, open: (MediaItem) -> Unit) {
+fun ListScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () -> Unit, toNet: () -> Unit, toServer: () -> Unit, toSettings: () -> Unit, open: (MediaItem) -> Unit) {
     var adding by rememberSaveable { mutableStateOf(false) }
     var clearing by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
@@ -151,7 +166,7 @@ fun ListScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () -> Uni
                 title = { Text("CineScout", fontWeight = FontWeight.Bold) },
                 actions = {
                     NetIcon(m, toNet)
-                    IconButton(toServer) { Icon(Icons.Default.Dns, stringResource(R.string.server)) }
+                    IconButton(toSettings) { Icon(Icons.Default.Settings, stringResource(R.string.settings)) }
                     IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
                     DropdownMenu(menu, { menu = false }) {
                         DropdownMenuItem({ Text(stringResource(R.string.load)) }, { menu = false; pick.launch(arrayOf("*/*")) }, leadingIcon = { Icon(Icons.Default.FolderOpen, null) })
@@ -243,7 +258,8 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, back: (
     val eps = if (item.series) m.episodes[m.seriesKey(item)].orEmpty() else emptyList()
     if (item.series) LaunchedEffect(m.seriesKey(item)) { m.loadEpisodes(item) }
     // A series opens with its episodes; choosing one goes on to its results.
-    var browsing by rememberSaveable(m.seriesKey(item)) { mutableStateOf(item.series) }
+    var browsing by rememberSaveable(m.seriesKey(item), m.openedAt) { mutableStateOf(item.series && m.openedAt == 0) }
+    LaunchedEffect(m.openedAt) { m.openedAt = 0 }
     if (eps.isNotEmpty() && browsing) {
         EpisodesScreen(m, item, eps, snack, back) { e -> m.setEpisode(item, e.season, e.number); browsing = false; m.opened?.let { if (it.key !in m.results && m.server != null && !m.offline) m.search(listOf(it)) } }
         return
@@ -323,7 +339,7 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, back: (
     var watch by remember { mutableStateOf<Release?>(null) }
     val ctx = LocalContext.current
     fun play(r: Release) = m.act { p ->
-        PlayRequest.next = PlayRequest(item, r, p.resolve(r))
+        PlayRequest.next = PlayRequest(item, r, p.resolve(r), following = m.following(item))
         ctx.startActivity(Intent(ctx, PlayerActivity::class.java)); null
     }
     // First what the person should know, then Android's own questions, then the download.
@@ -402,11 +418,11 @@ private fun Stepper(label: String, value: Int, max: Int, enabled: Boolean, modif
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ServerScreen(m: AppModel, snack: SnackbarHostState, ask: (Server) -> Unit, back: () -> Unit) {
+fun ServerScreen(m: AppModel, snack: SnackbarHostState, ask: (String) -> Unit, back: () -> Unit) {
     var url by rememberSaveable { mutableStateOf(m.server?.url ?: "") }
     var key by rememberSaveable { mutableStateOf(m.server?.key ?: "") }
     val scan = rememberLauncherForActivityResult(ScanContract()) { r ->
-        r.contents?.let { c -> Server.fromCode(c)?.let(ask) ?: run { m.message = m.text(R.string.bad_code) } }
+        r.contents?.let(ask)
     }
     Scaffold(snackbarHost = { SnackbarHost(snack) }, topBar = {
         TopAppBar(navigationIcon = { IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } }, title = { Text(stringResource(R.string.server)) })
@@ -422,10 +438,6 @@ fun ServerScreen(m: AppModel, snack: SnackbarHostState, ask: (Server) -> Unit, b
             OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.api_key)) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
             Button({ m.connect(Server(Server.clean(url), key.trim())) }, Modifier.fillMaxWidth(), enabled = url.isNotBlank() && key.isNotBlank() && m.link != Link.BUSY) { Text(stringResource(R.string.test_save)) }
             if (m.link != Link.NONE) Text(m.linkText, color = m.link.color)
-            HorizontalDivider(Modifier.padding(vertical = 6.dp))
-            Text("CineScout ${m.version}", color = Dim)
-            UpdateCard(m)
-            OutlinedButton({ m.lookForUpdate(true) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.up_check)) }
         }
     }
 }

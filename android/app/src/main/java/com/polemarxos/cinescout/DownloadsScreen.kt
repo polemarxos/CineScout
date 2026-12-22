@@ -16,12 +16,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DownloadsScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () -> Unit) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var gone by remember { mutableStateOf<Download?>(null) }
     Scaffold(snackbarHost = { SnackbarHost(snack) }, topBar = { TopAppBar(title = { Text(stringResource(R.string.downloads)) }) }, bottomBar = nav) { pad ->
         if (Downloads.items.isEmpty()) Column(Modifier.padding(pad).fillMaxSize().padding(40.dp), Arrangement.Center, Alignment.CenterHorizontally) {
@@ -32,8 +34,10 @@ fun DownloadsScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () -
                 val ready = d.state == Load.DONE
                 fun play() {
                     if (!File(d.file).exists()) { m.message = m.text(R.string.dl_gone); return }
-                    PlayRequest.next = PlayRequest(d.item, Release("", 0, "", d.release, 0, 0, 0), null, d.file, d.subs)
-                    ctx.startActivity(Intent(ctx, PlayerActivity::class.java))
+                    scope.launch {
+                        PlayRequest.next = PlayRequest(d.item, Release("", 0, "", d.release, 0, 0, 0), null, d.file, d.subs, m.following(d.item))
+                        ctx.startActivity(Intent(ctx, PlayerActivity::class.java))
+                    }
                 }
                 ListItem(
                     modifier = Modifier.clickable(ready) { play() },

@@ -21,6 +21,11 @@
 - **Ανακάλυψη:** δημοφιλή, νέα της χρονιάς και προτεινόμενα, σε ταινίες και σειρές, ανά είδος και με αναζήτηση. Αφίσα, βαθμολογία IMDb και περίληψη.
 - **Προβολή** όσο κατεβαίνει το torrent, με δικό του player: αλλαγή ήχου, υπότιτλοι, συνέχεια από εκεί που έμεινες. Το βίντεο σβήνεται όταν κλείνεις τον player.
 - **Σειρές** με σεζόν και επεισόδια στη σειρά, τίτλο, ημερομηνία, τι έχεις δει και πού σταμάτησες.
+- **Συνέχισε να βλέπεις** από το ίδιο λεπτό, και μετά το επόμενο επεισόδιο.
+- **Λήψη ολόκληρης σεζόν** με ένα πάτημα.
+- **Στην τηλεόραση** με Chromecast.
+- **Ειδοποίηση για νέα επεισόδια** των σειρών σου.
+- **Συγχρονισμός** υπολογιστή και κινητού στο Wi-Fi του σπιτιού, κρυπτογραφημένος.
 - **Υπότιτλοι** μόνοι τους, πρώτα ελληνικοί και μετά αγγλικοί, ή από δικό σου αρχείο.
 - **Λίστες:** εξαγωγές από IMDb, Letterboxd και Trakt, οποιοδήποτε CSV με στήλη τίτλου, ή κείμενο με έναν τίτλο ανά γραμμή (`Metropolis (1927)`, `The Lone Ranger S01E03`).
 - **Αναζήτηση** ενός τίτλου ή ολόκληρης της λίστας. Ο σωστός τίτλος μπαίνει πρώτος, μετά μετράνε η ποιότητα που θέλεις και τα seeds.
@@ -79,6 +84,11 @@ See what is popular or load your own list, and CineScout looks up every movie an
 - **Discover:** popular, new and recommended movies and series, by genre or by search, with posters and IMDb ratings.
 - **Watch** while the torrent downloads, in a built-in player with audio and subtitle choice that remembers where you stopped. The video is removed when the player closes.
 - **Series** as seasons and episodes in order, with titles, dates, what you watched and where you stopped.
+- **Continue watching** from the same minute, and then the next episode.
+- **Download a whole season** with one press.
+- **On the TV** with Chromecast.
+- **Notices of new episodes** of your series.
+- **Sync** between computer and phone over the home Wi-Fi, encrypted.
 - **Subtitles** load by themselves, Greek first and then English, or from your own file.
 - **Lists:** IMDb, Letterboxd and Trakt exports, any CSV with a title column, or text with one title per line.
 - **Search** one title or the whole list. The right title comes first, then your preferred quality and seeders.

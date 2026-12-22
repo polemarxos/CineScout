@@ -116,6 +116,66 @@ class AppTest {
         assertEquals("A1", Catalog.nextEpisode(l, now) { it.season == 1 }!!.title)
     }
 
+    /** The Windows app has the same test with the same texts: both must write the same thing. */
+    @Test fun syncTextIsTheSameOnBothApps() {
+        val it = MediaItem("Στέλλα", "Stella", 1955, true, "", 2, 7)
+        assertEquals("Στέλλα|Stella|1955|1||2|7", Library.pack(it).replace('\u001F', '|'))
+        assertEquals("στελλα|1955|1|2|7", Library.syncKey(it))
+        assertEquals(it, Library.unpack(Library.pack(it)))
+        val key = "0".repeat(62) + "ff"
+        assertEquals("Στέλλα ok", SyncCrypt.open(key, java.util.Base64.getDecoder().decode("AAECAwQFBgcICQoLbOZlkLXiRYDPJMwxc4r5ifzFUIf9ibSHANh+wYINkQ=="), "test"))
+        assertEquals("x", SyncCrypt.open(key, SyncCrypt.seal(key, "x", "a"), "a"))
+        try { SyncCrypt.open(key, SyncCrypt.seal(key, "x", "a"), "b"); fail() } catch (_: java.security.GeneralSecurityException) { }
+        val k = "ab".repeat(32)
+        assertEquals(Peer("192.168.1.5:9797", k), Peer.fromCode("cinescout://pair?s=192.168.1.5%3A9797&sk=$k"))
+        assertNull(Peer.fromCode("cinescout://pair?s=8.8.8.8%3A9797&sk=$k"))
+        assertNull(Server.fromCode("cinescout://pair?s=192.168.1.5%3A9797&sk=$k"))
+    }
+
+    @Test fun continueAndSync() {
+        val app = RuntimeEnvironment.getApplication()
+        app.getSharedPreferences("positions", 0).edit().clear().commit()
+        Library.setUp(app); Library.entries.clear(); Library.changed = {}
+        val film = MediaItem("Metropolis", year = 1927, imdb = "tt0017136")
+        fun ep(n: Int) = MediaItem("The Lone Ranger", series = true, season = 1, episode = n)
+        Library.played(film, 40, 9000, "r", Target("m"), null, 1); assertTrue(Library.entries.isEmpty())
+        Library.played(film, 3000, 9000, "r", Target(data = byteArrayOf(1, 2, 3)), null, 2)
+        assertEquals(3000, Library.position(film.key)); assertArrayEquals(byteArrayOf(1, 2, 3), Library.target(Library.entries[0])!!.data)
+        Library.played(ep(2), 1490, 1500, "e", null, ep(3), 3)
+        assertTrue(Library.watched(ep(2).key)); assertEquals(listOf("The Lone Ranger S01E03", "Metropolis (1927)"), Library.latest().map { it.item.display })
+        assertEquals(Library.entries.toList().map { it.item to it.at }, Library.parse(org.json.JSONArray(Library.entries.map { org.json.JSONObject().put("i", Library.pack(it.item)).put("a", it.at) }).toString()).map { it.item to it.at })
+        val items = mutableListOf(film, ep(1))
+        val t = SyncTable(); assertTrue(t.track(Library.snapshot(items), 1000)); assertFalse(t.track(Library.snapshot(items), 1001))
+        // the computer finished the film, dropped the series from the list and added another one
+        val pc = SyncTable.fromJson(t.toJson())
+        pc.entries["C:" + Library.syncKey(film)] = SyncTable.Mark(2000, ""); pc.entries["W:" + Library.syncKey(film)] = SyncTable.Mark(2000, "1")
+        pc.entries["L:" + Library.syncKey(ep(1))] = SyncTable.Mark(2000, "")
+        val other = MediaItem("Στέλλα", year = 1955); pc.entries["L:" + Library.syncKey(other)] = SyncTable.Mark(2000, Library.pack(other))
+        assertTrue(t.merge(pc, 3000)); Library.apply(t, items)
+        assertEquals(listOf(film, other), items); assertTrue(Library.watched(film.key)); assertEquals(0, Library.position(film.key)); assertEquals(1, Library.entries.size)
+        assertFalse(t.track(Library.snapshot(items), 4000)); assertFalse(t.merge(pc, 4000))
+        Library.forget(ep(3)); assertTrue(Library.entries.isEmpty())
+        assertTrue(Chooser.isPack("Show.S01.1080p")); assertFalse(Chooser.isPack("Show.S01E02.1080p"))
+        assertEquals("fra", Languages.same("fre")); assertEquals("Ελληνικά", Languages.ofFile("/a/b (1).el.srt")); assertEquals(32, Languages.all.map { it.ext }.distinct().size)
+        val now = java.time.Instant.now(); val l = listOf(Episode(1, 1, "", now.minusSeconds(99)), Episode(1, 2, "", now.minusSeconds(9)), Episode(1, 3, "", now.plusSeconds(999)))
+        assertEquals("1|2", EpisodeAlerts.code(EpisodeAlerts.newest(l, now)!!)); assertTrue(EpisodeAlerts.isNews(l[1], "1|1")); assertFalse(EpisodeAlerts.isNews(l[1], "")); assertEquals(2, Catalog.following(l, 1, 1, now)!!.number)
+    }
+
+    /** By hand: against the real server of the Windows app (its test "SyncWithThePhoneApp"). */
+    @Test fun syncWithTheWindowsApp() = runBlocking {
+        val code = System.getProperty("syncPeer") ?: ""
+        org.junit.Assume.assumeTrue(code.isNotEmpty())
+        Sync.setUp(RuntimeEnvironment.getApplication()); Library.setUp(RuntimeEnvironment.getApplication())
+        val items = mutableListOf(MediaItem("Στέλλα", year = 1955), MediaItem("From the phone"))
+        Library.played(MediaItem("Metropolis", year = 1927, imdb = "tt0017136"), 777, 9000, "", null, null)
+        val p = Peer.fromCode(code)!!
+        assertTrue(Sync.trade(p, items))
+        assertEquals(listOf("From the phone", "From the computer", "Στέλλα").sorted(), items.map { it.title }.sorted())
+        assertTrue(Library.watched(MediaItem("Seen", year = 2000).key))
+        assertFalse(Sync.trade(p, items))
+        try { Sync.trade(p.copy(key = "0".repeat(64)), items); fail() } catch (_: SyncRefused) { }
+    }
+
     @Test fun downloadsAreRemembered() {
         assertEquals("Face Off (1997)", Downloads.clean("Face/Off (1997)"))
         assertEquals("Video", Downloads.clean("../.."))
@@ -163,7 +223,9 @@ class AppTest {
         val m = demo()
         rule.activity.runOnUiThread { rule.activity.setContentView(androidx.compose.ui.platform.ComposeView(rule.activity).apply { setContent { App(m) } }) }
         rule.activity.runOnUiThread { m.update = Update("1.3.0", "", "", "") }; shot("update")
-        rule.activity.runOnUiThread { m.update = null }; shot("discover")
+        rule.activity.runOnUiThread { m.update = null; Library.entries.clear(); Library.entries += listOf(ContinueEntry(MediaItem("Night of the Living Dead", year = 1968), 2900, 5760, 3), ContinueEntry(MediaItem("The Lone Ranger", series = true, season = 1, episode = 4), 0, 0, 2)) }; shot("discover")
+        rule.onNodeWithText("ακόμα 47 λ").assertExists(); rule.onNodeWithText("S01E04 · επόμενο").assertExists()
+        rule.activity.runOnUiThread { Library.entries.clear() }
         rule.onAllNodesWithText("Metropolis")[0].performClick(); shot("results")
         rule.onNodeWithText("Metropolis.1927.RESTORED.1080p.BluRay.x264").performClick(); rule.onNodeWithText("Προβολή").assertExists()
         m.opened = null; rule.waitForIdle()
@@ -182,8 +244,10 @@ class AppTest {
         rule.activity.runOnUiThread { m.setEpisode(m.items[4], 1, 4) }; rule.waitForIdle(); assertNotEquals(before, m.items[4].key); rule.onNodeWithText("The Lone Ranger S01E04").assertExists(); m.opened = null
         rule.activity.runOnUiThread { rule.activity.setContentView(androidx.compose.ui.platform.ComposeView(rule.activity).apply { setContent { App(m) } }) }
         rule.waitForIdle()
-        rule.onNodeWithContentDescription("Διακομιστής").performClick()
-        shot("server")
+        rule.onNodeWithContentDescription("Ρυθμίσεις").performClick()
+        rule.onNodeWithText("Συγχρονισμός με τον υπολογιστή").assertExists(); shot("settings")
+        rule.onNodeWithText("Διακομιστής").performClick(); shot("server")
+        rule.activity.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rule.waitForIdle()
         rule.activity.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.onNodeWithContentDescription("Δίκτυο").performClick()
         rule.onNodeWithText("Μόνο μέσω WireGuard").assertExists(); shot("network")

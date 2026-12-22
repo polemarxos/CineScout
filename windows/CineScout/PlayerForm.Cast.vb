@@ -120,6 +120,7 @@ Partial Public Class PlayerForm
             Await Task.Delay(15000)
             Return $"tv={address} from={before} at={_at}"
         End If
+        _player.Pause() ' the test video is short
         TvClick(Me, EventArgs.Empty)
         For i = 1 To seconds * 5
             If _tvs.Count > 0 Then Exit For

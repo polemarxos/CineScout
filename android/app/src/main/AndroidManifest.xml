@@ -6,6 +6,8 @@
     <!-- Downloads: go on in the background with a notice. The storage permission is only for Android 10. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -45,6 +47,7 @@
                 <data android:mimeType="application/json" />
             </intent-filter>
         </activity>
+        <service android:name=".CastService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
         <service android:name=".DownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
         <activity android:name=".PlayerActivity" android:exported="false" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density" />
         <activity android:name="com.journeyapps.barcodescanner.CaptureActivity" android:screenOrientation="fullUser" tools:replace="android:screenOrientation" />

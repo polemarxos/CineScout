@@ -2,6 +2,7 @@ package com.polemarxos.cinescout
 
 import android.content.pm.ActivityInfo
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -11,6 +12,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -39,6 +42,8 @@ import kotlinx.coroutines.withContext
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
+import org.videolan.libvlc.RendererDiscoverer
+import org.videolan.libvlc.RendererItem
 import org.videolan.libvlc.interfaces.IMedia
 import org.videolan.libvlc.util.VLCVideoLayout
 import java.io.File
@@ -46,7 +51,7 @@ import java.io.IOException
 import java.util.Locale
 import kotlin.concurrent.thread
 
-class PlayRequest(val item: MediaItem, val release: Release, val target: Target?, val file: String = "", val subs: List<String> = emptyList()) {
+class PlayRequest(val item: MediaItem, val release: Release, val target: Target?, val file: String = "", val subs: List<String> = emptyList(), val following: MediaItem? = null) {
     companion object { var next: PlayRequest? = null }
 }
 
@@ -55,8 +60,10 @@ class PlayerActivity : ComponentActivity() {
     private lateinit var req: PlayRequest
     private var vlc: LibVLC? = null
     private var player by mutableStateOf<MediaPlayer?>(null)
-    private var time by mutableLongStateOf(0)
+    internal var time by mutableLongStateOf(0)
     private var length by mutableLongStateOf(0)
+    private var lastTime = 0L
+    private var lastLength = 0L
     private var playing by mutableStateOf(false)
     private var stats by mutableStateOf(Triple(0, 0, 0))
     private var name by mutableStateOf("")
@@ -96,45 +103,96 @@ class PlayerActivity : ComponentActivity() {
             val (url, file) = if (t == null) Uri.fromFile(File(req.file)).toString() to File(req.file).name else NetEngine.open(t, req.item.season, req.item.episode)
             engineId = if (t == null) "" else NetEngine.watching
             name = file
-            val v = LibVLC(this, arrayListOf("--network-caching=2500", "--subsdec-encoding=UTF-8"))
-            vlc = v
-            val p = MediaPlayer(v)
-            p.setEventListener { e ->
-                when (e.type) {
-                    MediaPlayer.Event.TimeChanged -> time = e.timeChanged
-                    MediaPlayer.Event.LengthChanged -> length = e.lengthChanged
-                    MediaPlayer.Event.Playing -> playing = true
-                    MediaPlayer.Event.Paused, MediaPlayer.Event.Stopped -> playing = false
-                    MediaPlayer.Event.EndReached -> {
-                        // A broken connection also looks like the end, so the position tells which one it is.
-                        if (req.target != null && length > 0 && time < length * 0.9) error = getString(R.string.play_cut) else { time = length; finish() }
-                    }
-                    MediaPlayer.Event.EncounteredError -> error = getString(R.string.play_bad)
-                }
-            }
-            val m = Media(v, Uri.parse(url))
-            m.setHWDecoderEnabled(true, false)
-            if (t == null) m.addOption(":no-sub-autodetect-file")
-            val start = prefs.getInt(req.item.key, 0)
-            if (start > 60) m.addOption(":start-time=${start - 5}")
-            p.media = m; m.release()
-            player = p // the video view attaches itself and starts it
-            val auto = prefs.getBoolean("auto", true)
-            // The last one is the one that shows: Greek when there is one.
-            val own = req.subs.map(::File).filter { it.exists() }.sortedBy { it.name.endsWith(".el.srt") }
-            own.forEach { p.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(it), auto) }
+            address = url
+            start(prefs.getInt(req.item.key, 0).let { if (it > 60) it - 5 else 0 })
             subs = found.await()
-            if (own.isEmpty() && subs.isNotEmpty() && prefs.getBoolean("auto", true)) use(subs[0])
+            if (own().isEmpty() && subs.isNotEmpty() && prefs.getBoolean("auto", true)) use(subs[0])
         } catch (e: CancellationException) { throw e } catch (e: NetException) {
             error = netText(this, e)
         } catch (e: Exception) { error = e.message ?: e.javaClass.simpleName }
     }
 
+    // ---- one player at a time: on the phone or on the TV, with the chosen look of the subtitles
+    private var address = ""
+    private var shownSub = ""
+    private var look = ""
+    private val choices by lazy { Choices(this) }
+    private var tv by mutableStateOf<RendererItem?>(null)
+    private val tvs = mutableStateListOf<RendererItem>()
+    private var finder: RendererDiscoverer? = null
+    private var multicast: WifiManager.MulticastLock? = null
+    private var switching = false
+
+    /** The last one is the one that shows, so the first choice goes last. */
+    private fun own() = req.subs.map(::File).filter { it.exists() }.reversed()
+
+    private fun start(at: Int) {
+        val now = "${choices.size}|${choices.color}|${choices.box}"
+        if (vlc != null && look != now) { stopFinder(); vlc?.release(); vlc = null }
+        look = now
+        val v = vlc ?: LibVLC(this, arrayListOf("--network-caching=2500", "--subsdec-encoding=UTF-8", "--sout-chromecast-show-perf-warning=0", "--freetype-rel-fontsize=${Choices.sizes[choices.size]}", "--freetype-color=${Choices.colors[choices.color]}", "--freetype-background-opacity=${if (choices.box) 170 else 0}")).also { vlc = it }
+        val p = MediaPlayer(v)
+        p.setEventListener { e ->
+            when (e.type) {
+                MediaPlayer.Event.TimeChanged -> if (e.timeChanged > 0) { time = e.timeChanged; if (length > 0) { lastTime = time; lastLength = length } }
+                MediaPlayer.Event.LengthChanged -> length = e.lengthChanged
+                MediaPlayer.Event.Playing -> playing = true
+                MediaPlayer.Event.Paused, MediaPlayer.Event.Stopped -> playing = false
+                MediaPlayer.Event.EndReached -> {
+                    // A broken connection also looks like the end, so the position tells which one it is.
+                    if (req.target != null && lastLength > 0 && lastTime < lastLength * 0.9) error = getString(R.string.play_cut) else { lastTime = lastLength; finish() }
+                }
+                MediaPlayer.Event.EncounteredError -> error = getString(R.string.play_bad)
+            }
+        }
+        tv?.let { p.setRenderer(it) }
+        val m = Media(v, Uri.parse(address))
+        m.setHWDecoderEnabled(true, false)
+        if (req.target == null) m.addOption(":no-sub-autodetect-file")
+        if (at > 0) m.addOption(":start-time=$at")
+        p.media = m; m.release()
+        player = p
+        if (tv != null) p.play() // otherwise the video view attaches itself and starts it
+        val auto = prefs.getBoolean("auto", true)
+        if (shownSub.isNotEmpty()) p.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(File(shownSub)), true)
+        else own().forEach { p.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(it), auto) }
+    }
+
+    /** Stops, and goes on from the same second: on another screen or with another look. */
+    internal fun again(change: () -> Unit) {
+        val old = player ?: return
+        if (switching) return
+        switching = true
+        val at = (lastTime / 1000).toInt()
+        player = null; time = 0; playing = false
+        old.setEventListener(null)
+        lifecycleScope.launch {
+            delay(50) // the video view goes first
+            old.detachViews()
+            withContext(Dispatchers.IO) { old.stop(); old.release() }
+            change()
+            start((at - 2).coerceAtLeast(0))
+            CastService.show(this@PlayerActivity, tv?.let { it.displayName ?: it.name })
+            switching = false
+        }
+    }
+
+    private fun findTvs() {
+        if (finder != null) return
+        multicast = (applicationContext.getSystemService(WIFI_SERVICE) as WifiManager).createMulticastLock("CineScout:tv").apply { setReferenceCounted(false); acquire() }
+        finder = RendererDiscoverer(vlc ?: return, "microdns_renderer").apply {
+            setEventListener { e -> if (e.type == RendererDiscoverer.Event.ItemAdded) { val i = e.item; if (tvs.none { it.name == i.name }) { i.retain(); tvs += i } } }
+            start()
+        }
+    }
+
+    private fun stopFinder() { finder?.setEventListener(null); finder?.stop(); finder?.release(); finder = null; multicast?.takeIf { it.isHeld }?.release() }
+
     private fun use(s: Subtitle) {
         lifecycleScope.launch {
             try {
                 val f = Catalog.download(s, File(folder, "subs"))
-                player?.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(f), true)
+                shownSub = f.path; player?.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(f), true)
             } catch (_: IOException) { }
         }
     }
@@ -147,17 +205,19 @@ class PlayerActivity : ComponentActivity() {
                     val t = ListParser.decode(contentResolver.openInputStream(u)!!.use { it.readBytes() })
                     File(folder, "subs/own-${System.nanoTime()}.srt").apply { writeText("\uFEFF" + t) }
                 }
+                shownSub = f.path
                 player?.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(f), true)
             } catch (_: IOException) { }
         }
     }
 
-    override fun onStop() { super.onStop(); player?.pause() }
+    override fun onStop() { super.onStop(); if (tv == null) player?.pause() }
 
     override fun onDestroy() {
         super.onDestroy()
         if (!::req.isInitialized) return
-        if (length > 0 && time > 0) prefs.edit().apply { if (time > length * 0.94) putBoolean("w:" + req.item.key, true); if (time > length * 0.94 || time < 60_000) remove(req.item.key) else putInt(req.item.key, (time / 1000).toInt()) }.apply()
+Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(), req.release.title, req.target, req.following)
+        CastService.show(this, null); stopFinder(); tvs.forEach { it.release() }
         val p = player; val v = vlc; val id = engineId
         p?.setEventListener(null); p?.detachViews()
         thread { p?.stop(); p?.release(); v?.release(); if (id.isNotEmpty()) NetEngine.stopWatching(id) }
@@ -167,16 +227,23 @@ class PlayerActivity : ComponentActivity() {
     private fun Screen() {
         var shown by remember { mutableStateOf(true) }
         var subMenu by remember { mutableStateOf(false) }
+        var tvMenu by remember { mutableStateOf(false) }
+        var lookMenu by remember { mutableStateOf(false) }
         var audioMenu by remember { mutableStateOf(false) }
         var drag by remember { mutableStateOf<Float?>(null) }
         var touched by remember { mutableLongStateOf(0) }
         val p = player
         val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) useFile(it) }
-        LaunchedEffect(shown, touched, playing, subMenu, audioMenu) { if (shown && playing && !subMenu && !audioMenu) { delay(4000); shown = false } }
+        LaunchedEffect(shown, touched, playing, subMenu, audioMenu, tvMenu, tv) { if (shown && tv == null && !tvMenu && playing && !subMenu && !audioMenu) { delay(4000); shown = false } }
+        if (lookMenu) Look { lookMenu = false }
         Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) {
             detectTapGestures(onTap = { shown = !shown }, onDoubleTap = { o -> jump(if (o.x > size.width / 2) 10 else -10) })
         }) {
-            if (p != null) AndroidView({ c -> VLCVideoLayout(c).also { p.attachViews(it, null, true, false); p.play() } }, Modifier.fillMaxSize())
+            if (p != null && tv == null) key(p) { AndroidView({ c -> VLCVideoLayout(c).also { p.attachViews(it, null, true, false); p.play() } }, Modifier.fillMaxSize()) }
+            tv?.let { t -> if (time > 0) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Default.Cast, null, Modifier.size(64.dp), tint = Color.White)
+                Text(stringResource(R.string.tv_on, t.displayName ?: t.name), Modifier.padding(top = 12.dp), color = Color.White)
+            } }
             if (error != null || time <= 0) Column(Modifier.align(Alignment.Center).padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (error == null) CircularProgressIndicator()
                 Text(error ?: stringResource(if (name.isEmpty()) R.string.play_looking else R.string.play_filling), Modifier.padding(top = 18.dp), color = Color.White, textAlign = TextAlign.Center)
@@ -197,6 +264,14 @@ class PlayerActivity : ComponentActivity() {
                         IconButton({ jump(10); touched++ }) { Icon(Icons.Default.Forward10, stringResource(R.string.play_forward), tint = Color.White) }
                         Text(clock(drag?.let { (it * length).toLong() } ?: time) + " / " + clock(length), Modifier.weight(1f).padding(start = 8.dp), color = Color.White)
                         Box {
+                            IconButton({ findTvs(); tvMenu = true }) { Icon(if (tv != null) Icons.Default.CastConnected else Icons.Default.Cast, stringResource(R.string.tv), tint = Color.White) }
+                            DropdownMenu(tvMenu, { tvMenu = false }) {
+                                Pick(stringResource(R.string.tv_phone), tv == null) { tvMenu = false; if (tv != null) again { tv = null } }
+                                tvs.forEach { t -> Pick(t.displayName ?: t.name, tv?.name == t.name) { tvMenu = false; if (tv?.name != t.name) again { tv = t } } }
+                                DropdownMenuItem({ Text(stringResource(R.string.tv_looking)) }, { }, enabled = false)
+                            }
+                        }
+                        Box {
                             IconButton({ audioMenu = true }) { Icon(Icons.Default.Audiotrack, stringResource(R.string.audio), tint = Color.White) }
                             DropdownMenu(audioMenu, { audioMenu = false }) {
                                 p.audioTracks?.forEach { t -> Pick(t.name, p.audioTrack == t.id) { audioMenu = false; p.setAudioTrack(t.id) } }
@@ -210,13 +285,25 @@ class PlayerActivity : ComponentActivity() {
                                 Pick(stringResource(R.string.sub_file), false) { subMenu = false; file.launch(arrayOf("*/*")) }
                                 Pick(stringResource(R.string.sub_earlier), false) { p.setSpuDelay(p.spuDelay - 500_000) }
                                 Pick(stringResource(R.string.sub_later), false) { p.setSpuDelay(p.spuDelay + 500_000) }
-                                subs.forEach { s -> Pick((if (s.lang == "ell") "ΕΛ  " else "EN  ") + s.name, false) { subMenu = false; use(s) } }
+                                Pick(stringResource(R.string.sub_look), false) { subMenu = false; lookMenu = true }
+                                subs.forEach { s -> Pick(Languages.ext(s.lang).uppercase() + "  " + s.name, false) { subMenu = false; use(s) } }
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    @Composable
+    private fun Look(close: () -> Unit) {
+        var size by remember { mutableIntStateOf(choices.size) }
+        var color by remember { mutableIntStateOf(choices.color) }
+        var box by remember { mutableStateOf(choices.box) }
+        AlertDialog({ close() }, title = { Text(stringResource(R.string.subtitles)) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) { SubtitleLook(size, color, box, { size = it }, { color = it }, { box = it }) } },
+            confirmButton = { TextButton({ close(); again { choices.size = size; choices.color = color; choices.box = box } }) { Text(stringResource(R.string.ok)) } },
+            dismissButton = { TextButton({ close() }) { Text(stringResource(R.string.cancel)) } })
     }
 
     @Composable
