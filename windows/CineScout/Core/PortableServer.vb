@@ -223,12 +223,18 @@ Partial Public Class PortableServer
         psi.ArgumentList.Add("-nobrowser")
         psi.ArgumentList.Add("-data=" & DataDir)
         Dim p = Process.Start(psi)
-        For i = 1 To 120
+        Dim clock = Stopwatch.StartNew()
+        Do While clock.Elapsed.TotalSeconds < 120
             Await Task.Delay(500, ct).ConfigureAwait(False)
             If Await IsRunningAsync().ConfigureAwait(False) Then Return
             If p.HasExited Then Throw New InvalidOperationException("Prowlarr stopped (exit code " & p.ExitCode & "). See " & Path.Combine(DataDir, "logs"))
-        Next
-        Throw New TimeoutException("Prowlarr did not answer within a minute")
+        Loop
+        ' On Windows a Prowlarr that failed to start stays open and keeps its files locked. Only the one started here is closed.
+        Try
+            p.Kill(True) : p.WaitForExit(10000)
+        Catch ex As Exception When TypeOf ex Is InvalidOperationException OrElse TypeOf ex Is ComponentModel.Win32Exception OrElse TypeOf ex Is AggregateException
+        End Try
+        Throw New TimeoutException("Prowlarr did not answer within two minutes")
     End Function
 
     Public Async Function StopAsync() As Task

@@ -64,8 +64,11 @@ Partial Public Class PortableServer
             Return count
         End If
         For Each x In {"", "-wal", "-shm"}
-            If File.Exists(DbPath & x) Then File.Delete(DbPath & x)
+            If File.Exists(DbPath & x) Then Await MoveAsync(DbPath & x, fresh & x).ConfigureAwait(False)
             If File.Exists(kept & x) Then Await MoveAsync(kept & x, DbPath & x).ConfigureAwait(False)
+        Next
+        For Each x In {"", "-wal", "-shm"}
+            File.Delete(fresh & x)
         Next
         If had Then Await StartAsync(ct).ConfigureAwait(False)
         Throw New ImportException("start", problem.Message)
