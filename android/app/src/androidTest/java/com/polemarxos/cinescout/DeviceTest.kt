@@ -217,11 +217,10 @@ class DeviceTest {
         val show = MediaItem("An example", series = true, season = 1, episode = 1)
         PlayRequest.then = null
         PlayRequest.next = PlayRequest(show, Release("", 0, "", "An.Example.S01.1080p", 0, 0, 0), null, f.path, listOf(sub.path), show.copy(episode = 2))
-        fun key(k: Int, hold: Long = 0) {
+        fun key(k: Int, held: Int = 0) {
             val t = android.os.SystemClock.uptimeMillis()
             ins.sendKeySync(android.view.KeyEvent(t, t, 0, k, 0))
-            var n = 0
-            while (android.os.SystemClock.uptimeMillis() - t < hold) { Thread.sleep(50); ins.sendKeySync(android.view.KeyEvent(t, android.os.SystemClock.uptimeMillis(), 0, k, ++n)) }
+            for (n in 1..held) { Thread.sleep(230); ins.sendKeySync(android.view.KeyEvent(t, android.os.SystemClock.uptimeMillis(), 0, k, n)) }
             ins.sendKeySync(android.view.KeyEvent(t, android.os.SystemClock.uptimeMillis(), 1, k, 0)); Thread.sleep(150)
         }
         fun picture(name: String) { Thread.sleep(400); ins.uiAutomation.takeScreenshot()?.let { b -> File(app.getExternalFilesDir(null), "$name.png").outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } } }
@@ -238,8 +237,8 @@ class DeviceTest {
             // held down the steps grow: far more than 10 s, and only one jump at the end
             Thread.sleep(5500)
             val from = get { it.time }
-            key(21, 1500)
-            wait("held to the left") { get { it.time } < from - 25_000 }
+            key(21, 7)
+            wait("held to the left from $from") { get { it.time } < from - 25_000 }
             Thread.sleep(5000)
             if (Remote.on(app)) {
                 key(20); wait("no list") { get { it.side } }; picture("tv-list")
