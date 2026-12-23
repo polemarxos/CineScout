@@ -38,7 +38,7 @@ class DeviceTest {
 
     /** The real way of a download: the engine writes into Download/CineScout, the app names it and saves the subtitles. */
     @Test fun downloadsAreKept() = runBlocking {
-        if (android.os.Build.VERSION.SDK_INT < 30) InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("pm grant ${app.packageName} ${android.Manifest.permission.WRITE_EXTERNAL_STORAGE}").use { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes() }
+        if (android.os.Build.VERSION.SDK_INT == 29) InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("pm grant ${app.packageName} ${android.Manifest.permission.WRITE_EXTERNAL_STORAGE}").use { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes() }
         val video = ByteArray(3_000_000).also { java.util.Random(5).nextBytes(it) }
         val piece = 262144
         val sha = java.security.MessageDigest.getInstance("SHA-1")
@@ -78,9 +78,10 @@ class DeviceTest {
                 if (end.state == Load.FAILED || (end.state == Load.DONE && end.tries >= 6)) break
             }
             android.util.Log.i("CineScoutTest", end.toString())
+            if (end.subs.isEmpty()) end = end.copy(detail = File(app.filesDir, "logs").listFiles().orEmpty().flatMap { it.readLines() }.filter { "subtitles" in it || "[http]" in it }.takeLast(8).joinToString("\n"))
             assertEquals(end.toString(), Load.DONE, end.state)
             val f = File(end.file)
-            assertTrue(end.file, f.path.contains("/Download/CineScout/Metropolis (1927)") && f.readBytes().contentEquals(video))
+            assertTrue(end.file, f.path.contains((if (Downloads.own) "/Videos" else "/Download/CineScout") + "/Metropolis (1927)") && f.readBytes().contentEquals(video))
             assertFalse(File(end.folder, ".cinescout-${end.id}").exists())
             assertTrue(end.toString(), end.subs.isNotEmpty() && end.subs.all { File(it).readText().contains("-->") })
             Downloads.remove(end, true)

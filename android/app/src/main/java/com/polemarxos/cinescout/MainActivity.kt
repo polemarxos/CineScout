@@ -260,7 +260,7 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, toSetti
     }
     fun begin(r: Release) {
         asked = r
-        allow.launch(if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else if (Build.VERSION.SDK_INT < 30) arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE) else emptyArray())
+        allow.launch(if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else if (Build.VERSION.SDK_INT == 29) arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE) else emptyArray())
     }
     save?.let { r -> AlertDialog({ save = null }, text = { Text(listOfNotNull(if (m.metered()) stringResource(R.string.dl_metered, formatSize(r.size)) else null, if (!m.wgOn && !m.noticeSeen) stringResource(R.string.notice) else null).joinToString("\n\n")) },
         confirmButton = { TextButton({ save = null; m.noticeSeen = true; begin(r) }) { Text(stringResource(R.string.go_on)) } },

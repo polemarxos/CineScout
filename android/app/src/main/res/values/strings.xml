@@ -297,4 +297,5 @@
     <string name="gu_title">How to add indexers</string>
     <string name="gu_close">Close</string>
     <string name="gu_text">On the computer, once:\n\n1. In CineScout press Server… and then Open Prowlarr. It signs you in by itself.\n\n2. Press Add Indexer, at the top of the page.\n\n3. Set the filters: Protocol torrent, Privacy Public, Categories Movies and TV.\n\n4. Click a site. Change nothing and press Test.\n\n5. Green tick: press Save. Red mark: press Cancel and choose another site.\n\n6. Add two or three more in the same way. Your phone searches them too, with nothing to set here.</string>
+    <string name="dl_where_own">Videos and subtitles stay inside CineScout, and go away when it is uninstalled.</string>
 </resources>

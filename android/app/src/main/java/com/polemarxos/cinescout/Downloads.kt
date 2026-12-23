@@ -58,6 +58,7 @@ object Downloads {
     private var store: File? = null
     private lateinit var app: Context
     var root = File(""); private set
+    val own = android.os.Build.VERSION.SDK_INT < 29
     /** Off in pictures and tests that have no Android service. */
     var service = true
 
@@ -66,7 +67,8 @@ object Downloads {
         app = c.applicationContext
         store = File(c.filesDir, "downloads.json")
         @Suppress("DEPRECATION")
-        root = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "CineScout")
+        // Before Android 10 the shared folder stays closed to the engine even with the permission. The app's own folder needs none.
+        root = if (own) File(c.getExternalFilesDir(null) ?: c.filesDir, "Videos") else File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "CineScout")
         try { store!!.takeIf { it.exists() }?.let { items += parse(it.readText()) } } catch (_: IOException) { } catch (_: JSONException) { }
     }
 
@@ -216,7 +218,7 @@ object Downloads {
                     if (withContext(Dispatchers.IO) { f.exists() }) { got += f.path; continue }
                     // A broken file of one site is no reason to go without: the next best is tried.
                     val some = all.filter { it.lang == l }.take(3)
-                    val file = some.firstNotNullOfOrNull { s -> try { Catalog.save(s, base(l)).path } catch (_: IOException) { null } }
+                    val file = some.firstNotNullOfOrNull { s -> try { Catalog.save(s, base(l)).path } catch (e: IOException) { DebugLog.error("download", "subtitles ${s.lang} from ${s.source}", e); null } }
                     if (file != null) got += file else if (some.isNotEmpty()) failed = true
                 }
             }

@@ -70,7 +70,7 @@ fun DownloadsScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () -
                     trailingContent = { IconButton({ gone = d }) { Icon(Icons.Default.Delete, stringResource(R.string.remove)) } },
                 )
             }
-            item { Text(stringResource(R.string.dl_where), Modifier.padding(16.dp), color = Dim, style = MaterialTheme.typography.bodySmall) }
+            item { Text(stringResource(if (Downloads.own) R.string.dl_where_own else R.string.dl_where), Modifier.padding(16.dp), color = Dim, style = MaterialTheme.typography.bodySmall) }
         }
     }
     gone?.let { d ->

@@ -34,7 +34,7 @@ import java.time.format.FormatStyle
 @Composable
 fun rememberAllow(done: (Boolean) -> Unit): () -> Unit {
     val l = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { got -> done(got[Manifest.permission.WRITE_EXTERNAL_STORAGE] != false) }
-    return { l.launch(if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else if (Build.VERSION.SDK_INT < 30) arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE) else emptyArray()) }
+    return { l.launch(if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else if (Build.VERSION.SDK_INT == 29) arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE) else emptyArray()) }
 }
 
 /** Seasons on top, the episodes of the chosen one below, all in order. */

@@ -297,4 +297,5 @@
     <string name="gu_title">Πώς προσθέτω indexers</string>
     <string name="gu_close">Κλείσιμο</string>
     <string name="gu_text">Στον υπολογιστή, μία φορά:\n\n1. Στο CineScout πάτησε Διακομιστής… και μετά Άνοιγμα Prowlarr. Συνδέεται μόνο του.\n\n2. Πάτησε Add Indexer, πάνω στη σελίδα.\n\n3. Βάλε τα φίλτρα: Protocol torrent, Privacy Public, Categories Movies και TV.\n\n4. Κάνε κλικ σε μια σελίδα. Μην αλλάξεις τίποτα και πάτησε Test.\n\n5. Πράσινο: πάτησε Save. Κόκκινο θαυμαστικό: πάτησε Cancel και διάλεξε άλλη.\n\n6. Πρόσθεσε άλλες δύο ή τρεις με τον ίδιο τρόπο. Το κινητό ψάχνει και σε αυτές, χωρίς να ρυθμίσεις κάτι εδώ.</string>
+    <string name="dl_where_own">Τα βίντεο και οι υπότιτλοι μένουν μέσα στο CineScout, και σβήνονται αν το απεγκαταστήσεις.</string>
 </resources>
