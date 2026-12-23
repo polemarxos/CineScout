@@ -156,7 +156,7 @@ class PlayerActivity : ComponentActivity() {
                 MediaPlayer.Event.EndReached -> {
                     DebugLog.write("player", "end at ${lastTime / 1000} of ${lastLength / 1000} s")
                     // A broken connection also looks like the end, so the position tells which one it is.
-                    if (req.target != null && lastLength > 0 && lastTime < lastLength * 0.9) error = getString(R.string.play_cut) else { lastTime = lastLength; finish() }
+                    if (req.target != null && lastLength > 0 && lastTime < lastLength * 0.9) error = getString(if (stats.full) R.string.play_space else R.string.play_cut) else { lastTime = lastLength; finish() }
                 }
                 MediaPlayer.Event.EncounteredError -> { DebugLog.write("player", "can't play, at ${lastTime / 1000} s"); error = getString(R.string.play_bad) }
             }

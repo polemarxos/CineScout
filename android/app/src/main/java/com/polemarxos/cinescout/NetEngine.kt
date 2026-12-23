@@ -22,8 +22,8 @@ class NetException(val code: String, detail: String = "") : IOException(detail)
 
 data class Tv(val name: String, val address: String, val port: Int)
 
-/** speed in bytes a second, people connected, percent of the file, people known, bytes that came. */
-data class Stats(val speed: Int = 0, val peers: Int = 0, val percent: Int = 0, val known: Int = 0, val got: Long = 0)
+/** speed in bytes a second, people connected, percent of the file, people known, bytes that came, storage was full. */
+data class Stats(val speed: Int = 0, val peers: Int = 0, val percent: Int = 0, val known: Int = 0, val got: Long = 0, val full: Boolean = false)
 
 /**
  * Runs the bundled network engine. With WireGuard on, everything that leaves the app goes through
@@ -123,6 +123,7 @@ object NetEngine {
 
     /** Waits for the torrent's file list and returns the video's address and name. */
     suspend fun open(t: Target, season: Int, episode: Int): Pair<String, String> {
+        ensure() // it empties the folder, and before that there may be none, which would count as unknown space
         val b = JSONObject().put("magnet", t.magnet).put("season", season).put("episode", episode).put("free", folder.usableSpace)
         if (t.data != null) b.put("torrent", Base64.getEncoder().encodeToString(t.data))
         val r = call("POST", "/open", b.toString(), 0)
@@ -160,7 +161,7 @@ object NetEngine {
     }
 
     /** Speed in bytes, connections, percent of the video that is here. */
-    suspend fun stats(): Stats = call("GET", "/stats").let { Stats(it.optInt("speed"), it.optInt("peers"), it.optInt("percent"), it.optInt("known"), it.optLong("got")) }
+    suspend fun stats(): Stats = call("GET", "/stats").let { Stats(it.optInt("speed"), it.optInt("peers"), it.optInt("percent"), it.optInt("known"), it.optLong("got"), it.optBoolean("full")) }
 
     /** Stops the torrent and deletes its files. Blocks: not for the main thread. */
     fun stopWatching(id: String) {

@@ -48,6 +48,8 @@ type Watch struct {
 	seen    seenAs
 	first   sync.Once
 	room    *room
+	pausing atomic.Bool
+	speedy  *rate.Limiter
 }
 
 // seenAs keeps under which address the other people of a torrent see this computer. They say it
@@ -151,6 +153,8 @@ func newWatch(n Network, dir string, r *room) (*Watch, error) {
 	c.DefaultStorage = files
 	c.Logger = log.Default.FilterLevel(log.Disabled)
 	c.Slogger = slog.New(slog.DiscardHandler)
+	w.speedy = rate.NewLimiter(rate.Inf, 1<<20)
+	c.DownloadRateLimiter = w.speedy
 	c.UploadRateLimiter = rate.NewLimiter(512<<10, 1<<20)
 	// Most addresses in a torrent are switched off or behind a router, and each of them holds a place for seconds. With the
 	// 25 places of the library only a few people a second are tried. Usual torrent programs also try about 30 a second.
@@ -209,6 +213,9 @@ func newWatch(n Network, dir string, r *room) (*Watch, error) {
 
 // shut ends the torrent and leaves its files.
 func (w *Watch) shut() {
+	if w.room != nil {
+		w.room.leave()
+	}
 	if w.dht != nil {
 		w.dht.Close()
 	}
@@ -361,6 +368,7 @@ func (a *App) open(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.room.serve(t)
+	t.SetOnWriteChunkError(func(err error) { w.notWritten(t, err) })
 	w.ask.Store(&openRequest{Season: q.Season, Episode: q.Episode})
 	w.file.Store(f)
 	logf("watch: %d files, plays one of %d MB", len(list), f.Length()>>20)
@@ -371,6 +379,21 @@ func (a *App) open(rw http.ResponseWriter, r *http.Request) {
 	reply(rw, 200, map[string]any{"id": w.id, "file": name, "length": f.Length(), "path": "/" + a.cfg.Token + "/video/v" + strings.ToLower(path.Ext(name))})
 }
 
+// notWritten slows down when a part could not be kept, and then goes on. The library alone would stop for good, and end the video.
+func (w *Watch) notWritten(t *torrent.Torrent, err error) {
+	if !w.pausing.CompareAndSwap(false, true) {
+		return
+	}
+	defer w.pausing.Store(false)
+	logf("watch: a part was not kept: %v, %d MB free", err, roomIn(w.dir)>>20)
+	w.speedy.SetLimit(128 << 10)
+	defer w.speedy.SetLimit(rate.Inf)
+	select {
+	case <-time.After(3 * time.Second):
+	case <-t.Closed():
+	}
+}
+
 func (a *App) current() *Watch {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -378,7 +401,10 @@ func (a *App) current() *Watch {
 }
 
 func (a *App) stats(rw http.ResponseWriter, r *http.Request) {
-	res := map[string]any{"speed": 0, "peers": 0, "percent": 0, "file": "", "seen": "", "seenBy": 0, "known": 0, "got": 0}
+	res := map[string]any{"speed": 0, "peers": 0, "percent": 0, "file": "", "seen": "", "seenBy": 0, "known": 0, "got": 0, "full": false}
+	if w := a.current(); w != nil {
+		res["full"] = w.room != nil && w.room.full.Load()
+	}
 	if w := a.current(); w != nil {
 		if t := w.tor.Load(); t != nil {
 			s := t.Stats()

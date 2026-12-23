@@ -20,7 +20,7 @@ import (
 )
 
 func TestWindowSize(t *testing.T) {
-	for _, x := range [][3]int64{{500, 4, 250}, {500, 16, 250}, {200, 4, 100}, {130, 2, 65}, {120, 1, 0}, {500, 64, 0}, {9000, 8, 1024}} {
+	for _, x := range [][3]int64{{480, 4, 160}, {500, 16, 160}, {600, 32, 256}, {400, 32, 0}, {800, 4, 300}, {200, 4, 100}, {130, 2, 65}, {120, 1, 0}, {500, 64, 0}, {9000, 8, 1024}} {
 		if got := windowSize(x[0]<<20, x[1]<<20) + 1<<20 - 1; got>>20 != x[2] {
 			t.Errorf("%d MB free, pieces of %d MB: %d, not %d", x[0], x[1], got>>20, x[2])
 		}
@@ -77,6 +77,7 @@ func TestWindowPieces(t *testing.T) {
 
 // A video of 200 MB with 150 MB free: it plays to the end, jumps back to what was thrown out, and never uses more than its part.
 func TestBigVideoOnASmallDisk(t *testing.T) {
+	t.Setenv("TORRENT_STORAGE_DEFAULT_FILE_IO", "classic") // as the program does
 	src := t.TempDir()
 	video := make([]byte, 200<<20)
 	rand.Read(video)
@@ -105,9 +106,10 @@ func TestBigVideoOnASmallDisk(t *testing.T) {
 		n.good[ip] = fmt.Sprintf("127.0.0.1:%d", c.LocalPort())
 		peers = append(peers, ip+":7000")
 	}
+	data := t.TempDir()
 	open := func(free int64) (*App, int) {
 		a := &App{net: n, jobs: map[string]*Job{}}
-		a.cfg.Data, a.cfg.Token = t.TempDir(), "x"
+		a.cfg.Data, a.cfg.Token = filepath.Join(data, "not there yet"), "x"
 		b, _ := json.Marshal(map[string]any{"torrent": tor.Bytes(), "peers": peers, "free": free})
 		rec := httptest.NewRecorder()
 		a.open(rec, httptest.NewRequest("POST", "/open", bytes.NewReader(b)))
@@ -122,12 +124,12 @@ func TestBigVideoOnASmallDisk(t *testing.T) {
 	if code != 200 {
 		t.Fatal(code)
 	}
-	defer a.stopWatch()
+	defer func() { a.stopWatch() }()
 	win := a.watch.room.window()
 	if win == nil {
 		t.Fatal("no window")
 	}
-	srv := httptest.NewServer(http.HandlerFunc(a.video))
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) { a.video(rw, r) }))
 	defer srv.Close()
 	read := func(from, size int) {
 		t.Helper()
@@ -166,5 +168,45 @@ func TestBigVideoOnASmallDisk(t *testing.T) {
 	read(100<<20, 100<<20)
 	if got := size(); got > 80<<20 || got < 50<<20 {
 		t.Fatalf("uses %d MB", got>>20)
+	}
+
+	// A really small disk, 900 MB: nobody says how much is free, and then something else fills it.
+	if data = os.Getenv("CINESCOUT_SMALL_DISK"); data == "" {
+		return
+	}
+	a.stopWatch()
+	other := filepath.Join(data, "other")
+	os.RemoveAll(filepath.Join(data, "not there yet"))
+	defer os.Remove(other)
+	fill := func(left int64) {
+		os.Remove(other)
+		if left > 0 {
+			f, err := os.Create(other)
+			if err == nil {
+				err = reserve(f, roomIn(data)-left)
+			}
+			if f.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	fill(150 << 20)
+	if a, code = open(0); code != 200 || a.watch.room.window() == nil {
+		t.Fatal("does not see the small disk", code)
+	}
+	if left := roomIn(data); left > 80<<20 {
+		t.Fatalf("the room is not taken at once, %d MB free", left>>20)
+	}
+	read(0, len(video))
+	a.stopWatch()
+	fill(0)
+	if a, code = open(0); code != 200 || a.watch.room.window() != nil {
+		t.Fatal("it fits, but is not kept whole", code)
+	}
+	fill(20 << 20)
+	go func() { time.Sleep(8 * time.Second); os.Remove(other) }()
+	read(0, len(video))
+	if !a.watch.room.full.Load() {
+		t.Fatal("the disk was never full")
 	}
 }

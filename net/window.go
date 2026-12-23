@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	g "github.com/anacrolix/generics"
@@ -22,20 +23,41 @@ import (
 const (
 	backKept  = 16 << 20 // behind the place that is read, for a small jump back
 	windowMax = 1 << 30
+	windowMin = 64 << 20
+	leftOver  = 600_000_000 // stays free next to a whole video; below about 500 MB Android warns, and stops things
 	blockSize = 16 << 10
 )
 
-// windowSize says how much may be used of the free space, 0 when that is too little to play. Half stays free: Android warns and
-// clears things when little is left, and other apps need room too.
+// windowSize says how much may be used of the free space, 0 when that is too little to play. At least half stays free, and with
+// little space only 160 MB are used, which is some minutes of a film: Android warns below about 500 MB, and other apps need room too.
 func windowSize(free, piece int64) int64 {
-	size := min(windowMax, free/2)
-	if size < max(8*piece, 64<<20) {
+	least := max(8*piece, windowMin)
+	size := max(min(windowMax, free/2, free-500<<20), min(160<<20, free/2))
+	if size < least && free/2 >= least { // big pieces
+		size = least
+	}
+	if size < least {
 		return 0
 	}
 	return size
 }
 
+// roomIn is the free space where the folder is or will be, 0 when it can't be found out.
+func roomIn(dir string) int64 {
+	for {
+		if n, err := freeSpace(dir); err == nil {
+			return n
+		}
+		up := filepath.Dir(dir)
+		if up == dir {
+			return 0
+		}
+		dir = up
+	}
+}
+
 var errGone = errors.New("this part is not kept any more")
+var errFull = errors.New("the disk is full")
 
 type slot struct {
 	piece int
@@ -68,6 +90,14 @@ func newWindow(dir string, piece, size int64) (*window, error) {
 	f, err := os.OpenFile(filepath.Join(dir, "window"), os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0o644)
 	if err != nil {
 		return nil, err
+	}
+	// Where the system can't reserve, the file grows while it is used.
+	for err = reserve(f, size); err != nil && isFull(err); err = reserve(f, size) {
+		f.Truncate(0)
+		if size = size * 2 / 3; size < max(8*piece, windowMin) {
+			f.Close()
+			return nil, errFull
+		}
 	}
 	return &window{f: f, size: piece, at: map[int]*slot{}, where: map[*slot]int64{}, most: int(size / piece), reads: map[any]int64{}, reach: min(48<<20, size/4), resets: map[int]bool{}}, nil
 }
@@ -270,10 +300,13 @@ type room struct {
 	mu              sync.Mutex
 	win             *window
 	tooSmall        bool
+	full            atomic.Bool // the disk had no room for a part
+	over            chan struct{}
+	once            sync.Once
 }
 
 func newRoom(dir string, free int64, season, episode int) *room {
-	return &room{ClientImplCloser: storage.NewFileWithCompletion(dir, storage.NewMapPieceCompletion()), dir: dir, free: free, season: season, episode: episode}
+	return &room{ClientImplCloser: storage.NewFileWithCompletion(dir, storage.NewMapPieceCompletion()), dir: dir, free: free, season: season, episode: episode, over: make(chan struct{})}
 }
 
 func (r *room) window() *window {
@@ -292,8 +325,15 @@ func (r *room) OpenTorrent(ctx context.Context, info *metainfo.Info, hash metain
 		list = append(list, entry{p, f.Length})
 	}
 	i := pick(list, r.season, r.episode)
-	if r.free <= 0 || i < 0 || r.free >= list[i].size+200_000_000 {
-		return r.ClientImplCloser.OpenTorrent(ctx, info, hash)
+	// What the app says can be missing or old, so it is measured here too.
+	if n := roomIn(r.dir); n > 0 && (r.free <= 0 || n < r.free) {
+		r.free = n
+	}
+	if i >= 0 {
+		logf("watch: %d MB free", r.free>>20)
+	}
+	if r.free <= 0 || i < 0 || r.free >= list[i].size+leftOver {
+		return r.whole(r.ClientImplCloser.OpenTorrent(ctx, info, hash))
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -303,6 +343,10 @@ func (r *room) OpenTorrent(ctx context.Context, info *metainfo.Info, hash metain
 		return r.ClientImplCloser.OpenTorrent(ctx, info, hash)
 	}
 	w, err := newWindow(r.dir, info.PieceLength, size)
+	if err == errFull {
+		r.tooSmall = true
+		return r.ClientImplCloser.OpenTorrent(ctx, info, hash)
+	}
 	if err != nil {
 		return storage.TorrentImpl{}, err
 	}
@@ -315,6 +359,46 @@ func (r *room) OpenTorrent(ctx context.Context, info *metainfo.Info, hash metain
 		Close: w.close,
 	}, nil
 }
+
+// patient waits when something else filled the disk, and writes the part when there is room again. A part that is refused would
+// end the video, or the player would get a hole in its place.
+type patient struct {
+	storage.PieceImpl
+	r *room
+}
+
+func (p patient) WriteAt(b []byte, off int64) (int, error) {
+	for {
+		n, err := p.PieceImpl.WriteAt(b, off)
+		if err == nil || !isFull(err) {
+			return n, err
+		}
+		if !p.r.full.Swap(true) {
+			logf("watch: the storage is full, %d MB free, waits", roomIn(p.r.dir)>>20)
+		}
+		select {
+		case <-time.After(time.Second):
+		case <-p.r.over:
+			return 0, os.ErrClosed
+		}
+	}
+}
+
+func (r *room) whole(t storage.TorrentImpl, err error) (storage.TorrentImpl, error) {
+	if err != nil {
+		return t, err
+	}
+	if f := t.PieceWithHash; f != nil {
+		t.PieceWithHash = func(p metainfo.Piece, h g.Option[[]byte]) storage.PieceImpl { return patient{f(p, h), r} }
+	}
+	if f := t.Piece; f != nil {
+		t.Piece = func(p metainfo.Piece) storage.PieceImpl { return patient{f(p), r} }
+	}
+	return t, nil
+}
+
+// leave ends the waiting of patient.
+func (r *room) leave() { r.once.Do(func() { close(r.over) }) }
 
 // serve connects the storage with its torrent.
 func (r *room) serve(t *torrent.Torrent) {

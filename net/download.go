@@ -158,6 +158,9 @@ func (a *App) download(j *Job, q addRequest) (string, error) {
 		return "novideo", nil
 	}
 	f := t.Files()[i]
+	if q.Free <= 0 {
+		q.Free = roomIn(j.dir)
+	}
 	if !resumed && q.Free > 0 && q.Free < f.Length()+200_000_000 {
 		return "space", nil
 	}
