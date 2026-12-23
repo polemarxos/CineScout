@@ -48,6 +48,8 @@ Public Class Settings
     Public Property Outside As String = ""
     ''' <summary>The person's own free key of themoviedb.org: more pictures, reviews, Greek texts.</summary>
     Public Property TmdbKey As String = ""
+    ''' <summary>The person's own free key of subdl.com: a second place for subtitles.</summary>
+    Public Property SubdlKey As String = ""
     Public Property DownloadFolder As String = ""
     Public Property Downloads As New List(Of DownloadItem)
     Public Property Continues As New List(Of ContinueEntry)

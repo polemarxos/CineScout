@@ -1,0 +1,21 @@
+{
+  "movie": { "status": true, "subtitles": [
+    { "release_name": "Night.Train.DVDRip", "name": "a.zip", "url": "/subtitle/1-1.zip", "season": null, "episode": null, "full_season": false },
+    { "release_name": "Night.Train", "name": "b.zip", "url": "/subtitle/1-2.zip", "releases": ["Night.Train.1931.1080p.BluRay", null], "full_season": false },
+    { "release_name": "Bad", "url": "https://elsewhere.example/x.zip" },
+    { "release_name": "Bad", "url": "//elsewhere.example/x.zip" },
+    { "release_name": "Night.Train.DVDRip", "name": "a.zip", "url": "/subtitle/1-1.zip" } ] },
+  "series": { "status": true, "subtitles": [
+    { "release_name": "Show.S02E03.720p", "name": "c.zip", "url": "/subtitle/2-1.zip", "season": 2, "episode": 3, "full_season": false, "unpack_files": [ { "name": "Show.S02E03.srt", "season": 2, "episode": 3, "format": "srt", "url": "/subtitle/2/f0" } ] },
+    { "release_name": "Show.S02", "name": "d.zip", "url": "/subtitle/2-2.zip", "full_season": true, "episode_from": 1, "episode_end": 10, "unpack_files": [
+      { "name": "Show.S02E02.srt", "season": 2, "episode": 2, "language": "EL", "format": "srt", "url": "/subtitle/2/f2" },
+      { "name": "Show.S02E03.1080p.WEB.srt", "season": 2, "episode": 3, "language": "EL", "format": "srt", "url": "/subtitle/2/f3" },
+      { "name": "Show.S02E03.en.srt", "season": 2, "episode": 3, "language": "EN", "format": "srt", "url": "/subtitle/2/f4" },
+      { "name": "Show.S02E03.sup", "season": 2, "episode": 3, "language": "EL", "format": "sup", "url": "/subtitle/2/f5" } ] },
+    { "release_name": "Show.S02.pack", "name": "e.zip", "url": "/subtitle/2-3.zip", "full_season": true, "episode_from": 5, "episode_end": 10 },
+    { "release_name": "Show.S02.other", "name": "f.zip", "url": "/subtitle/2-4.zip", "full_season": true } ] },
+  "movieWant": "/subtitle/1-1.zip|2 /subtitle/1-2.zip|5",
+  "seriesWant": "/subtitle/2-1.zip|2 /subtitle/2/f3|4 /subtitle/2-4.zip|1",
+  "refused": [ "{\"status\":false,\"error\":\"Invalid API key\"}", "{\"status\":false,\"message\":\"Unauthorized\"}" ],
+  "notRefused": [ "{\"status\":false,\"error\":\"can't find movie or tv\"}", "{\"status\":true,\"subtitles\":[]}", "<html>", "[]" ]
+}

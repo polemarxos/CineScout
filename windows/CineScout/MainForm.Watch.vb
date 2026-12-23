@@ -198,8 +198,8 @@ Partial Public Class MainForm
         Dim f As SettingsForm = Nothing
         f = New SettingsForm(_set, Function() SaveLogAsync(f))
         f.ShowDialog(Me) : f.Dispose()
-        Catalog.SubtitleLanguages = _set.Languages()
-        DebugLog.Enabled = _set.DebugLog
+        Catalog.SubtitleLanguages = _set.Languages() : Catalog.SubdlKey = _set.SubdlKey.Trim() : Catalog.SubdlRefused = False
+        DebugLog.Enabled = _set.DebugLog : HideSecrets()
         SaveNow() : StartSync()
         If _set.TmdbKey <> tmdb Then ForgetInfos()
         If _set.HideBlank <> blank Then grid.HideBlank = _set.HideBlank : Dim c = LoadCatalog(True)

@@ -174,10 +174,11 @@ object Downloads {
             val state = j.getString("state")
             val before = d.state
             j.optString("seen").let { s -> if (s.isNotEmpty() && s != d.seen) DebugLog.write("download", "${d.id}: ${j.optInt("seenBy")} others see this phone as $s ${j.optString("others")}, WireGuard ${NetEngine.on}") }
+            val own = if (state == "done") takeSubs(j.optJSONArray("subs"), d.subs) else emptyList()
             val now = set(d.id) {
                 val n = it.copy(size = j.getLong("size").takeIf { x -> x > 0 } ?: it.size, have = if (state == "finding") it.have else j.getLong("have"), speed = j.getLong("speed"), seen = j.optString("seen"), seenBy = j.optInt("seenBy"), seenElse = j.optString("others"))
                 if (!it.active) it else when (state) {
-                    "done" -> n.copy(state = Load.DONE, file = j.getString("file"), speed = 0)
+                    "done" -> n.copy(state = Load.DONE, file = j.getString("file"), subs = n.subs + own, speed = 0)
                     "error" -> n.copy(state = Load.FAILED, code = j.getString("error"), detail = j.getString("detail"), speed = 0)
                     "loading" -> n.copy(state = Load.LOADING)
                     else -> n.copy(state = Load.FINDING)
@@ -192,6 +193,13 @@ object Downloads {
         }
     }
 
+    /** Subtitles that came with the torrent. They are written again so that every player reads the letters. */
+    private suspend fun takeSubs(a: org.json.JSONArray?, have: List<String>): List<String> = withContext(Dispatchers.IO) {
+        (0 until (a?.length() ?: 0)).map { a!!.getJSONObject(it).getString("file") }.filter { it !in have }.filter { p ->
+            try { File(p).let { it.writeText("\uFEFF" + SubSources.open(it.readBytes(), SubSources.ext(p), 0, 0).first) }; true } catch (_: IOException) { false }
+        }
+    }
+
     /** In the wanted languages, named like the video, so that every player and TV finds them. */
     private suspend fun subtitles() {
         val d = items.firstOrNull { pendingSubs(it) && it.nextTry < System.currentTimeMillis() } ?: return
@@ -199,14 +207,14 @@ object Downloads {
         val got = d.subs.toMutableList()
         val ok = try {
             if (withContext(Dispatchers.IO) { video.exists() }) {
-                val all = Catalog.subtitles(d.item, d.release)
-                for (l in Catalog.languages) {
-                    val ext = Languages.ext(l)
-                    val f = File(video.parentFile, video.nameWithoutExtension + ".$ext.srt")
-                    val s = all.firstOrNull { it.lang == l } ?: continue
-                    if (f.path in got) continue
-                    if (!withContext(Dispatchers.IO) { f.exists() }) Catalog.save(s, f)
-                    got += f.path
+                fun base(l: String) = File(video.parentFile, video.nameWithoutExtension + "." + Languages.ext(l))
+                val missing = Catalog.languages.filter { l -> got.none { it.startsWith(base(l).path + ".") } }
+                val all = if (missing.isEmpty()) emptyList() else Catalog.subtitles(d.item, d.release)
+                for (l in missing) {
+                    val f = File(base(l).path + ".srt")
+                    if (withContext(Dispatchers.IO) { f.exists() }) { got += f.path; continue }
+                    // A broken file of one site is no reason to go without: the next best is tried.
+                    for (s in all.filter { it.lang == l }.take(3)) try { got += Catalog.save(s, base(l)).path; break } catch (_: IOException) { }
                 }
             }
             true

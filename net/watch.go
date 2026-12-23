@@ -39,6 +39,7 @@ type Watch struct {
 	dht     *dht.Server
 	tor     atomic.Pointer[torrent.Torrent]
 	file    atomic.Pointer[torrent.File]
+	ask     atomic.Pointer[openRequest]
 	last    int64
 	lastAt  time.Time
 	noted   time.Time
@@ -356,6 +357,7 @@ func (a *App) open(rw http.ResponseWriter, r *http.Request) {
 		bad("space", nil)
 		return
 	}
+	w.ask.Store(&openRequest{Season: q.Season, Episode: q.Episode})
 	w.file.Store(f)
 	logf("watch: %d files, plays one of %d MB", len(list), f.Length()>>20)
 	if !slowStart {

@@ -297,8 +297,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** The computer's TMDB key comes along with the connection. */
-    fun takeTmdb(code: String) { Regex("[?&]t=([^&]+)").find(code)?.let { changeTmdb(java.net.URLDecoder.decode(it.groupValues[1], "UTF-8")) } }
+    /** The computer's keys of TMDB and SubDL come along with the connection. */
+    fun takeTmdb(code: String) {
+        Regex("[?&]b=([^&]+)").find(code)?.let { choices.subdl = java.net.URLDecoder.decode(it.groupValues[1], "UTF-8") }
+        Regex("[?&]t=([^&]+)").find(code)?.let { changeTmdb(java.net.URLDecoder.decode(it.groupValues[1], "UTF-8")) }
+    }
 
     fun stopJoin() { pairTurn++; pairJob?.cancel(); digits = null }
 
@@ -403,12 +406,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     init {
         NetEngine.setUp(app)
-        listOf(prefs.getString("key", ""), prefs.getString("peerKey", ""), prefs.getString("tmdb", "")).forEach { DebugLog.hide(it ?: "") }
+        listOf(prefs.getString("key", ""), prefs.getString("peerKey", ""), prefs.getString("tmdb", ""), prefs.getString("subdl", "")).forEach { DebugLog.hide(it ?: "") }
         Regex("(?im)^\\s*(?:PrivateKey|PresharedKey|PublicKey)\\s*=\\s*(\\S+)").findAll(wgText).forEach { DebugLog.hide(it.groupValues[1]) }
         Downloads.setUp(app)
         app.getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(watcher)
         Library.setUp(app); Sync.setUp(app)
-        Catalog.languages = choices.languages
+        Catalog.languages = choices.languages; Catalog.subdl = choices.subdl
         Library.changed = { seen++; Sync.track(items); syncSoon() }
         Downloads.finished = { d -> update(d.item.key) { it.copy(status = Status.READY) }; save(); message = text(R.string.dl_ready, d.item.display) }
         viewModelScope.launch {

@@ -27,7 +27,7 @@
 - **Στην τηλεόραση** με Chromecast, ή με το CineScout μέσα στην Android TV και το τηλεχειριστήριο.
 - **Ειδοποίηση για νέα επεισόδια** των σειρών σου.
 - **Συγχρονισμός** υπολογιστή και κινητού στο Wi-Fi του σπιτιού, κρυπτογραφημένος.
-- **Υπότιτλοι** μόνοι τους, πρώτα ελληνικοί και μετά αγγλικοί, ή από δικό σου αρχείο.
+- **Υπότιτλοι** μόνοι τους, πρώτα ελληνικοί και μετά αγγλικοί: από το ίδιο το torrent, το OpenSubtitles και, με δικό σου δωρεάν κλειδί, το SubDL. Ή από δικό σου αρχείο ή zip.
 - **Λίστες:** εξαγωγές από IMDb, Letterboxd και Trakt, οποιοδήποτε CSV με στήλη τίτλου, ή κείμενο με έναν τίτλο ανά γραμμή (`Metropolis (1927)`, `The Lone Ranger S01E03`).
 - **Αναζήτηση** στους indexers σου μόνη της, μόλις ανοίξεις έναν τίτλο. Φαίνεται μόνο ο σωστός τίτλος, με πρώτα την ποιότητα που θέλεις και τα περισσότερα seeds.
 - **Λήψη** που μένει, με ελληνικούς και αγγλικούς υπότιτλους δίπλα στο βίντεο. Συνεχίζει από εκεί που έμεινε. Στα «Άλλα…» υπάρχει και αποστολή στο πρόγραμμα λήψης του Prowlarr ή άνοιγμα στην εφαρμογή torrent της συσκευής.
@@ -42,7 +42,7 @@
 
 1. Τρέξε το `CineScout-Setup-….exe` (χωρίς δικαιώματα διαχειριστή). Ή, για φορητή χρήση, αποσυμπίεσε το `CineScout-win-x64.zip` σε έναν φάκελο όπου μπορείς να γράψεις (όχι στο Program Files) και άνοιξε το `CineScout.exe`. Και τα δύο ενημερώνονται μόνα τους με τον ίδιο τρόπο.
 2. Το Prowlarr κατεβαίνει, ξεκινά και συνδέεται **μόνο του** στο πρώτο άνοιγμα. Κατεβαίνει από την επίσημη σελίδα του, ελέγχεται το SHA-256 και μπαίνει στον φάκελο `tools`. Χωρίς υπηρεσία Windows, χωρίς δικαιώματα διαχειριστή.
-3. Πάτησε **Διακομιστής… → Άνοιγμα Prowlarr**: ανοίγει ήδη συνδεδεμένο. Πρόσθεσε τους indexers σου. Χρήστης, κωδικός, διεύθυνση και κλειδί API φαίνονται πάντα στο ίδιο παράθυρο, με κουμπί «Αντιγραφή». Το CineScout δεν περιέχει κανέναν.
+3. Πάτησε **Διακομιστής… → Άνοιγμα Prowlarr**: ανοίγει ήδη συνδεδεμένο. Πρόσθεσε τους indexers σου, με τον **[οδηγό βήμα βήμα](docs/indexers-el.md)**. Χρήστης, κωδικός, διεύθυνση και κλειδί API φαίνονται πάντα στο ίδιο παράθυρο, με κουμπί «Αντιγραφή». Το CineScout δεν περιέχει κανέναν.
    Έχεις ήδη Prowlarr; Σε εκείνο: *System → Backup → Backup Now* και κατέβασε το zip. Στο CineScout: **Διακομιστής… → Εισαγωγή ρυθμίσεων…**. Το αντίγραφο μένει ως `tools\prowlarr-defaults.zip` και χρησιμοποιείται μόνο του σε νέα εγκατάσταση. Με **Αποθήκευση αντιγράφου…** κρατάς τις ρυθμίσεις και το κλειδί API του portable Prowlarr σε ένα αρχείο, και στην εισαγωγή επιλέγεις αν θα επιστρέψει και το κλειδί. Περιέχει τα κλειδιά των indexers σου, οπότε μην το μοιράζεσαι. Μόνο τους indexers; **Αποθήκευση Indexers** και **Εισαγωγή Indexers**: οι άλλες ρυθμίσεις μένουν όπως είναι.
 4. Προαιρετικά, για αποστολή σε δικό σου πρόγραμμα λήψης, πρόσθεσέ το στο Prowlarr: *Settings → Download Clients*.
 
@@ -104,7 +104,7 @@ See what is popular or load your own list, and CineScout looks up every movie an
 - **On the TV** with Chromecast, or with CineScout on Android TV itself and its remote control.
 - **Notices of new episodes** of your series.
 - **Sync** between computer and phone over the home Wi-Fi, encrypted.
-- **Subtitles** load by themselves, Greek first and then English, or from your own file.
+- **Subtitles** load by themselves, Greek first and then English: from the torrent itself, OpenSubtitles and, with your own free key, SubDL. Or from your own file or zip.
 - **Lists:** IMDb, Letterboxd and Trakt exports, any CSV with a title column, or text with one title per line.
 - **Search** on your indexers starts by itself when you open a title. Only the right title is shown, your preferred quality and most seeders first.
 - **Download** to keep, with Greek and English subtitles next to the video. It goes on from where it stopped. Under More… you can also send it to Prowlarr's download client or open it in the torrent app of the device.
@@ -115,7 +115,7 @@ See what is popular or load your own list, and CineScout looks up every movie an
 - **Only a server**, without a window and starting with Windows, for a computer that stays on.
 - **Use from outside the home**, with a [step by step guide](docs/remote.md).
 
-**Start:** run `CineScout-Setup-….exe` (no administrator rights). Or, as a portable program, unzip `CineScout-win-x64.zip` to a folder you can write to and open `CineScout.exe`. Both update themselves in the same way. Prowlarr is downloaded, started and connected **by itself** at the first start. Press **Server… → Open Prowlarr**, which signs you in without typing, and add your indexers. User name, password, address and API key are always visible in the same window, with Copy buttons. CineScout comes with none. To bring them from another Prowlarr, make a backup there (*System → Backup*) and use **Server… → Import settings…**; a copy stays as `tools\prowlarr-defaults.zip` and is used by a new installation. **Save backup…** keeps the settings and the API key of the portable Prowlarr in one file; when importing you choose whether the key comes back too. It contains your indexers' keys, so don't share it. For the indexers alone, use **Save Indexers** and **Import Indexers**: all other settings stay as they are. For the phone, open CineScout on the same Wi-Fi: it finds the computer by itself. If both screens show the same number, press **Allow** on the computer. Or press **Connect Android** and scan the code. Say Yes to the question about the Windows firewall.
+**Start:** run `CineScout-Setup-….exe` (no administrator rights). Or, as a portable program, unzip `CineScout-win-x64.zip` to a folder you can write to and open `CineScout.exe`. Both update themselves in the same way. Prowlarr is downloaded, started and connected **by itself** at the first start. Press **Server… → Open Prowlarr**, which signs you in without typing, and add your indexers with the **[step by step guide](docs/indexers.md)**. User name, password, address and API key are always visible in the same window, with Copy buttons. CineScout comes with none. To bring them from another Prowlarr, make a backup there (*System → Backup*) and use **Server… → Import settings…**; a copy stays as `tools\prowlarr-defaults.zip` and is used by a new installation. **Save backup…** keeps the settings and the API key of the portable Prowlarr in one file; when importing you choose whether the key comes back too. It contains your indexers' keys, so don't share it. For the indexers alone, use **Save Indexers** and **Import Indexers**: all other settings stay as they are. For the phone, open CineScout on the same Wi-Fi: it finds the computer by itself. If both screens show the same number, press **Allow** on the computer. Or press **Connect Android** and scan the code. Say Yes to the question about the Windows firewall.
 
 **Android:** press **Install on Android** on the computer: it shows a QR code for a phone and a short address for a TV. Then open CineScout on the same Wi-Fi. It finds the computer by itself. Or press **Connect Android** in the side menu of the computer and scan the QR code. **Android TV:** install the same `CineScout.apk`, then **Settings → Type the 4 digits** that the computer shows there.
 
@@ -136,4 +136,4 @@ Needs .NET 10, Go, JDK 17, the Android SDK and NDK r27. Windows 10/11 x64, Andro
 
 ## Credits
 
-Catalogue and posters: Stremio's Cinemeta add-on; missing posters: IMDb; images of series: TVmaze (CC BY-SA). This product uses the TMDB API but is not endorsed or certified by TMDB. Subtitles: OpenSubtitles through Stremio's add-on. Both are outside services and may change or stop. Player: libVLC (LGPL). Torrents: anacrolix/torrent (MPL 2.0). Tunnel: wireguard-go (MIT). WireGuard is a registered trademark of Jason A. Donenfeld. CineScout is not connected to Prowlarr, Stremio or VideoLAN.
+Catalogue and posters: Stremio's Cinemeta add-on; missing posters: IMDb; images of series: TVmaze (CC BY-SA). This product uses the TMDB API but is not endorsed or certified by TMDB. Subtitles: OpenSubtitles through Stremio's add-on, and SubDL if you add a key. Both are outside services and may change or stop. Player: libVLC (LGPL). Torrents: anacrolix/torrent (MPL 2.0). Tunnel: wireguard-go (MIT). WireGuard is a registered trademark of Jason A. Donenfeld. CineScout is not connected to Prowlarr, Stremio or VideoLAN.

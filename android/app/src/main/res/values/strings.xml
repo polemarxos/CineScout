@@ -85,7 +85,7 @@
     <string name="audio">Audio</string>
     <string name="subtitles">Subtitles</string>
     <string name="sub_off">Off</string>
-    <string name="sub_file">From a file…</string>
+    <string name="sub_file">From a file or zip…</string>
     <string name="sub_earlier">0.5 s earlier</string>
     <string name="sub_later">0.5 s later</string>
     <string name="play_back">Back 10 seconds</string>
@@ -287,4 +287,14 @@
     <string name="blank_all">Only titles without a poster were found. To see them, turn off “Remove blank movies” in Settings.</string>
     <string name="play_people">Looking for people who have it…</string>
     <string name="play_progress">Connected to %1$d of %2$d people\n%3$s so far · %4$s</string>
+    <string name="sub_4free">Look on subs4free, in the browser</string>
+    <string name="sub_copied">The title was copied. Then open the zip with Subtitles → From a file or zip.</string>
+    <string name="sub_refused">SubDL did not accept the key in Settings</string>
+    <string name="sub_inside">Torrent</string>
+    <string name="sub_bad">These subtitles did not open.</string>
+    <string name="sub_key">SubDL key</string>
+    <string name="sub_key_how">Optional. Subtitles come from the torrent and OpenSubtitles. With a free key from subdl.com, SubDL is searched too.</string>
+    <string name="gu_title">How to add indexers</string>
+    <string name="gu_close">Close</string>
+    <string name="gu_text">On the computer, once:\n\n1. In CineScout press Server… and then Open Prowlarr. It signs you in by itself.\n\n2. Press Add Indexer, at the top of the page.\n\n3. Set the filters: Protocol torrent, Privacy Public, Categories Movies and TV.\n\n4. Click a site. Change nothing and press Test.\n\n5. Green tick: press Save. Red mark: press Cancel and choose another site.\n\n6. Add two or three more in the same way. Your phone searches them too, with nothing to set here.</string>
 </resources>

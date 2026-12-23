@@ -30,7 +30,10 @@ data class Entry(
 
 data class Episode(val season: Int, val number: Int, val title: String, val aired: Instant?)
 
-data class Subtitle(val lang: String, val name: String, val url: String)
+class HttpException(val code: Int) : IOException("HTTP $code")
+
+/** [source] is empty for a file that came with the torrent; then [data] is already here. [score]: how many words of its name are in the name of the release. */
+class Subtitle(val lang: String, val name: String, val url: String, val source: String = "", val score: Int = 0, val data: ByteArray? = null, val ext: String = ".srt", val season: Int = 0, val episode: Int = 0)
 
 /** Popular titles, posters and subtitles from Stremio's open add-ons. No account and no key. */
 object Catalog {
@@ -58,7 +61,7 @@ object Catalog {
         try {
             c.connectTimeout = 10_000; c.readTimeout = 25_000
             if (auth.isNotEmpty()) c.setRequestProperty("Authorization", auth)
-            if (c.responseCode != 200) throw IOException("HTTP ${c.responseCode}")
+            if (c.responseCode != 200) throw HttpException(c.responseCode)
             c.inputStream.use { it.readBytes() }
         } catch (e: IOException) { DebugLog.error("http", url, e); throw e } finally { c.disconnect() }
     } }
@@ -192,31 +195,55 @@ object Catalog {
     /** The wanted languages in order; the first one shows by itself. */
     @Volatile var languages = listOf("ell", "eng")
 
-    /** In the wanted languages. Those made for the same release come first. */
+    /** The person's own free key of subdl.com, a second place to look. */
+    @Volatile var subdl = ""
+    /** SubDL did not take the key. */
+    @Volatile var subdlRefused = false
+
+    /** In the wanted languages, from every site. Those made for the same release come first. One site that is down does not matter. */
     suspend fun subtitles(it: MediaItem, release: String): List<Subtitle> {
         if (it.series && (it.season <= 0 || it.episode <= 0)) return emptyList()
         val id = findImdb(it)
         if (id.isEmpty()) return emptyList()
-        return parseSubtitles(String(get("$SUBS/subtitles/" + (if (it.series) "series/$id:${it.season}:${it.episode}" else "movie/$id") + ".json")), release)
+        var failed: IOException? = null
+        suspend fun site(f: suspend () -> List<Subtitle>): List<Subtitle> = try { f() } catch (e: IOException) { failed = failed ?: e; emptyList() } catch (e: JSONException) { failed = failed ?: IOException(e); emptyList() }
+        val key = subdl
+        val all = coroutineScope {
+            val first = async { site { parseSubtitles(String(get("$SUBS/subtitles/" + (if (it.series) "series/$id:${it.season}:${it.episode}" else "movie/$id") + ".json")), release) } }
+            val more = if (key.isEmpty()) emptyList() else languages.map { l -> async { site { subdl(key, id, it, l, release) } } }
+            first.await() + more.awaitAll().flatten()
+        }
+        // Told only when nothing was found, so that a download asks again later.
+        if (all.isEmpty()) failed?.let { e -> throw e }
+        return sorted(all)
+    }
+
+    private fun sorted(all: List<Subtitle>) = languages.flatMap { l -> all.filter { it.lang == l }.sortedByDescending { it.score }.take(20) }
+
+    private suspend fun subdl(key: String, id: String, it: MediaItem, lang: String, release: String): List<Subtitle> {
+        val u = "https://api.subdl.com/api/v1/subtitles?api_key=" + URLEncoder.encode(key, "UTF-8") + "&imdb_id=$id&type=" + (if (it.series) "tv&season_number=${it.season}&episode_number=${it.episode}&unpack=1" else "movie") +
+            "&languages=${SubSources.code(lang)}&subs_per_page=30&releases=1&client=custom_integration"
+        val json = try { String(get(u)) } catch (e: HttpException) {
+            when (e.code) { 401, 403 -> { subdlRefused = true; return emptyList() }; 404 -> return emptyList(); else -> throw e }
+        }
+        subdlRefused = SubSources.refused(json)
+        return if (subdlRefused) emptyList() else SubSources.parse(json, lang, if (it.series) it.season else 0, if (it.series) it.episode else 0, release)
     }
 
     fun parseSubtitles(json: String, release: String): List<Subtitle> {
         val a = JSONObject(json).optJSONArray("subtitles") ?: return emptyList()
-        val want = normalize(release).split(' ').toSet()
-        val all = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { Subtitle(Languages.same(it.optString("lang")), it.optString("subtitleFileName"), it.optString("url")) }.filter { it.url.startsWith("https://") }
-        return languages.flatMap { l -> all.filter { it.lang == l }.sortedByDescending { s -> normalize(s.name).split(' ').toSet().count { it in want } }.take(12) }
+        val want = SubSources.words(release)
+        return sorted((0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { o -> o.optString("subtitleFileName").let { Subtitle(Languages.same(o.optString("lang")), it, o.optString("url"), "OpenSubtitles", SubSources.score(it, want)) } }.filter { it.url.startsWith("https://") })
     }
 
-    suspend fun download(s: Subtitle, dir: File): File {
-        val f = File(dir, "sub-${System.nanoTime()}.${s.lang}.srt")
-        save(s, f)
-        return f
-    }
+    suspend fun download(s: Subtitle, dir: File): File = save(s, File(dir, "sub-${System.nanoTime()}.${Languages.ext(s.lang)}"))
 
-    /** Always UTF-8 with a mark, which old players and televisions need for Greek. */
-    suspend fun save(s: Subtitle, f: File) {
-        val text = ListParser.decode(get(s.url))
-        if (text.isBlank()) throw IOException("empty")
-        runInterruptible(Dispatchers.IO) { f.parentFile?.mkdirs(); f.writeText("\uFEFF" + text) }
+    /** Always UTF-8 with a mark, which old players and televisions need for Greek. Adds the ending and returns the whole name. */
+    suspend fun save(s: Subtitle, base: File): File {
+        val b = s.data ?: get(s.url)
+        return runInterruptible(Dispatchers.IO) {
+            val (text, ext) = SubSources.open(b, s.ext, s.season, s.episode)
+            File(base.path + ext).apply { parentFile?.mkdirs(); writeText("\uFEFF" + text) }
+        }
     }
 }

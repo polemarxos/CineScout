@@ -87,6 +87,27 @@ class AppTest {
         assertEquals(listOf("https://x/3", "https://x/2", "https://x/1"), s.map { it.url })
     }
 
+    /** The same file as in the Windows tests. */
+    @Test fun subtitlesFromMoreSites() {
+        val n = org.json.JSONObject(java.io.File(System.getProperty("fixtures"), "subs/subdl.json").readText())
+        fun say(l: List<Subtitle>) = l.joinToString(" ") { it.url.removePrefix("https://dl.subdl.com") + "|" + it.score }
+        assertEquals(n.getString("movieWant"), say(SubSources.parse(n.getJSONObject("movie").toString(), "ell", 0, 0, "Night Train 1931 1080p BluRay")))
+        assertEquals(n.getString("seriesWant"), say(SubSources.parse(n.getJSONObject("series").toString(), "ell", 2, 3, "Show S02E03 1080p WEB")))
+        n.getJSONArray("refused").let { a -> for (i in 0 until a.length()) assertTrue(a.getString(i), SubSources.refused(a.getString(i))) }
+        n.getJSONArray("notRefused").let { a -> for (i in 0 until a.length()) assertFalse(a.getString(i), SubSources.refused(a.getString(i))) }
+        assertEquals("EL", SubSources.code("ell")); assertEquals("BR_PT", SubSources.code("pob"))
+        assertEquals("a/Show.2x03.srt", SubSources.pick(listOf("read.txt", "Show.S02E02.srt", "a/Show.2x03.srt"), 2, 3))
+        assertNull(SubSources.pick(listOf("Show.S02E02.srt", "Show.S02E04.srt"), 2, 3)); assertEquals("film.ass", SubSources.pick(listOf("a.nfo", "film.ass", "b.srt"), 0, 0))
+        val out = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(out).use { z ->
+            z.putNextEntry(java.util.zip.ZipEntry("info.txt")); z.write(65)
+            z.putNextEntry(java.util.zip.ZipEntry("Τρένο.srt")); z.write(byteArrayOf(0xEA.toByte(), 0xE1.toByte(), 0xE9.toByte()))
+        }
+        val zip = out.toByteArray()
+        assertEquals("και" to ".srt", SubSources.open(zip, "", 0, 0))
+        for (bad in listOf(zip.copyOf(40), ByteArray(0), "  ".toByteArray())) try { SubSources.open(bad, "", 0, 0); fail() } catch (_: java.io.IOException) { }
+    }
+
     /** The same file as in the Windows tests: the lists keep the order that their name promises. */
     @Test fun catalogOrder() {
         val n = org.json.JSONObject(java.io.File(System.getProperty("fixtures"), "order.json").readText()); val now = java.time.Instant.parse("2026-06-01T00:00:00Z")

@@ -49,12 +49,6 @@ Public Class EpisodeInfo
     Public Property Aired As Date?
 End Class
 
-Public Class SubtitleTrack
-    Public Property Language As String = ""
-    Public Property Name As String = ""
-    Public Property Url As String = ""
-End Class
-
 ''' <summary>Popular titles, posters and subtitles from Stremio's open add-ons. No account and no key.</summary>
 Public Module Catalog
     Private ReadOnly Http As New HttpClient(NetEngine.Handler()) With {.Timeout = TimeSpan.FromSeconds(25)}
@@ -246,39 +240,79 @@ Public Module Catalog
     ''' <summary>The wanted languages in order; the first one shows by itself.</summary>
     Public Property SubtitleLanguages As String() = {"ell", "eng"}
 
-    ''' <summary>Subtitles in the wanted languages, in order. Those made for the same release come first.</summary>
+    ''' <summary>The person's own free key of subdl.com, a second place to look.</summary>
+    Public Property SubdlKey As String = ""
+    ''' <summary>SubDL did not take the key.</summary>
+    Public Property SubdlRefused As Boolean
+
+    ''' <summary>Subtitles in the wanted languages, in order, from every site. Those made for the same release come first. One site that is down does not matter.</summary>
     Public Async Function SubtitlesAsync(it As MediaItem, releaseTitle As String, ct As CancellationToken) As Task(Of List(Of SubtitleTrack))
         Dim id = Await FindImdbAsync(it, ct).ConfigureAwait(False)
         If id = "" OrElse (it.Kind = MediaKind.Series AndAlso (it.Season <= 0 OrElse it.Episode <= 0)) Then Return New List(Of SubtitleTrack)
+        Dim all As New List(Of Task(Of List(Of SubtitleTrack))) From {OpenSubtitlesAsync(id, it, releaseTitle, ct)}
+        If SubdlKey <> "" Then
+            For Each lang In SubtitleLanguages
+                all.Add(SubdlAsync(id, it, lang, releaseTitle, ct))
+            Next
+        End If
+        Dim res As New List(Of SubtitleTrack), failed As Exception = Nothing
+        For Each t In all
+            Try
+                res.AddRange(Await t.ConfigureAwait(False))
+            Catch ex As Exception When Not ct.IsCancellationRequested AndAlso (TypeOf ex Is HttpRequestException OrElse TypeOf ex Is OperationCanceledException OrElse TypeOf ex Is System.Text.Json.JsonException OrElse TypeOf ex Is InvalidOperationException)
+                DebugLog.Write("subtitles", ex.GetType().Name & " " & ex.Message)
+                failed = If(failed, ex)
+            End Try
+        Next
+        ' Told only when nothing was found, so that a download asks again later.
+        If res.Count = 0 AndAlso failed IsNot Nothing Then Throw New HttpRequestException(failed.Message, failed)
+        Return SortSubtitles(res)
+    End Function
+
+    Public Function SortSubtitles(all As List(Of SubtitleTrack)) As List(Of SubtitleTrack)
+        Return SubtitleLanguages.SelectMany(Function(lang) all.Where(Function(s) s.Language = lang).OrderByDescending(Function(s) s.Score).Take(20)).ToList()
+    End Function
+
+    Private Async Function OpenSubtitlesAsync(id As String, it As MediaItem, releaseTitle As String, ct As CancellationToken) As Task(Of List(Of SubtitleTrack))
         Dim u = SubBase & "/subtitles/" & If(it.Kind = MediaKind.Series, $"series/{id}:{it.Season}:{it.Episode}", "movie/" & id) & ".json"
         Return ParseSubtitles(Await Http.GetStringAsync(u, ct).ConfigureAwait(False), releaseTitle)
+    End Function
+
+    Private Async Function SubdlAsync(id As String, it As MediaItem, lang As String, releaseTitle As String, ct As CancellationToken) As Task(Of List(Of SubtitleTrack))
+        Dim one = it.Kind = MediaKind.Series
+        Dim u = $"https://api.subdl.com/api/v1/subtitles?api_key={Uri.EscapeDataString(SubdlKey)}&imdb_id={id}&type={If(one, "tv", "movie")}{If(one, $"&season_number={it.Season}&episode_number={it.Episode}&unpack=1", "")}&languages={SubSources.SubdlCode(lang)}&subs_per_page=30&releases=1&client=custom_integration"
+        Using r = Await Http.GetAsync(u, ct).ConfigureAwait(False)
+            If r.StatusCode = Net.HttpStatusCode.Unauthorized OrElse r.StatusCode = Net.HttpStatusCode.Forbidden Then SubdlRefused = True : Return New List(Of SubtitleTrack)
+            Dim json = Await r.Content.ReadAsStringAsync(ct).ConfigureAwait(False)
+            If SubSources.RefusedKey(json) Then SubdlRefused = True : Return New List(Of SubtitleTrack)
+            If r.StatusCode <> Net.HttpStatusCode.NotFound Then r.EnsureSuccessStatusCode()
+            SubdlRefused = False
+            Return SubSources.ParseSubdl(json, lang, If(one, it.Season, 0), If(one, it.Episode, 0), releaseTitle)
+        End Using
     End Function
 
     Public Function ParseSubtitles(json As String, releaseTitle As String) As List(Of SubtitleTrack)
         Dim arr = TryCast(JsonNode.Parse(json)?("subtitles"), JsonArray)
         If arr Is Nothing Then Return New List(Of SubtitleTrack)
-        Dim want = TextTools.Normalize(releaseTitle).Split(" "c).ToHashSet()
-        Dim all = arr.Select(Function(n) New SubtitleTrack With {.Language = Languages.Same(n("lang")?.ToString()), .Url = If(n("url")?.ToString(), ""), .Name = If(n("subtitleFileName")?.ToString(), "")}).
-            Where(Function(s) s.Url.StartsWith("https://", StringComparison.Ordinal)).ToList()
-        Dim res As New List(Of SubtitleTrack)
-        For Each lang In SubtitleLanguages
-            res.AddRange(all.Where(Function(s) s.Language = lang).
-                OrderByDescending(Function(s) TextTools.Normalize(s.Name).Split(" "c).Distinct().Count(Function(w) want.Contains(w))).Take(12))
-        Next
-        Return res
+        Dim want = SubSources.WordsOf(releaseTitle)
+        Return SortSubtitles(arr.Select(Function(n) New SubtitleTrack With {.Language = Languages.Same(n("lang")?.ToString()), .Url = If(n("url")?.ToString(), ""), .Name = If(n("subtitleFileName")?.ToString(), ""), .Source = "OpenSubtitles"}).
+            Where(Function(s) s.Url.StartsWith("https://", StringComparison.Ordinal)).Select(Function(s)
+                                                                                                s.Score = SubSources.Score(s.Name, want)
+                                                                                                Return s
+                                                                                            End Function).ToList())
     End Function
 
-    Public Async Function DownloadSubtitleAsync(s As SubtitleTrack, folder As String, ct As CancellationToken) As Task(Of String)
+    Public Function DownloadSubtitleAsync(s As SubtitleTrack, folder As String, ct As CancellationToken) As Task(Of String)
         IO.Directory.CreateDirectory(folder)
-        Dim f = IO.Path.Combine(folder, "sub-" & Guid.NewGuid().ToString("N").Substring(0, 8) & "." & s.Language & ".srt")
-        Await SaveSubtitleAsync(s, f, ct).ConfigureAwait(False)
-        Return f
+        Return SaveSubtitleAsync(s, IO.Path.Combine(folder, "sub-" & Guid.NewGuid().ToString("N").Substring(0, 8) & "." & Languages.Ext(s.Language)), ct)
     End Function
 
-    ''' <summary>Always UTF-8 with a mark, which old players and televisions need for Greek.</summary>
-    Public Async Function SaveSubtitleAsync(s As SubtitleTrack, target As String, ct As CancellationToken) As Task
-        Dim text = ListParser.Decode(Await Http.GetByteArrayAsync(s.Url, ct).ConfigureAwait(False))
-        If String.IsNullOrWhiteSpace(text) Then Throw New IO.IOException("empty")
-        Await IO.File.WriteAllTextAsync(target, text, New Text.UTF8Encoding(True), ct).ConfigureAwait(False)
+    ''' <summary>Always UTF-8 with a mark, which old players and televisions need for Greek. Adds the ending and returns the whole name.</summary>
+    Public Async Function SaveSubtitleAsync(s As SubtitleTrack, target As String, ct As CancellationToken) As Task(Of String)
+        Dim b = s.Data
+        If b Is Nothing Then b = Await Http.GetByteArrayAsync(s.Url, ct).ConfigureAwait(False)
+        Dim r = SubSources.Open(b, s.Ext, s.Season, s.Episode)
+        Await IO.File.WriteAllTextAsync(target & r.Ext, r.Text, New Text.UTF8Encoding(True), ct).ConfigureAwait(False)
+        Return target & r.Ext
     End Function
 End Module

@@ -299,6 +299,9 @@ Public Module Program
             Using f As New SettingsForm(New Settings With {.Language = tag, .SyncOn = True}, Function() Task.CompletedTask)
                 f.Show() : Pump(300) : Snap(f, Path.Combine(dir, "settings-" & tag & ".png"))
             End Using
+            Using f As New GuideForm(Sub() Return)
+                f.Show() : Pump(300) : Snap(f, Path.Combine(dir, "guide-" & tag & ".png"))
+            End Using
             Using f As New InstallForm("192.168.1.10:9797")
                 f.Show() : Pump(300) : Snap(f, Path.Combine(dir, "install-" & tag & ".png"))
             End Using

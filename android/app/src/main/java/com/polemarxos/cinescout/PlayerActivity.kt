@@ -117,8 +117,12 @@ class PlayerActivity : ComponentActivity() {
             name = file
             address = url
             start(prefs.getInt(req.item.key, 0).let { if (it > 60) it - 5 else 0 })
-            subs = found.await()
-            if (own().isEmpty() && subs.isNotEmpty() && prefs.getBoolean("auto", true)) use(subs[0])
+            if (t != null) lifecycleScope.launch {
+                // Files that came with the torrent fit best, so they go before the others as soon as they are here.
+                try { val inside = NetEngine.subs(); if (inside.isNotEmpty()) { subs = inside + subs; autoSub() } } catch (_: IOException) { } catch (_: org.json.JSONException) { }
+            }
+            subs = subs + found.await()
+            autoSub()
         } catch (e: CancellationException) { throw e } catch (e: NetException) {
             DebugLog.write("player", "did not open: ${e.code} ${e.message}"); error = netText(this, e)
         } catch (e: Exception) { DebugLog.error("player", "did not open", e); error = e.message ?: e.javaClass.simpleName }
@@ -202,13 +206,34 @@ class PlayerActivity : ComponentActivity() {
     /** For the check on a real Android system. */
     internal fun castTo(t: Tv) = again { tv = t }
 
-    private fun use(s: Subtitle) {
-        lifecycleScope.launch {
-            try {
-                val f = Catalog.download(s, File(folder, "subs"))
-                shownSub = f.path; player?.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(f), true)
-            } catch (_: IOException) { }
+    /** Something was picked by hand, so nothing changes by itself any more. */
+    private var picked = false
+    private var autoRank = Int.MAX_VALUE
+
+    /** Shows the best one: the first language, and there the torrent's own file. Changes only for something better. */
+    private suspend fun autoSub() {
+        if (picked || own().isNotEmpty() || !prefs.getBoolean("auto", true)) return
+        val order = Catalog.languages
+        fun rank(s: Subtitle) = order.indexOf(s.lang) * 2 + if (s.data == null) 1 else 0
+        for (s in subs.sortedBy(::rank).take(4)) {
+            if (rank(s) >= autoRank) return
+            if (show(s)) { autoRank = rank(s); return }
         }
+    }
+
+    private suspend fun show(s: Subtitle): Boolean = try {
+        val f = Catalog.download(s, File(folder, "subs"))
+        shownSub = f.path; player?.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(f), true)
+        DebugLog.write("player", "subtitles ${s.lang} from ${s.source.ifEmpty { "the torrent" }}")
+        true
+    } catch (_: IOException) { false }
+
+    private fun use(s: Subtitle) { picked = true; lifecycleScope.launch { if (!show(s)) android.widget.Toast.makeText(this@PlayerActivity, R.string.sub_bad, android.widget.Toast.LENGTH_LONG).show() } }
+
+    /** This site keeps programs out, so the person looks there in the browser. */
+    private fun subs4free() {
+        (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("CineScout", req.item.title))
+        try { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse("https://www.subs4free.club/"))); android.widget.Toast.makeText(this, R.string.sub_copied, android.widget.Toast.LENGTH_LONG).show() } catch (_: android.content.ActivityNotFoundException) { }
     }
 
     private fun useFile(u: Uri) {
@@ -216,12 +241,13 @@ class PlayerActivity : ComponentActivity() {
             try {
                 val f = withContext(Dispatchers.IO) {
                     File(folder, "subs").mkdirs()
-                    val t = ListParser.decode(contentResolver.openInputStream(u)!!.use { it.readBytes() })
-                    File(folder, "subs/own-${System.nanoTime()}.srt").apply { writeText("\uFEFF" + t) }
+                    val (t, ext) = SubSources.open(contentResolver.openInputStream(u)!!.use { it.readBytes() }, "", if (req.item.series) req.item.season else 0, if (req.item.series) req.item.episode else 0)
+                    File(folder, "subs/own-${System.nanoTime()}$ext").apply { writeText("\uFEFF" + t) }
                 }
+                picked = true
                 shownSub = f.path
                 player?.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(f), true)
-            } catch (_: IOException) { }
+            } catch (_: IOException) { android.widget.Toast.makeText(this@PlayerActivity, R.string.sub_bad, android.widget.Toast.LENGTH_LONG).show() }
         }
     }
 
@@ -342,14 +368,17 @@ Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(),
                         }
                         Box {
                             IconButton({ subMenu = true }) { Icon(Icons.Default.Subtitles, stringResource(R.string.subtitles), tint = Color.White) }
+                            val fromTorrent = stringResource(R.string.sub_inside)
                             DropdownMenu(subMenu, { subMenu = false }) {
-                                Pick(stringResource(R.string.sub_off), p.spuTrack == -1) { subMenu = false; p.setSpuTrack(-1) }
-                                p.spuTracks?.filter { it.id != -1 }?.forEach { t -> Pick(t.name, p.spuTrack == t.id) { subMenu = false; p.setSpuTrack(t.id) } }
+                                Pick(stringResource(R.string.sub_off), p.spuTrack == -1) { subMenu = false; picked = true; p.setSpuTrack(-1) }
+                                p.spuTracks?.filter { it.id != -1 }?.forEach { t -> Pick(t.name, p.spuTrack == t.id) { subMenu = false; picked = true; p.setSpuTrack(t.id) } }
                                 Pick(stringResource(R.string.sub_file), false) { subMenu = false; file.launch(arrayOf("*/*")) }
+                                if ("ell" in Catalog.languages) Pick(stringResource(R.string.sub_4free), false) { subMenu = false; subs4free() }
+                                if (Catalog.subdlRefused) Text(stringResource(R.string.sub_refused), Modifier.padding(16.dp, 8.dp), color = Dim)
                                 Pick(stringResource(R.string.sub_earlier), false) { p.setSpuDelay(p.spuDelay - 500_000) }
                                 Pick(stringResource(R.string.sub_later), false) { p.setSpuDelay(p.spuDelay + 500_000) }
                                 Pick(stringResource(R.string.sub_look), false) { subMenu = false; lookMenu = true }
-                                subs.forEach { s -> Pick(Languages.ext(s.lang).uppercase() + "  " + s.name, false) { subMenu = false; use(s) } }
+                                subs.forEach { s -> Pick(Languages.ext(s.lang).uppercase() + " · " + s.source.ifEmpty { fromTorrent } + " · " + s.name, false) { subMenu = false; use(s) } }
                             }
                         }
                     }

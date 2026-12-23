@@ -396,6 +396,11 @@ fun ServerScreen(m: AppModel, snack: SnackbarHostState, ask: (String) -> Unit, b
             OutlinedTextField(out, { out = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.out_label)) }, placeholder = { Text("https://") }, supportingText = { Text(stringResource(R.string.out_hint)) }, singleLine = true)
             Button({ m.connect(Server(Server.clean(url), key.trim(), Server.clean(out).takeIf(Server::good) ?: "")) }, Modifier.fillMaxWidth(), enabled = url.isNotBlank() && key.isNotBlank() && m.link != Link.BUSY) { Text(stringResource(R.string.test_save)) }
             if (m.link != Link.NONE) Text(m.linkText, color = m.link.color)
+            var guide by remember { mutableStateOf(false) }
+            TextButton({ guide = true }) { Text(stringResource(R.string.gu_title)) }
+            if (guide) AlertDialog({ guide = false }, title = { Text(stringResource(R.string.gu_title)) },
+                text = { Text(stringResource(R.string.gu_text), Modifier.verticalScroll(rememberScrollState())) },
+                confirmButton = { TextButton({ guide = false }) { Text(stringResource(R.string.gu_close)) } })
         }
     }
 }

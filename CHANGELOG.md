@@ -1,3 +1,11 @@
+## 1.12.0
+
+- Subtitles from more places. Files that come inside the torrent are used first, because their timing fits. OpenSubtitles is searched as before, and SubDL too if you put your own free key in Settings. The best match of all is shown by itself, and the Subtitles menu says where each one comes from.
+- If one site is down or gives a broken file, the next one is used.
+- Downloads keep the subtitles of the torrent next to the video, in your two languages.
+- Subtitles from a file: a zip can be opened directly. For Greek there is also a shortcut to subs4free, which opens in the browser with the title copied.
+- New guide, How to add indexers: in Server… on Windows, on the Prowlarr page on Android, and in docs/indexers.md.
+
 ## 1.11.0
 
 - A video starts sooner. Most addresses in a torrent are switched off, and each of them used to block a place for seconds. Now about 30 are tried a second, as other torrent programs do. In a test with mostly dead addresses the first 6 MB came in half the time.

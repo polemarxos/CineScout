@@ -179,6 +179,7 @@ Public Class DownloadManager
                     Select Case j.State
                         Case "done"
                             d.State = DownloadState.Done : d.File = j.File
+                            TakeSubs(d, j.Subs)
                             Await NetEngine.DropAsync(d.Id, "")
                             If File.Exists(TorrentFile(d)) Then File.Delete(TorrentFile(d))
                             RaiseEvent Changed()
@@ -212,6 +213,17 @@ Public Class DownloadManager
         End Try
     End Function
 
+    ''' <summary>Subtitles that came with the torrent. They are written again so that every player reads the letters.</summary>
+    Private Shared Sub TakeSubs(d As DownloadItem, files As List(Of String))
+        For Each f In files.Where(Function(x) Not d.Subtitles.Contains(x))
+            Try
+                File.WriteAllText(f, SubSources.Open(File.ReadAllBytes(f), Path.GetExtension(f), 0, 0).Text, New Text.UTF8Encoding(True))
+                d.Subtitles.Add(f)
+            Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException
+            End Try
+        Next
+    End Sub
+
     Private Shared Sub HideParts(d As DownloadItem)
         Try
             If OperatingSystem.IsWindows() Then Directory.CreateDirectory(Parts(d)).Attributes = FileAttributes.Directory Or FileAttributes.Hidden
@@ -236,13 +248,19 @@ Public Class DownloadManager
         Try
             If Not File.Exists(d.File) Then d.SubtitleTries = 6 : Return
             Using cts As New CancellationTokenSource(45000)
-                Dim all = Await Catalog.SubtitlesAsync(d.Item, d.Release, cts.Token)
-                For Each lang In Catalog.SubtitleLanguages
-                    Dim s = all.FirstOrDefault(Function(x) x.Language = lang)
-                    Dim target = Path.Combine(Path.GetDirectoryName(d.File), Path.GetFileNameWithoutExtension(d.File) & "." & Languages.Ext(lang) & ".srt")
-                    If s Is Nothing OrElse d.Subtitles.Contains(target) Then Continue For
-                    If Not File.Exists(target) Then Await Catalog.SaveSubtitleAsync(s, target, cts.Token)
-                    d.Subtitles.Add(target)
+                Dim name = Function(lang As String) Path.Combine(Path.GetDirectoryName(d.File), Path.GetFileNameWithoutExtension(d.File) & "." & Languages.Ext(lang))
+                Dim missing = Catalog.SubtitleLanguages.Where(Function(l) Not d.Subtitles.Any(Function(f) f.StartsWith(name(l) & ".", StringComparison.OrdinalIgnoreCase))).ToList()
+                Dim all = If(missing.Count = 0, New List(Of SubtitleTrack), Await Catalog.SubtitlesAsync(d.Item, d.Release, cts.Token))
+                For Each lang In missing
+                    If File.Exists(name(lang) & ".srt") Then d.Subtitles.Add(name(lang) & ".srt") : Continue For
+                    ' A broken file of one site is no reason to go without: the next best is tried.
+                    For Each s In all.Where(Function(x) x.Language = lang).Take(3)
+                        Try
+                            d.Subtitles.Add(Await Catalog.SaveSubtitleAsync(s, name(lang), cts.Token))
+                            Exit For
+                        Catch ex As IOException
+                        End Try
+                    Next
                 Next
                 d.SubtitleTries = 6
             End Using

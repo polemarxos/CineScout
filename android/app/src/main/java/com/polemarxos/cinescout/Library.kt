@@ -251,6 +251,8 @@ class Choices(c: Context) {
     var autoUpdate: Boolean get() = p.getBoolean("autoUpdate", true); set(v) = p.edit().putBoolean("autoUpdate", v).apply()
     /** The person's own free key of themoviedb.org. */
     var tmdb: String get() = p.getString("tmdb", "")!!; set(v) { p.edit().putString("tmdb", v.trim()).apply(); DebugLog.hide(v.trim()) }
+    /** The person's own free key of subdl.com. */
+    var subdl: String get() = p.getString("subdl", "")!!; set(v) { p.edit().putString("subdl", v.trim()).apply(); DebugLog.hide(v.trim()); Catalog.subdl = v.trim(); Catalog.subdlRefused = false }
     var debug: Boolean get() = p.getBoolean("debug", true); set(v) = p.edit().putBoolean("debug", v).apply()
     val languages: List<String> get() = listOf(first, second).filter { it.isNotEmpty() }.distinct()
 

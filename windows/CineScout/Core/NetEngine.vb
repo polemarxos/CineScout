@@ -47,6 +47,8 @@ Public Class EngineJob
     Public Property Seen As String = ""
     Public Property SeenBy As Integer
     Public Property SeenElse As String = ""
+    ''' <summary>Subtitles of the torrent, saved next to the finished video.</summary>
+    Public Property Subs As New List(Of String)
 End Class
 
 ''' <summary>
@@ -258,12 +260,22 @@ Public Module NetEngine
         End Using
     End Function
 
-    Public Async Function OpenAsync(target As DownloadTarget, season As Integer, episode As Integer, free As Long, peers As String(), ct As CancellationToken) As Task(Of (Url As String, File As String))
+    Public Async Function OpenAsync(target As DownloadTarget, season As Integer, episode As Integer, free As Long, peers As String(), ct As CancellationToken) As Task(Of (Url As String, File As String, Id As String))
         Dim body As New JsonObject From {{"magnet", target.Magnet}, {"season", season}, {"episode", episode}, {"free", free}}
         If target.Data IsNot Nothing Then body("torrent") = Convert.ToBase64String(target.Data)
         If peers IsNot Nothing Then body("peers") = New JsonArray(peers.Select(Function(p) CType(JsonValue.Create(p), JsonNode)).ToArray())
         Dim n = Await CallAsync(HttpMethod.Post, "/open", body, ct).ConfigureAwait(False)
-        Return (ControlUrl.Substring(0, ControlUrl.LastIndexOf("/"c)) & n("path").ToString(), n("file").ToString())
+        Return (ControlUrl.Substring(0, ControlUrl.LastIndexOf("/"c)) & n("path").ToString(), n("file").ToString(), If(n("id")?.ToString(), ""))
+    End Function
+
+    Private Function WantedSubs() As String
+        Return String.Join(",", Catalog.SubtitleLanguages.Select(AddressOf Languages.Ext))
+    End Function
+
+    ''' <summary>The subtitle files that came inside the torrent of this video. It waits for them, up to 90 seconds.</summary>
+    Public Async Function SubsAsync(id As String, ct As CancellationToken) As Task(Of List(Of SubtitleTrack))
+        Dim n = Await CallAsync(HttpMethod.Get, $"/subs?id={id}&langs={WantedSubs()}", Nothing, ct).ConfigureAwait(False)
+        Return n("subs").AsArray().Select(Function(s) New SubtitleTrack With {.Language = Catalog.SubtitleLanguages.First(Function(l) Languages.Ext(l) = s("lang").ToString()), .Name = s("name").ToString(), .Ext = s("ext").ToString(), .Data = Convert.FromBase64String(s("data").ToString())}).ToList()
     End Function
 
     ''' <summary>TVs with Chromecast in the home network. It asks on every connected card, because the home can hide behind virtual ones.</summary>
@@ -285,7 +297,7 @@ Public Module NetEngine
 
     ''' <summary>Starts a download that is kept, or goes on with it.</summary>
     Public Async Function AddAsync(d As DownloadItem, target As DownloadTarget, free As Long, Optional peers As String() = Nothing) As Task
-        Dim body As New JsonObject From {{"id", d.Id}, {"folder", d.Folder}, {"name", d.Name}, {"magnet", target.Magnet}, {"season", d.Item.Season}, {"episode", d.Item.Episode}, {"free", free}}
+        Dim body As New JsonObject From {{"id", d.Id}, {"folder", d.Folder}, {"name", d.Name}, {"magnet", target.Magnet}, {"season", d.Item.Season}, {"episode", d.Item.Episode}, {"free", free}, {"subs", WantedSubs()}}
         If target.Data IsNot Nothing Then body("torrent") = Convert.ToBase64String(target.Data)
         If peers IsNot Nothing Then body("peers") = New JsonArray(peers.Select(Function(p) CType(JsonValue.Create(p), JsonNode)).ToArray())
         Using cts As New CancellationTokenSource(20000)
@@ -299,7 +311,8 @@ Public Module NetEngine
             Return n("jobs").AsArray().ToDictionary(Function(j) j("id").ToString(), Function(j) New EngineJob With {
                 .State = j("state").ToString(), .ErrorCode = j("error").ToString(), .Detail = j("detail").ToString(), .File = j("file").ToString(),
                 .Size = j("size").GetValue(Of Long)(), .Have = j("have").GetValue(Of Long)(), .Speed = j("speed").GetValue(Of Long)(), .Peers = j("peers").GetValue(Of Integer)(),
-                .Seen = If(j("seen")?.ToString(), ""), .SeenBy = If(j("seenBy")?.GetValue(Of Integer)(), 0), .SeenElse = If(j("others")?.ToString(), "")})
+                .Seen = If(j("seen")?.ToString(), ""), .SeenBy = If(j("seenBy")?.GetValue(Of Integer)(), 0), .SeenElse = If(j("others")?.ToString(), ""),
+                .Subs = If(TryCast(j("subs"), JsonArray), New JsonArray()).Select(Function(s) s("file").ToString()).ToList()})
         End Using
     End Function
 

@@ -101,7 +101,7 @@ Partial Public Class MainForm
                                 If e.KeyCode = Keys.Delete AndAlso mine.Focused Then RemoveClick(o, e)
                                 If e.KeyCode = Keys.Escape AndAlso _page < 2 AndAlso Current IsNot Nothing Then ClosePicked()
                             End Sub
-        Catalog.SubtitleLanguages = s.Languages()
+        Catalog.SubtitleLanguages = s.Languages() : Catalog.SubdlKey = s.SubdlKey.Trim() : Catalog.SubdlRefused = False
         FillList(Nothing)
         ShowTab(s.Discover)
         ShowStrip()
@@ -113,6 +113,7 @@ Partial Public Class MainForm
         Dim pic As New PictureBox With {.Image = Ui.Picture(), .SizeMode = PictureBoxSizeMode.Zoom, .Size = New Size(42, 42), .Margin = New Padding(4, 0, 6, 0)}
         Dim name = Ui.Lbl("CineScout", size:=13, bold:=True) : name.Margin = New Padding(0, 9, 0, 0)
         Dim head = Ui.Flow(pic, name) : head.WrapContents = False : head.Margin = New Padding(0, 0, 0, 16)
+        AddHandler lConn.Click, AddressOf GuideClick
         lConn.MaximumSize = New Size(178, 0) : lNet.MaximumSize = New Size(178, 0) : lConn.Margin = New Padding(6, 8, 0, 0) : lNet.Margin = New Padding(6, 4, 0, 0)
         lConn.Font = New Font(lConn.Font.FontFamily, 8.75F) : lNet.Font = lConn.Font : lVersion.Font = lConn.Font : lVersion.Margin = New Padding(3, 8, 0, 0)
         bUpdate.Margin = New Padding(4, 8, 0, 0)
@@ -176,8 +177,8 @@ Partial Public Class MainForm
                     Dim n = Await c.CountAsync("indexer", cts.Token)
                     If _closing Then c.Dispose() : Return
                     _client = c
-                    lConn.ForeColor = If(n = 0, Ui.Tan, Ui.Good)
-                    lConn.Text = $"Prowlarr {v} · " & If(n = 0, L("no indexers yet: add some in Prowlarr", "χωρίς indexers: πρόσθεσε μέσα στο Prowlarr"), n & " indexers") & If(ServesHome() AndAlso Home.Address() <> "", " · " & Home.Address() & ":" & _server.Port, "")
+                    lConn.ForeColor = If(n = 0, Ui.Tan, Ui.Good) : _noIndexers = n = 0 : lConn.Cursor = If(_noIndexers, Cursors.Hand, Cursors.Default)
+                    lConn.Text = $"Prowlarr {v} · " & If(n = 0, L("no indexers yet. Click here to add some", "χωρίς indexers. Κάνε κλικ εδώ για να προσθέσεις"), n & " indexers") & If(ServesHome() AndAlso Home.Address() <> "", " · " & Home.Address() & ":" & _server.Port, "")
                 End Using
             End If
         Catch ex As Exception

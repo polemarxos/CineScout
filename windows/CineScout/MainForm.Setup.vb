@@ -82,4 +82,15 @@ Partial Public Class MainForm
         If Not _server.IsInstalled Then Return
         Ui.OpenShell(If(_set.SrvPass = "" OrElse _loginStale, _server.LocalUrl, SignIn.Prepare(_server.LocalUrl, _set.SrvUser, _set.SrvPass)))
     End Sub
+
+    Private _noIndexers As Boolean
+
+    ''' <summary>Only while there are no indexers: the line in the side menu opens the guide. Afterwards the count is read again.</summary>
+    Private Async Sub GuideClick(o As Object, e As EventArgs)
+        If Not _noIndexers Then Return
+        Using f As New GuideForm(AddressOf OpenProwlarr)
+            f.ShowDialog(Me)
+        End Using
+        If Not _closing Then Await ConnectAsync(True)
+    End Sub
 End Class

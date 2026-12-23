@@ -66,6 +66,13 @@ fun SettingsScreen(m: AppModel, snack: SnackbarHostState, code: (String) -> Unit
             Lang(R.string.sub_first, first, false) { first = it; c.first = it; Catalog.languages = c.languages }
             Lang(R.string.sub_second, second, true) { second = it; c.second = it; Catalog.languages = c.languages }
             SubtitleLook(size, color, box, { size = it; c.size = it }, { color = it; c.color = it }, { box = it; c.box = it })
+            var subdl by remember { mutableStateOf(c.subdl) }
+            var seen by remember { mutableStateOf(false) }
+            val here = androidx.compose.ui.platform.LocalContext.current
+            Text(stringResource(R.string.sub_key_how), color = Dim, style = MaterialTheme.typography.bodySmall)
+            OutlinedTextField(subdl, { subdl = it; c.subdl = it }, Modifier.fillMaxWidth().onFocusChanged { seen = it.isFocused },
+                visualTransformation = if (seen) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(), label = { Text(stringResource(R.string.sub_key)) }, singleLine = true)
+            TextButton({ outside(m, here, "https://subdl.com/api-doc") }) { Text(stringResource(R.string.ti_get_key)) }
             Head(R.string.series_many)
             Row(Modifier.fillMaxWidth().clickable { alerts = !alerts; c.alerts = alerts; EpisodeWorker.plan(m.getApplication(), alerts) }, verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.al_on), Modifier.weight(1f)); Switch(alerts, null)

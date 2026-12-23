@@ -85,7 +85,7 @@
     <string name="audio">Ήχος</string>
     <string name="subtitles">Υπότιτλοι</string>
     <string name="sub_off">Χωρίς υπότιτλους</string>
-    <string name="sub_file">Από αρχείο…</string>
+    <string name="sub_file">Από αρχείο ή zip…</string>
     <string name="sub_earlier">0,5 δευτ. νωρίτερα</string>
     <string name="sub_later">0,5 δευτ. αργότερα</string>
     <string name="play_back">10 δευτ. πίσω</string>
@@ -287,4 +287,14 @@
     <string name="blank_all">Βρέθηκαν μόνο τίτλοι χωρίς αφίσα. Για να τους δεις, κλείσε την «Αφαίρεση κενών ταινιών» στις Ρυθμίσεις.</string>
     <string name="play_people">Αναζήτηση για όσους το έχουν…</string>
     <string name="play_progress">Σύνδεση με %1$d από %2$d άτομα\n%3$s ως τώρα · %4$s</string>
+    <string name="sub_4free">Ψάξε στο subs4free, στον browser</string>
+    <string name="sub_copied">Ο τίτλος αντιγράφηκε. Μετά άνοιξε το zip με Υπότιτλοι → Από αρχείο ή zip.</string>
+    <string name="sub_refused">Το SubDL δεν δέχτηκε το κλειδί των Ρυθμίσεων</string>
+    <string name="sub_inside">Torrent</string>
+    <string name="sub_bad">Αυτοί οι υπότιτλοι δεν άνοιξαν.</string>
+    <string name="sub_key">Κλειδί SubDL</string>
+    <string name="sub_key_how">Προαιρετικό. Οι υπότιτλοι έρχονται από το torrent και το OpenSubtitles. Με δωρεάν κλειδί από το subdl.com, γίνεται αναζήτηση και στο SubDL.</string>
+    <string name="gu_title">Πώς προσθέτω indexers</string>
+    <string name="gu_close">Κλείσιμο</string>
+    <string name="gu_text">Στον υπολογιστή, μία φορά:\n\n1. Στο CineScout πάτησε Διακομιστής… και μετά Άνοιγμα Prowlarr. Συνδέεται μόνο του.\n\n2. Πάτησε Add Indexer, πάνω στη σελίδα.\n\n3. Βάλε τα φίλτρα: Protocol torrent, Privacy Public, Categories Movies και TV.\n\n4. Κάνε κλικ σε μια σελίδα. Μην αλλάξεις τίποτα και πάτησε Test.\n\n5. Πράσινο: πάτησε Save. Κόκκινο θαυμαστικό: πάτησε Cancel και διάλεξε άλλη.\n\n6. Πρόσθεσε άλλες δύο ή τρεις με τον ίδιο τρόπο. Το κινητό ψάχνει και σε αυτές, χωρίς να ρυθμίσεις κάτι εδώ.</string>
 </resources>

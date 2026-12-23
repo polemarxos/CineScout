@@ -23,15 +23,16 @@ import (
 // Job is one video that is downloaded to keep. Its parts wait in a hidden folder next to
 // the final place, so a download goes on where it stopped, and finishing is only a rename.
 type Job struct {
-	ID      string `json:"id"`
-	State   string `json:"state"` // finding, loading, done, error
-	Error   string `json:"error"`
-	Detail  string `json:"detail"`
-	File    string `json:"file"` // full path when done
-	Size    int64  `json:"size"`
-	Have    int64  `json:"have"`
-	Speed   int64  `json:"speed"`
-	Peers   int    `json:"peers"`
+	ID      string   `json:"id"`
+	State   string   `json:"state"` // finding, loading, done, error
+	Error   string   `json:"error"`
+	Detail  string   `json:"detail"`
+	File    string   `json:"file"` // full path when done
+	Size    int64    `json:"size"`
+	Have    int64    `json:"have"`
+	Speed   int64    `json:"speed"`
+	Peers   int      `json:"peers"`
+	Subs    []JobSub `json:"-"`
 	w       *Watch
 	dir     string
 	stop    chan struct{}
@@ -39,11 +40,18 @@ type Job struct {
 	once    sync.Once
 }
 
+// JobSub is a subtitle file from the torrent, saved next to the finished video.
+type JobSub struct {
+	Lang string `json:"lang"`
+	File string `json:"file"`
+}
+
 type addRequest struct {
 	openRequest
 	ID     string `json:"id"`
 	Folder string `json:"folder"`
 	Name   string `json:"name"` // without extension
+	Subs   string `json:"subs"` // wanted languages: el,en
 }
 
 var goodID = regexp.MustCompile(`^[a-z0-9]{6,40}$`)
@@ -169,6 +177,11 @@ func (a *App) download(j *Job, q addRequest) (string, error) {
 		cancel()
 	}
 	f.Download()
+	// The subtitles come along with the video. When it is done, they get a little more time and then it goes on without them.
+	ctx, giveUp := context.WithCancel(context.Background())
+	defer giveUp()
+	got := make(chan []Sub, 1)
+	go func() { got <- loadSubs(ctx, t, f, q.Season, q.Episode, splitLangs(q.Subs)) }()
 	logf("download %s: %d files, takes one of %d MB, has %d MB", j.ID, len(list), f.Length()>>20, f.BytesCompleted()>>20)
 	last, at, noted := int64(0), time.Now(), time.Now()
 	for f.BytesCompleted() < f.Length() {
@@ -191,6 +204,13 @@ func (a *App) download(j *Job, q addRequest) (string, error) {
 			return "", nil
 		}
 	}
+	time.AfterFunc(30*time.Second, giveUp)
+	var subs []Sub
+	select {
+	case subs = <-got:
+	case <-j.stop:
+		return "", nil
+	}
 	from := filepath.Join(j.dir, filepath.FromSlash(f.Path()))
 	end()
 	if _, err := os.Stat(from); err != nil {
@@ -201,9 +221,34 @@ func (a *App) download(j *Job, q addRequest) (string, error) {
 		return "disk", err
 	}
 	removeAll(j.dir)
-	logf("download %s: done", j.ID)
-	a.set(j, func() { j.State, j.File, j.Have, j.Speed, j.Peers = "done", to, j.Size, 0, 0 })
+	saved := saveSubs(to, subs)
+	logf("download %s: done, %d subtitles from the torrent", j.ID, len(saved))
+	a.set(j, func() { j.Subs = saved; j.State, j.File, j.Have, j.Speed, j.Peers = "done", to, j.Size, 0, 0 })
 	return "", nil
+}
+
+// saveSubs keeps the best file of each language next to the video. It never replaces a file that is already there.
+func saveSubs(video string, subs []Sub) []JobSub {
+	res := []JobSub{}
+	seen := map[string]bool{}
+	for _, s := range subs {
+		if seen[s.Lang] {
+			continue
+		}
+		to := strings.TrimSuffix(video, filepath.Ext(video)) + "." + s.Lang + s.Ext
+		f, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if err != nil {
+			continue
+		}
+		_, err = f.Write(s.Data)
+		if f.Close() != nil || err != nil {
+			os.Remove(to)
+			continue
+		}
+		seen[s.Lang] = true
+		res = append(res, JobSub{s.Lang, to})
+	}
+	return res
 }
 
 // place gives the finished video its name. It never replaces a file that is already there.
@@ -245,7 +290,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 		if j.w != nil {
 			seen, by, others = j.w.seen.top()
 		}
-		all = append(all, map[string]any{"seen": seen, "seenBy": by, "others": strings.Join(others, ", "), "id": j.ID, "state": j.State, "error": j.Error, "detail": j.Detail, "file": j.File, "size": j.Size, "have": j.Have, "speed": j.Speed, "peers": j.Peers})
+		all = append(all, map[string]any{"subs": append([]JobSub{}, j.Subs...), "seen": seen, "seenBy": by, "others": strings.Join(others, ", "), "id": j.ID, "state": j.State, "error": j.Error, "detail": j.Detail, "file": j.File, "size": j.Size, "have": j.Have, "speed": j.Speed, "peers": j.Peers})
 	}
 	a.mu.Unlock()
 	reply(w, 200, map[string]any{"jobs": all})

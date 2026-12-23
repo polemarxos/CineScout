@@ -290,6 +290,39 @@ Public Class CoreTests
         Assert.Equal({"https://x/3", "https://x/2", "https://x/1"}, s.Select(Function(x) x.Url))
     End Sub
 
+    ''' <summary>The same file as in the Android tests.</summary>
+    <Fact>
+    Public Async Function SubtitlesFromMoreSites() As Task
+        Dim n = Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Data("subs/subdl.json")))
+        Dim say = Function(l As List(Of SubtitleTrack)) String.Join(" ", l.Select(Function(x) x.Url.Replace("https://dl.subdl.com", "") & "|" & x.Score))
+        Assert.Equal(n("movieWant").ToString(), say(SubSources.ParseSubdl(n("movie").ToJsonString(), "ell", 0, 0, "Night Train 1931 1080p BluRay")))
+        Assert.Equal(n("seriesWant").ToString(), say(SubSources.ParseSubdl(n("series").ToJsonString(), "ell", 2, 3, "Show S02E03 1080p WEB")))
+        For Each x In n("refused").AsArray()
+            Assert.True(SubSources.RefusedKey(x.ToString()), x.ToString())
+        Next
+        For Each x In n("notRefused").AsArray()
+            Assert.False(SubSources.RefusedKey(x.ToString()), x.ToString())
+        Next
+        Assert.Equal("EL", SubSources.SubdlCode("ell")) : Assert.Equal("BR_PT", SubSources.SubdlCode("pob"))
+        Assert.Equal("a/Show.2x03.srt", SubSources.PickText({"read.txt", "Show.S02E02.srt", "a/Show.2x03.srt"}, 2, 3))
+        Assert.Null(SubSources.PickText({"Show.S02E02.srt", "Show.S02E04.srt"}, 2, 3)) : Assert.Equal("film.ass", SubSources.PickText({"a.nfo", "film.ass", "b.srt"}, 0, 0))
+        ' a zip with old Greek letters becomes a file that every player reads
+        Dim dir = Directory.CreateTempSubdirectory("subs").FullName, zip As Byte()
+        Using m As New MemoryStream()
+            Using z As New IO.Compression.ZipArchive(m, IO.Compression.ZipArchiveMode.Create, True)
+                Using w = z.CreateEntry("info.txt").Open() : w.WriteByte(65) : End Using
+                Using w = z.CreateEntry("Τρένο.srt").Open() : w.Write({&HEA, &HE1, &HE9}) : End Using
+            End Using
+            zip = m.ToArray()
+        End Using
+        Dim f = Await Catalog.SaveSubtitleAsync(New SubtitleTrack With {.Data = zip, .Ext = ""}, Path.Combine(dir, "film.el"), Threading.CancellationToken.None)
+        Assert.Equal(Path.Combine(dir, "film.el.srt"), f) : Assert.Equal({&HEF, &HBB, &HBF}, File.ReadAllBytes(f).Take(3).Select(Function(x) CInt(x))) : Assert.Equal("και", File.ReadAllText(f))
+        For Each bad In {zip.Take(40).ToArray(), New Byte() {}, Text.Encoding.ASCII.GetBytes("  ")}
+            Await Assert.ThrowsAsync(Of IOException)(Function() Catalog.SaveSubtitleAsync(New SubtitleTrack With {.Data = bad}, Path.Combine(dir, "bad"), Threading.CancellationToken.None))
+        Next
+        Directory.Delete(dir, True)
+    End Function
+
     <Fact>
     Public Sub HomeAddresses()
         For Each h In {"127.0.0.1", "localhost", "192.168.1.5", "10.1.2.3", "172.20.0.1", "[::1]", "nas", "pc.local"}
@@ -649,10 +682,13 @@ Public Class CoreTests
         Dim video(700000) As Byte
         Random.Shared.NextBytes(video)
         Dim pieces As New List(Of Byte)
-        For at = 0 To video.Length - 1 Step 262144
-            pieces.AddRange(System.Security.Cryptography.SHA1.HashData(video.AsSpan(at, Math.Min(262144, video.Length - at))))
+        ' The torrent also holds Greek subtitles with old letters.
+        Dim subs As Byte() = Text.Encoding.ASCII.GetBytes("1" & vbLf & "00:00:01,000 --> 00:00:02,000" & vbLf).Concat({&HEA, &HE1, &HE9}).Select(Function(x) CByte(x)).ToArray()
+        Dim both = video.Concat(subs).ToArray()
+        For at = 0 To both.Length - 1 Step 262144
+            pieces.AddRange(System.Security.Cryptography.SHA1.HashData(both.AsSpan(at, Math.Min(262144, both.Length - at))))
         Next
-        Dim tor = Text.Encoding.ASCII.GetBytes($"d4:infod6:lengthi{video.Length}e4:name8:film.mkv12:piece lengthi262144e6:pieces{pieces.Count}:").Concat(pieces).Concat(Text.Encoding.ASCII.GetBytes("ee")).ToArray()
+        Dim tor = Text.Encoding.ASCII.GetBytes($"d4:infod5:filesld6:lengthi{video.Length}e4:pathl8:film.mkveed6:lengthi{subs.Length}e4:pathl12:film.gre.srteee4:name4:film12:piece lengthi262144e6:pieces{pieces.Count}:").Concat(pieces).Concat(Text.Encoding.ASCII.GetBytes("ee")).ToArray()
         Dim list As New List(Of DownloadItem), saved = 0, done As DownloadItem = Nothing
         Dim man As New DownloadManager(list, Path.Combine(root, "torrents"))
         AddHandler man.Changed, Sub() saved += 1
@@ -663,8 +699,9 @@ Public Class CoreTests
         Dim wait1 = man.Add(New MediaItem With {.Title = "Third"}, "Third", New DownloadTarget With {.Magnet = "magnet:?xt=urn:btih:" & New String("a"c, 40)}, root)
         Dim wait2 = man.Add(New MediaItem With {.Title = "Fourth"}, "Fourth", New DownloadTarget With {.Magnet = "magnet:?xt=urn:btih:" & New String("b"c, 40)}, root)
         Assert.Equal(Path.Combine(root, "Bad"), bad.Folder) : Assert.Equal("Bad S01E02", bad.Name) : Assert.Same(d, man.Find(film))
-        Directory.CreateDirectory(DownloadManager.Parts(d))
-        File.WriteAllBytes(Path.Combine(DownloadManager.Parts(d), "film.mkv"), video)
+        Directory.CreateDirectory(Path.Combine(DownloadManager.Parts(d), "film"))
+        File.WriteAllBytes(Path.Combine(DownloadManager.Parts(d), "film", "film.mkv"), video)
+        File.WriteAllBytes(Path.Combine(DownloadManager.Parts(d), "film", "film.gre.srt"), subs)
         For i = 1 To 300
             Await man.TickAsync()
             If done IsNot Nothing AndAlso bad.State = DownloadState.Failed AndAlso wait1.State = DownloadState.Finding AndAlso wait2.State = DownloadState.Finding Then Exit For
@@ -673,6 +710,8 @@ Public Class CoreTests
         Assert.Same(d, done) : Assert.Equal("torrent", bad.ErrorCode) : Assert.Equal(DownloadState.Finding, wait2.State)
         Assert.Equal(Path.Combine(root, "Οι ταινίες μου", "Metropolis (1927).mkv"), d.File)
         Assert.Equal(video, File.ReadAllBytes(d.File))
+        Dim greek = Path.Combine(root, "Οι ταινίες μου", "Metropolis (1927).el.srt")
+        Assert.Equal({greek}, d.Subtitles) : Assert.EndsWith("και", File.ReadAllText(greek)) : Assert.Equal(CByte(&HEF), File.ReadAllBytes(greek)(0))
         Assert.False(Directory.Exists(DownloadManager.Parts(d)))
         ' the engine ends and starts again: what is not finished is given to it once more
         Await NetEngine.StartAsync(NetMode.Direct, "", "", Path.Combine(root, "stream"), False)

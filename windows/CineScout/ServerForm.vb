@@ -31,7 +31,7 @@ Public Class ServerForm
     Private _busy As Boolean
 
     Private ReadOnly lState As Label = Ui.Lbl("", Ui.Dim2), lMsg As Label = Ui.Lbl("", Ui.Dim2), lTest As Label = Ui.Lbl("", Ui.Dim2)
-    Private ReadOnly bInstall, bStart, bOpen, bPhone, bPass, bFire, bImport, bBackup, bSaveIdx, bLoadIdx As Button
+    Private ReadOnly bInstall, bStart, bOpen, bPhone, bPass, bFire, bImport, bBackup, bSaveIdx, bLoadIdx, bGuide As Button
     Private ReadOnly cLan, cStart, cKeep As CheckBox
     Private ReadOnly tUrl As TextBox = Ui.Txt(300), tKey As TextBox = Ui.Txt(300)
     Private ReadOnly tUser As TextBox = Ui.Txt(200), tPass As TextBox = Ui.Txt(200), tAddr As TextBox = Ui.Txt(200), tApi As TextBox = Ui.Txt(200)
@@ -61,6 +61,11 @@ Public Class ServerForm
         bBackup = Ui.Btn(L("Save backup…", "Αποθήκευση αντιγράφου…"), AddressOf BackupClick)
         bSaveIdx = Ui.Btn(L("Save Indexers", "Αποθήκευση Indexers"), AddressOf SaveIndexersClick)
         bLoadIdx = Ui.Btn(L("Import Indexers", "Εισαγωγή Indexers"), AddressOf ImportIndexersClick)
+        bGuide = Ui.Btn(L("How to add indexers", "Πώς προσθέτω indexers"), Sub()
+                                                                               Using f As New GuideForm(_tools.Open)
+                                                                                   f.ShowDialog(Me)
+                                                                               End Using
+                                                                           End Sub)
         cLan = Ui.Chk(L("Allow phones and other devices in my home network", "Να συνδέονται κινητά και άλλες συσκευές του σπιτιού"), s.LanOn)
         cStart = Ui.Chk(L("Start Prowlarr together with CineScout", "Εκκίνηση του Prowlarr μαζί με το CineScout"), s.StartServer)
         cKeep = Ui.Chk(L("Keep Prowlarr running when I close CineScout", "Το Prowlarr να μένει ανοιχτό όταν κλείνω το CineScout"), s.KeepsServer)
@@ -116,7 +121,7 @@ Public Class ServerForm
         bFull.Visible = s.ServerOnly AndAlso Directory.Exists(Path.Combine(AppContext.BaseDirectory, "libvlc"))
         Dim t = Ui.Stack(
             Ui.Lbl(L("Portable Prowlarr on this computer", "Portable Prowlarr σε αυτόν τον υπολογιστή"), size:=12, bold:=True), intro, lState,
-            Ui.Flow(bInstall, bStart, bOpen, bPhone), bar, pLogin, cLan, lFire, bFire, start, bAuto, cStart, cKeep, lNet, Ui.Flow(bNet, bOut), Ui.Flow(bSaveIdx, bLoadIdx), Ui.Flow(bBackup, bImport, bPass), lMsg, pOther,
+            Ui.Flow(bInstall, bStart, bOpen, bPhone), bar, pLogin, cLan, lFire, bFire, start, bAuto, cStart, cKeep, lNet, Ui.Flow(bNet, bOut), Ui.Flow(bGuide, bSaveIdx, bLoadIdx), Ui.Flow(bBackup, bImport, bPass), lMsg, pOther,
             Ui.Flow(Ui.Btn(L("Close", "Κλείσιμο"), Sub() Close(), s.ServerOnly), bLog, bFull))
         For Each f As Control In New Control() {tUrl.Parent, tKey.Parent}
             f.Controls(0).AutoSize = False : f.Controls(0).Size = New Size(110, 26)
@@ -375,7 +380,7 @@ Public Class ServerForm
         If Not Await Work(L("Saving the indexers…", "Αποθήκευση των indexers…"), Async Function()
                                                                                        n = Await Task.Run(Function() _srv.SaveIndexers(name))
                                                                                    End Function) Then Return
-        If n = 0 Then Say(L("There are no indexers yet. Add them in Prowlarr first.", "Δεν υπάρχουν ακόμη indexers. Πρόσθεσέ τους πρώτα μέσα στο Prowlarr."), Ui.Tan) : Return
+        If n = 0 Then Say(L("There are no indexers yet. See ""How to add indexers"".", "Δεν υπάρχουν ακόμη indexers. Δες «Πώς προσθέτω indexers»."), Ui.Tan) : Return
         Say(L($"Saved {n} indexers: ", $"Αποθηκεύτηκαν {n} indexers: ") & name & vbCrLf & L("The file holds their keys and passwords. Keep it private.", "Το αρχείο περιέχει τα κλειδιά και τους κωδικούς τους. Μην το μοιράζεσαι."), Ui.Good)
     End Sub
 
@@ -494,7 +499,7 @@ Public Class ServerForm
             c.Enabled = True
         Next
         cLan.Visible = True : lNet.Visible = True : cStart.Visible = Not _set.ServerOnly : cKeep.Visible = cStart.Visible
-        For Each c As Control In New Control() {bNet, bOut, bAuto, bStart, bSaveIdx, bLoadIdx}
+        For Each c As Control In New Control() {bNet, bOut, bAuto, bStart, bSaveIdx, bLoadIdx, bGuide}
             c.Enabled = True
         Next
         pLogin.Visible = True

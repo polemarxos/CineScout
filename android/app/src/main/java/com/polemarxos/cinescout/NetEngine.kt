@@ -130,9 +130,17 @@ object NetEngine {
         return base.substringBeforeLast('/') + r.getString("path") to r.getString("file")
     }
 
+    private fun wanted() = Catalog.languages.joinToString(",") { Languages.ext(it) }
+
+    /** The subtitle files that came inside the torrent of the open video. It waits for them, up to 90 seconds. */
+    suspend fun subs(): List<Subtitle> {
+        val a = call("GET", "/subs?id=$watching&langs=${wanted()}", null, 100_000).getJSONArray("subs")
+        return (0 until a.length()).map { a.getJSONObject(it) }.map { o -> Subtitle(Catalog.languages.first { Languages.ext(it) == o.getString("lang") }, o.getString("name"), "", data = Base64.getDecoder().decode(o.getString("data")), ext = o.getString("ext")) }
+    }
+
     /** Starts a download that is kept, or goes on with it. */
     suspend fun add(d: Download, t: Target, free: Long) {
-        val b = JSONObject().put("id", d.id).put("folder", d.folder).put("name", d.name).put("magnet", t.magnet).put("season", d.item.season).put("episode", d.item.episode).put("free", free)
+        val b = JSONObject().put("id", d.id).put("folder", d.folder).put("name", d.name).put("magnet", t.magnet).put("season", d.item.season).put("episode", d.item.episode).put("free", free).put("subs", wanted())
         if (t.data != null) b.put("torrent", Base64.getEncoder().encodeToString(t.data))
         call("POST", "/add", b.toString())
     }

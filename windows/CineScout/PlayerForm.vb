@@ -18,7 +18,11 @@ Partial Public Class PlayerForm
     Private _wasMax As Boolean
     Private _player As MediaPlayer
     Private _closing, _full, _dragging, _started, _showed As Boolean
-    Private _subs As List(Of SubtitleTrack)
+    Private _subs As New List(Of SubtitleTrack)
+    ''' <summary>A subtitle or "off" was picked by hand, so nothing changes by itself any more.</summary>
+    Private _picked As Boolean
+    ''' <summary>The place of the language of the subtitle that was put on by itself.</summary>
+    Private _autoRank As Integer = Integer.MaxValue
     Private _lastMove As Date = Date.Now
     Private _lastPoint As Point
     Private _file As String = ""
@@ -96,7 +100,6 @@ Partial Public Class PlayerForm
                 Next
                 _subs = Await Catalog.SubtitlesAsync(_item, _rel.Title, _cts.Token)
             Catch ex As Exception When _player IsNot Nothing
-                _subs = New List(Of SubtitleTrack)
             Catch ex As Exception
                 Fail(Ui.Explain(ex))
             End Try
@@ -111,15 +114,15 @@ Partial Public Class PlayerForm
             Dim root = Path.GetPathRoot(Path.GetFullPath(_folder))
             Dim free = If(root.Length >= 2 AndAlso root(1) = ":"c, New DriveInfo(root).AvailableFreeSpace, 0L)
             Dim opened = Await NetEngine.OpenAsync(_target, _item.Season, _item.Episode, free, Nothing, _cts.Token)
-            Dim url = opened.Url
+            Dim url = opened.Url, inside = OwnSubsAsync(opened.Id)
             _file = opened.File
             If _closing Then Return
             StartPlayer(New System.Uri(url))
             Try
-                _subs = Await subsTask
-                If _subs.Count > 0 AndAlso _set.AutoSubtitles AndAlso Not _closing Then Await UseSubtitle(_subs(0))
+                Dim found = Await subsTask
+                _subs = _subs.Concat(found).ToList()
+                If Not _closing Then Await AutoSubtitle()
             Catch ex As Exception When Not _closing
-                _subs = New List(Of SubtitleTrack)
             End Try
         Catch ex As OperationCanceledException
         Catch ex As Exception
@@ -327,39 +330,99 @@ Partial Public Class PlayerForm
         Return True
     End Function
 
-    Private Async Function UseSubtitle(s As SubtitleTrack) As Task
+    ''' <summary>Files that came with the torrent fit best, so they go before the others as soon as they are here.</summary>
+    Private Async Function OwnSubsAsync(id As String) As Task
+        Try
+            Dim found = Await NetEngine.SubsAsync(id, _cts.Token)
+            If _closing OrElse found.Count = 0 Then Return
+            _subs = found.Concat(_subs).ToList()
+            Await AutoSubtitle()
+        Catch ex As Exception When TypeOf ex Is NetException OrElse TypeOf ex Is Net.Http.HttpRequestException OrElse TypeOf ex Is OperationCanceledException OrElse TypeOf ex Is ObjectDisposedException
+        End Try
+    End Function
+
+    ''' <summary>Shows the best one: the first language, and there the torrent's own file. Changes only for something better, and never what was picked.</summary>
+    Private Async Function AutoSubtitle() As Task
+        If _picked OrElse Not _set.AutoSubtitles OrElse _player Is Nothing Then Return
+        Dim order = _set.Languages()
+        Dim rank = Function(s As SubtitleTrack) Array.IndexOf(order, s.Language) * 2 + If(s.Data Is Nothing, 1, 0)
+        For Each s In _subs.OrderBy(rank).Take(4).ToList()
+            If rank(s) >= _autoRank Then Return
+            If Await UseSubtitle(s) Then _autoRank = rank(s) : Return
+        Next
+    End Function
+
+    Private Async Function UseSubtitle(s As SubtitleTrack) As Task(Of Boolean)
         Try
             Dim f = Await Catalog.DownloadSubtitleAsync(s, Path.Combine(_folder, "subs"), _cts.Token)
-            If _closing OrElse _player Is Nothing Then Return
+            If _closing OrElse _player Is Nothing Then Return False
             _shownSub = f
             _player.AddSlave(MediaSlaveType.Subtitle, New System.Uri(f).AbsoluteUri, True)
+            DebugLog.Write("player", $"subtitles {s.Language} from {If(s.Source = "", "the torrent", s.Source)}")
+            Return True
         Catch ex As Exception When Not _closing
             lInfo.Text = L("The subtitles did not load.", "Οι υπότιτλοι δεν φορτώθηκαν.")
         End Try
+        Return False
     End Function
+
+    Private Sub SubtitleFile()
+        Using d As New OpenFileDialog With {.Filter = "*.srt;*.ass;*.ssa;*.sub;*.vtt;*.zip|*.srt;*.ass;*.ssa;*.sub;*.vtt;*.zip"}
+            If d.ShowDialog(Me) <> DialogResult.OK OrElse _player Is Nothing Then Return
+            Dim f = d.FileName
+            If Path.GetExtension(f).Equals(".zip", StringComparison.OrdinalIgnoreCase) Then
+                Try
+                    Dim one = _item.Kind = MediaKind.Series, r = SubSources.Open(File.ReadAllBytes(f), "", If(one, _item.Season, 0), If(one, _item.Episode, 0))
+                    Dim folder = Path.Combine(_folder, "subs")
+                    Directory.CreateDirectory(folder)
+                    f = Path.Combine(folder, "sub-" & Guid.NewGuid().ToString("N").Substring(0, 8) & r.Ext)
+                    File.WriteAllText(f, r.Text, New System.Text.UTF8Encoding(True))
+                Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException
+                    lInfo.Text = L("There are no fitting subtitles in this file.", "Δεν υπάρχουν κατάλληλοι υπότιτλοι σε αυτό το αρχείο.")
+                    Return
+                End Try
+            End If
+            _picked = True : _shownSub = f
+            _player.AddSlave(MediaSlaveType.Subtitle, New System.Uri(f).AbsoluteUri, True)
+        End Using
+    End Sub
+
+    Private Sub OpenSubs4Free()
+        Try
+            Clipboard.SetText(_item.Title)
+            If _player.IsPlaying Then Toggle()
+            If _full Then FullScreen()
+            Ui.OpenShell("https://www.subs4free.club/")
+            lInfo.Text = L("The title was copied. Open the zip with Subtitles → From a file or zip.", "Ο τίτλος αντιγράφηκε. Άνοιξε το zip με Υπότιτλοι → Από αρχείο ή zip.")
+        Catch ex As Exception When TypeOf ex Is ComponentModel.Win32Exception OrElse TypeOf ex Is Runtime.InteropServices.ExternalException
+        End Try
+    End Sub
 
     Private Sub SubMenu(o As Object, e As EventArgs)
         Dim m As New ContextMenuStrip()
         For Each t In _player.SpuDescription
             Dim id = t.Id
             Dim name = If(id = -1, L("Off", "Χωρίς υπότιτλους"), t.Name)
-            CType(m.Items.Add(name, Nothing, Sub() _player.SetSpu(id)), ToolStripMenuItem).Checked = _player.Spu = id
+            CType(m.Items.Add(name, Nothing, Sub()
+                                               _picked = True : _player.SetSpu(id)
+                                           End Sub), ToolStripMenuItem).Checked = _player.Spu = id
         Next
         m.Items.Add(New ToolStripSeparator())
         For Each lang In _set.Languages()
-            Dim found = If(_subs, New List(Of SubtitleTrack)).Where(Function(s) s.Language = lang).ToList()
-            Dim head = New ToolStripMenuItem(Languages.Name(lang) & L(" from the internet", " από το internet") & $" ({found.Count})") With {.Enabled = found.Count > 0}
+            Dim found = _subs.Where(Function(s) s.Language = lang).ToList()
+            Dim head = New ToolStripMenuItem(Languages.Name(lang) & $" ({found.Count})") With {.Enabled = found.Count > 0}
             For Each s In found
                 Dim x = s
-                head.DropDownItems.Add(If(s.Name = "", s.Language, s.Name.Replace("&", "&&")), Nothing, Async Sub() Await UseSubtitle(x))
+                head.DropDownItems.Add(If(s.Source = "", L("From the torrent", "Από το torrent"), s.Source) & "  ·  " & If(s.Name = "", s.Language, s.Name.Replace("&", "&&")), Nothing, Async Sub()
+                                                                                                                                                                                          _picked = True : Await UseSubtitle(x)
+                                                                                                                                                                                      End Sub)
             Next
             m.Items.Add(head)
         Next
-        m.Items.Add(L("From a file…", "Από αρχείο…"), Nothing, Sub()
-                                                                  Using d As New OpenFileDialog With {.Filter = "*.srt;*.ass;*.ssa;*.sub;*.vtt|*.srt;*.ass;*.ssa;*.sub;*.vtt"}
-                                                                      If d.ShowDialog(Me) = DialogResult.OK AndAlso _player IsNot Nothing Then _shownSub = d.FileName : _player.AddSlave(MediaSlaveType.Subtitle, New System.Uri(d.FileName).AbsoluteUri, True)
-                                                                  End Using
-                                                              End Sub)
+        If Catalog.SubdlRefused Then m.Items.Add(L("SubDL did not accept the key in Settings", "Το SubDL δεν δέχτηκε το κλειδί των Ρυθμίσεων")).Enabled = False
+        m.Items.Add(L("From a file or zip…", "Από αρχείο ή zip…"), Nothing, Sub() SubtitleFile())
+        ' This site keeps programs out, so the person looks there in the browser.
+        If _set.Languages().Contains("ell") Then m.Items.Add(L("Look on subs4free, in the browser", "Ψάξε στο subs4free, στον browser"), Nothing, Sub() OpenSubs4Free())
         m.Items.Add(New ToolStripSeparator())
         m.Items.Add(L("0.5 s earlier", "0,5 δευτ. νωρίτερα"), Nothing, Sub() _player.SetSpuDelay(_player.SpuDelay - 500000))
         m.Items.Add(L("0.5 s later", "0,5 δευτ. αργότερα"), Nothing, Sub() _player.SetSpuDelay(_player.SpuDelay + 500000))
