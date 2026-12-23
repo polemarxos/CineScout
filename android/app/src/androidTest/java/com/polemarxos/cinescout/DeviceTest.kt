@@ -224,16 +224,22 @@ class DeviceTest {
             ins.sendKeySync(android.view.KeyEvent(t, android.os.SystemClock.uptimeMillis(), 1, k, 0)); Thread.sleep(150)
         }
         fun picture(name: String) { Thread.sleep(400); ins.uiAutomation.takeScreenshot()?.let { b -> File(app.getExternalFilesDir(null), "$name.png").outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } } }
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(ins.uiAutomation.executeShellCommand("settings put secure immersive_mode_confirmations confirmed")).use { it.readBytes() }
         ActivityScenario.launch<PlayerActivity>(android.content.Intent(app, PlayerActivity::class.java)).use { s ->
             fun <T> get(what: (PlayerActivity) -> T): T { var x: T? = null; s.onActivity { x = what(it) }; return x!! }
             fun wait(what: String, ok: () -> Boolean) { for (i in 1..120) { if (ok()) return; Thread.sleep(250) }; picture("failed"); fail(what + ", at " + get { it.time }) }
             wait("does not play") { get { it.time } > 500 }
+            // A window of the system over the video, like its hint about the full screen, would get the keys.
+            fun shell(c: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(ins.uiAutomation.executeShellCommand(c)).use { String(it.readBytes()) }
+            for (i in 1..20) { if (get { it.hasWindowFocus() }) break; if (i == 8) shell("input keyevent 111"); if (i == 14) shell("input tap 5 5"); Thread.sleep(500) }
+            if (!get { it.hasWindowFocus() }) fail("another window has the keys: " + shell("dumpsys window").lines().filter { "mCurrentFocus" in it || "mFocusedApp" in it }.joinToString())
             Thread.sleep(5500) // the bar goes away
             assertFalse(get { it.shown })
             // three short presses are one jump of half a minute
             val before = get { it.time }
             key(22); key(22); key(22); picture("tv-jump")
-            wait("three presses") { get { it.time } in before + 29_000..before + 45_000 }
+            Thread.sleep(2500)
+            get { it.time }.let { assertTrue("three presses: from $before to $it", it in before + 29_000..before + 45_000) }
             // held down the steps grow: far more than 10 s, and only one jump at the end
             Thread.sleep(5500)
             val from = get { it.time }
