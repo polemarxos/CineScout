@@ -3,6 +3,8 @@ package com.polemarxos.cinescout
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import androidx.compose.ui.test.performKeyPress
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -305,6 +307,22 @@ class AppTest {
         val back = Downloads.parse(Downloads.text(listOf(d, d.copy(id = "abc124", state = Load.DONE, file = "/a/b.mkv", subs = listOf("/a/b.el.srt"), tries = 6))))
         assertEquals(d, back[0]); assertEquals(99, back[0].percent); assertEquals(d.item.key, back[1].item.key)
         assertEquals(listOf("/a/b.el.srt"), back[1].subs); assertEquals(100, back[1].percent); assertFalse(back[1].active)
+    }
+
+    /** On a TV the question opens while OK is held down: letting go of it is not an answer. */
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @Test fun lettingGoOfOkIsNoAnswer() {
+        var closed = 0; var forgot = 0
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        rule.activity.runOnUiThread { rule.activity.setContentView(androidx.compose.ui.platform.ComposeView(rule.activity).apply { setContent { ForgetAsk("Metropolis", { closed++ }) { forgot++ } } }) }
+        fun press(on: String, action: Int, repeat: Int = 0) = rule.onNodeWithText(rule.activity.getString(if (on == "yes") R.string.remove else R.string.cancel)).let {
+            it.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus)
+            it.performKeyPress(androidx.compose.ui.input.key.KeyEvent(android.view.KeyEvent(0, 0, action, android.view.KeyEvent.KEYCODE_DPAD_CENTER, repeat))); rule.waitForIdle()
+        }
+        for (b in listOf("no", "yes")) { press(b, 0, 3); press(b, 1) }
+        assertEquals(0, closed); assertEquals(0, forgot)
+        press("yes", 0); press("yes", 1)
+        assertEquals(1, closed); assertEquals(1, forgot)
     }
 
     @Test fun updates() {

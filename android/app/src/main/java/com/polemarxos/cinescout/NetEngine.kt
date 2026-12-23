@@ -58,6 +58,9 @@ object NetEngine {
         if (!p.waitFor(4, TimeUnit.SECONDS)) p.destroyForcibly()
     }
 
+    /** What a video left behind when the app was ended while it played. On a TV that can be all the room there is. */
+    suspend fun sweep() = lock.withLock { withContext(Dispatchers.IO) { if (process?.isAlive != true) folder.listFiles()?.forEach { it.deleteRecursively() } } }
+
     suspend fun ensure(): String = lock.withLock {
         withContext(Dispatchers.IO) {
             if (process?.isAlive == true) return@withContext base

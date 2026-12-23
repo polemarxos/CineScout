@@ -2,7 +2,8 @@
 
 - Watching freezes less. The video used to start with the first few seconds it got, while people were still connecting, and then it stood still. Now some seconds of video are collected first: about 6 with a quick torrent, up to 25 with a slow one. A slow torrent therefore starts a little later. The same happens after a jump.
 - When the picture stands still all the same, enough is collected before it goes on, instead of stopping again a moment later.
-- Android TV: updates need much less room. The new version was kept up to three times while it was installed, about 250 MB in all, and with little storage Android refused it. Now it goes straight to Android's installer, and TVs get a file of half the size (`CineScout-armeabi-v7a.apk`). If there is still too little room, the app says so.
+- Android TV: a title can be taken out of Continue watching with the remote control. The question that a long press on OK opens went away as soon as OK was let go.
+- Android TV: updates need much less room. The new version was kept up to three times while it was installed, about 250 MB in all, and with little storage Android refused it. Now it goes straight to Android's installer, and TVs get a file of half the size (`CineScout-armeabi-v7a.apk`). CineScout also clears its own temporary files first, and what a video left behind when the TV ended the app. If there is still too little room, the app says so.
 - The debug log notes jumps and, on Windows, pictures that the computer was too slow to show.
 
 ## 1.13.1

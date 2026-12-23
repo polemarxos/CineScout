@@ -100,10 +100,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             UpdateReceiver.told = { message = it }
             try {
                 Updater.tidy(ctx)
+                if (Updater.narrow(ctx)) { NetEngine.sweep(); withContext(Dispatchers.IO) { coil.Coil.imageLoader(ctx).diskCache?.clear() } }
                 if (!Updater.narrow(ctx)) ctx.startActivity(Updater.download(ctx, u) { updating = it })
                 else { Updater.install(ctx, u, true, { updating = it }); message = text(R.string.up_closes) }
             }
-            catch (e: CancellationException) { throw e } catch (e: Exception) { DebugLog.error("update", "install of ${u.version}", e); message = if (ctx.cacheDir.usableSpace < 300_000_000) text(R.string.up_space) else text(R.string.up_failed, e.message ?: "") }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { DebugLog.error("update", "install of ${u.version}", e); message = if ("space" in (e.message ?: "") || ctx.cacheDir.usableSpace < 300_000_000) text(R.string.up_space) else text(R.string.up_failed, e.message ?: "") }
             updating = null
         }
     }
@@ -160,6 +161,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun wake() {
         seen++; awake = true
         if (offline) return
+        if (!swept) viewModelScope.launch { NetEngine.sweep() }
+        swept = true
         syncSoon(300)
         lookByItself()
         EpisodeWorker.plan(getApplication(), choices.alerts); UpdateWorker.plan(ctx, choices.autoUpdate)
@@ -587,6 +590,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** By series, see seriesKey. */
     val episodes = mutableStateMapOf<String, List<Episode>>()
     /** Changes when the player closes, so that the ticks are read again. */
+    private var swept = false
     var seen by mutableStateOf(0)
 
     fun seriesKey(it: MediaItem) = it.imdb.ifEmpty { normalize(it.title) + "|" + it.year }

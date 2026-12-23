@@ -278,7 +278,7 @@
     <string name="ip_waits">Downloads wait. Nothing goes out another way.</string>
     <string name="ip_only_wg">Only through WireGuard. If it goes down, downloads stop and nothing goes out another way.</string>
     <string name="up_closes">CineScout closes when the update is in. Open it again then.</string>
-    <string name="up_space">There is too little storage for the update. Delete an app that you do not use, or clear its cache in the settings of the device, and try again.</string>
+    <string name="up_space">There is too little storage for the update. Android itself keeps up to 500 MB free. Delete an app that you do not use, or clear its cache in the settings of the device, and try again.</string>
     <string name="up_auto">Install new versions by themselves, on Wi-Fi</string>
     <string name="up_allow_how">Android needs your permission once, so that CineScout can install its own new versions.</string>
     <string name="up_allow">Allow</string>

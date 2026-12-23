@@ -42,15 +42,16 @@ class DeviceTest {
         val apk = File(app.applicationInfo.sourceDir)
         val sum = java.security.MessageDigest.getInstance("SHA-256").let { m -> apk.inputStream().use { i -> val b = ByteArray(65536); while (true) { val n = i.read(b); if (n < 0) break; m.update(b, 0, n) } }; m.digest().joinToString("") { "%02x".format(it) } }
         try { Updater.give(app, apk.inputStream(), apk.length(), "0".repeat(64), "9.9.9", true, { }); fail() } catch (e: java.io.IOException) { assertEquals("SHA-256", e.message) }
-        assertEquals(0, pi.mySessions.size)
+        fun none() { for (i in 1..20) { if (pi.mySessions.isEmpty()) return; Thread.sleep(500) }; fail("a session is left") } // Android takes a moment
+        none()
         assertFalse(Updater.give(app, apk.inputStream(), apk.length(), sum, "9.9.9", false, { }) { false })
-        assertEquals(0, pi.mySessions.size)
+        none()
         assertTrue(Updater.give(app, apk.inputStream(), apk.length(), sum, "9.9.9", true, { }))
         fun said() = File(File(DebugLog.engineFile()).parentFile, "cinescout.log").let { it.exists() && "Android says -1" in it.readText() }
         for (i in 1..60) { if (said()) break; Thread.sleep(500) }
         assertTrue(said())
         Updater.tidy(app)
-        assertEquals(0, pi.mySessions.size)
+        none()
     }
 
     /** The real way of a download: the engine writes into Download/CineScout, the app names it and saves the subtitles. */

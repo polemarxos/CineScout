@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
@@ -120,8 +121,20 @@ private fun ContinueRow(m: AppModel, l: List<ContinueEntry>, start: (PlayRequest
             }
         }
     }
-    gone?.let { e -> AlertDialog({ gone = null }, text = { Text(stringResource(R.string.forget_ask, e.item.title)) },
-        confirmButton = { TextButton({ gone = null; Library.forget(e.item) }) { Text(stringResource(R.string.remove)) } }, dismissButton = { TextButton({ gone = null }) { Text(stringResource(R.string.cancel)) } }) }
+    gone?.let { e -> ForgetAsk(e.item.title, { gone = null }) { Library.forget(e.item) } }
+}
+
+@Composable
+internal fun ForgetAsk(title: String, close: () -> Unit, forget: () -> Unit) {
+    // With a remote control this opens while OK is still held down. Letting go of it must not press a button here.
+    val fresh = remember { booleanArrayOf(false) }
+    AlertDialog(close, modifier = Modifier.onPreviewKeyEvent {
+        if (it.key == Key.DirectionCenter || it.key == Key.Enter || it.key == Key.NumPadEnter) {
+            if (it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) fresh[0] = true
+            !fresh[0]
+        } else false
+    }, text = { Text(stringResource(R.string.forget_ask, title)) },
+        confirmButton = { TextButton({ close(); forget() }) { Text(stringResource(R.string.remove)) } }, dismissButton = { TextButton(close) { Text(stringResource(R.string.cancel)) } })
 }
 
 @Composable
