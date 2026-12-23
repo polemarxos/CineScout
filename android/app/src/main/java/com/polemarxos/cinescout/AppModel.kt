@@ -97,8 +97,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (updating != null) return
         updating = 0f
         viewModelScope.launch {
-            try { ctx.startActivity(Updater.download(ctx, u) { updating = it }) }
-            catch (e: CancellationException) { throw e } catch (e: Exception) { message = text(R.string.up_failed, e.message ?: "") }
+            UpdateReceiver.told = { message = it }
+            try {
+                Updater.tidy(ctx)
+                if (!Updater.narrow(ctx)) ctx.startActivity(Updater.download(ctx, u) { updating = it })
+                else { Updater.install(ctx, u, true, { updating = it }); message = text(R.string.up_closes) }
+            }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { DebugLog.error("update", "install of ${u.version}", e); message = if (ctx.cacheDir.usableSpace < 300_000_000) text(R.string.up_space) else text(R.string.up_failed, e.message ?: "") }
             updating = null
         }
     }

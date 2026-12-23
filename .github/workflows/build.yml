@@ -285,12 +285,17 @@ jobs:
           fi
           ./gradlew --no-daemon testDebugUnitTest lintDebug assembleRelease
           cp app/build/outputs/apk/release/app-release*.apk ../
+          # half the size, for the updates of TVs, which are 32 bit and have little room
+          ./gradlew --no-daemon assembleRelease -Pabi=armeabi-v7a
+          for f in app/build/outputs/apk/release/app-release*.apk; do cp "$f" "../small-$(basename "$f")"; done
+          ls -l ../*.apk
+          ! unzip -l ../small-app-release*.apk | grep arm64
       - uses: actions/upload-artifact@v4
         continue-on-error: ${{ !inputs.create_release }}
         with:
           name: android
           retention-days: 5
-          path: app-release*.apk
+          path: "*app-release*.apk"
 
   device:
     # The parts that only a real Android system can prove: starting the engine and playing video.
@@ -349,9 +354,10 @@ jobs:
           [ -f in/android/app-release.apk ] || { echo "The APK is unsigned: add the two ANDROID_KEYSTORE secrets"; exit 1; }
           mkdir dist
           cp in/android/app-release.apk dist/CineScout.apk
+          cp in/android/small-app-release.apk dist/CineScout-armeabi-v7a.apk
           cp in/windows/CineScout-win-x64.zip dist/
           # The updates inside the app take the zip by its exact name; the Setup is only for people.
           cp in/windows/CineScout-Setup-$V.exe dist/
           (cd dist && sha256sum * > SHA256SUMS.txt)
           awk -v v="$V" '/^## /{if(f)exit; if($2==v){f=1;next}} f{print}' CHANGELOG.md > notes.md
-          gh release create "v$V" --target "$GITHUB_SHA" --title "CineScout $V" --notes-file notes.md dist/CineScout-win-x64.zip dist/CineScout.apk "dist/CineScout-Setup-$V.exe" dist/SHA256SUMS.txt
+          gh release create "v$V" --target "$GITHUB_SHA" --title "CineScout $V" --notes-file notes.md dist/CineScout-win-x64.zip dist/CineScout.apk dist/CineScout-armeabi-v7a.apk "dist/CineScout-Setup-$V.exe" dist/SHA256SUMS.txt

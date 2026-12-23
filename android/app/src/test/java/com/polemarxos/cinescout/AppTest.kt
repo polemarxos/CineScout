@@ -312,6 +312,9 @@ class AppTest {
         assertEquals("1.10.0", Updater.parse(j("1.10.0"), "1.9.2")!!.version)
         assertNull(Updater.parse(j("1.2.0"), "1.2.0")); assertNull(Updater.parse(j("1.1.9"), "1.2.0"))
         assertNull(Updater.parse(j("9.0.0", "https://example.org"), "1.2.0"))
+        val two = j("9.0.0").replace("[{", """[{"name":"CineScout-armeabi-v7a.apk","browser_download_url":"https://github.com/polemarxos/CineScout/releases/download/v9.0.0/CineScout-armeabi-v7a.apk"},{""")
+        assertTrue(Updater.parse(two, "1.0.0", small = true)!!.apk.endsWith("/CineScout-armeabi-v7a.apk")); assertTrue(Updater.parse(two, "1.0.0", small = false)!!.apk.endsWith("/CineScout.apk"))
+        assertTrue(Updater.parse(j("9.0.0"), "1.0.0", small = true)!!.apk.endsWith("/CineScout.apk"))
         val h = "a".repeat(64)
         assertEquals(h, Updater.sumOf("${"b".repeat(64)}  other.zip\n$h  CineScout.apk\n", "CineScout.apk")); assertEquals("", Updater.sumOf("zz CineScout.apk", "CineScout.apk"))
     }

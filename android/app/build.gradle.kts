@@ -18,7 +18,8 @@ android {
         versionName = appVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 64 and 32 bit phones and TV boxes. Emulators would only make the APK bigger.
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        // With -Pabi=armeabi-v7a the small one for 32 bit devices is made.
+        ndk { abiFilters += (findProperty("abi") as String?)?.let { listOf(it) } ?: listOf("arm64-v8a", "armeabi-v7a") }
     }
     // The signing key is never in the repository. Without these variables the release APK stays unsigned.
     val ks = System.getenv("CINESCOUT_KEYSTORE")

@@ -20,7 +20,6 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import org.json.JSONException
-import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -35,9 +34,8 @@ class UpdateWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
         NetEngine.setUp(c)
         val u = try { Updater.check(version(c)) } catch (_: IOException) { return Result.retry() } catch (_: JSONException) { null } ?: return Result.success()
         if (Build.VERSION.SDK_INT < 31 || !c.packageManager.canRequestPackageInstalls()) { tell(c, u.version, null); return Result.success() }
-        val f = try { Updater.fetch(c, u) { } } catch (e: IOException) { DebugLog.error("update", "download of ${u.version}", e); return Result.retry() }
-        if (busy()) return Result.retry() // somebody watches or something downloads; later
-        return try { install(c, f, u.version); Result.success() } catch (e: IOException) { DebugLog.error("update", "install", e); Result.success() }
+        return try { if (Updater.install(c, u, false, { }) { !busy() }) Result.success() else Result.retry() } // somebody watches or something downloads; later
+        catch (e: IOException) { DebugLog.error("update", "install of ${u.version}", e); Result.retry() }
     }
 
     /** The app is on the screen, plays to a TV or downloads. */
@@ -57,21 +55,6 @@ class UpdateWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
 
         fun version(c: Context): String = c.packageManager.getPackageInfo(c.packageName, 0).versionName ?: ""
 
-        /** Android checks the signature itself, and ends the app while it replaces it. */
-        fun install(c: Context, f: File, version: String) {
-            val pi = c.packageManager.packageInstaller
-            val p = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
-                setAppPackageName(c.packageName); setSize(f.length())
-                if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
-            }
-            val id = pi.createSession(p)
-            pi.openSession(id).use { s ->
-                s.openWrite("CineScout.apk", 0, f.length()).use { o -> f.inputStream().use { it.copyTo(o) }; s.fsync(o) }
-                DebugLog.write("update", "installing $version")
-                s.commit(PendingIntent.getBroadcast(c, id, Intent(c, UpdateReceiver::class.java).putExtra("version", version), PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0).intentSender)
-            }
-        }
-
         /** go = Android's own question, null = open the app, where the button is. */
         fun tell(c: Context, version: String, go: Intent?) {
             if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
@@ -84,12 +67,24 @@ class UpdateWorker(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
     }
 }
 
-/** What became of an update. When Android wants a yes after all, it is asked with a notice. */
+/** What became of an update. When Android wants a yes, it asks at once if the person pressed the button, and with a notice if not. */
 class UpdateReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         val s = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
-        DebugLog.write("update", "Android says $s ${i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: ""}")
-        @Suppress("DEPRECATION")
-        if (s == PackageInstaller.STATUS_PENDING_USER_ACTION) i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)?.let { UpdateWorker.tell(c, i.getStringExtra("version") ?: "", it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        val why = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: ""
+        val asked = i.getBooleanExtra("asked", false)
+        DebugLog.write("update", "Android says $s $why")
+        when (s) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                @Suppress("DEPRECATION")
+                val go = i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) ?: return
+                if (!asked) UpdateWorker.tell(c, i.getStringExtra("version") ?: "", go)
+                else try { c.startActivity(go) } catch (e: RuntimeException) { DebugLog.error("update", "question", e); told?.invoke(c.getString(R.string.up_failed, e.message ?: "")) }
+            }
+            PackageInstaller.STATUS_SUCCESS, PackageInstaller.STATUS_FAILURE_ABORTED -> { }
+            else -> if (asked) told?.invoke(if (s == PackageInstaller.STATUS_FAILURE_STORAGE || "STORAGE" in why) c.getString(R.string.up_space) else c.getString(R.string.up_failed, why))
+        }
     }
+
+    companion object { /** Shows a text in the open app. */ var told: ((String) -> Unit)? = null }
 }
