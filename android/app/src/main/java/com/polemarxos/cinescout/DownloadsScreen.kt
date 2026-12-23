@@ -48,7 +48,7 @@ fun DownloadsScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () -
                     }
                 }
                 ListItem(
-                    modifier = Modifier.clickable(ready) { play() },
+                    modifier = Modifier.tvFrame(grow = 1f).clickable(ready) { play() },
                     colors = ListItemDefaults.colors(containerColor = Back),
                     headlineContent = { Text(d.item.display, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                     supportingContent = {

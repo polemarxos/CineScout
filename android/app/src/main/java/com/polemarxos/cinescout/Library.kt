@@ -210,6 +210,8 @@ object SyncCrypt {
 object Chooser {
     private val one = Regex("\\bs\\d{1,2}\\s?e\\d{1,3}\\b|\\b\\d{1,2}x\\d{2,3}\\b")
     fun isPack(title: String) = !one.containsMatchIn(normalize(title))
+    /** Only when the name says so: a single episode with an odd name would play again. */
+    fun wholeSeason(title: String, season: Int) = isPack(title) && Regex("\\bs0*$season\\b|\\bseasons?\\b|\\bcomplete\\b|\\bs\\d{1,2}\\s?s?\\d{1,2}\\b").containsMatchIn(normalize(title))
     fun best(l: List<Release>, pack: Boolean) = l.firstOrNull { it.match == 2 && it.torrent && it.seeders > 0 && !it.cam && isPack(it.title) == pack }
 }
 

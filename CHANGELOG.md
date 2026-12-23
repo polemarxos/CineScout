@@ -1,3 +1,20 @@
+## 1.14.0
+
+Android TV, for the remote control:
+
+- A bright frame shows where you are, and the pictures no longer disappear behind a grey veil.
+- The app starts on Continue watching, and Back returns to the same poster.
+- The menu is at the left side, so it is always one step away.
+- In a video the arrows move 10 seconds for each press. Held down, the steps grow to 30 seconds and one minute, and the video jumps once, when you let go.
+- Down opens a large list of subtitles and audio beside the picture. Back closes what lies over the picture first.
+- The keyboard only opens when you press OK on the search.
+
+For phones too:
+
+- At the end of an episode there is a button for the next one. It comes from the same torrent when that is a whole season, otherwise the best release is looked for.
+- Search by voice, where the device can listen.
+- Back from a title, the wall of posters stands where it was. Back also clears a search.
+
 ## 1.13.2
 
 - Watching freezes less. The video used to start with the first few seconds it got, while people were still connecting, and then it stood still. Now some seconds of video are collected first: about 6 with a quick torrent, up to 25 with a slow one. A slow torrent therefore starts a little later. The same happens after a jump.

@@ -25,6 +25,7 @@
 - **Συνέχισε να βλέπεις** από το ίδιο λεπτό, και μετά το επόμενο επεισόδιο.
 - **Λήψη ολόκληρης σεζόν** με ένα πάτημα.
 - **Στην τηλεόραση** με Chromecast, ή με το CineScout μέσα στην Android TV και το τηλεχειριστήριο.
+- **Με το τηλεχειριστήριο:** μενού στα αριστερά, έντονο πλαίσιο, βέλη που πηδούν πιο μακριά όσο τα κρατάς, κάτω βέλος για υπότιτλους και ήχο, κουμπί για το επόμενο επεισόδιο και φωνητική αναζήτηση.
 - **Ειδοποίηση για νέα επεισόδια** των σειρών σου.
 - **Συγχρονισμός** υπολογιστή και κινητού στο Wi-Fi του σπιτιού, κρυπτογραφημένος.
 - **Υπότιτλοι** μόνοι τους, πρώτα ελληνικοί και μετά αγγλικοί: από το ίδιο το torrent, το OpenSubtitles και, με δικό σου δωρεάν κλειδί, το SubDL. Ή από δικό σου αρχείο ή zip.
@@ -51,7 +52,7 @@
 
 **Εγκατάσταση σε Android:** στον υπολογιστή πάτησε **Εγκατάσταση σε Android**. Δείχνει ένα QR για το κινητό και μια σύντομη διεύθυνση για την τηλεόραση.
 
-**Android TV:** εγκατάστησε το ίδιο `CineScout.apk`. Στον υπολογιστή πάτησε **Σύνδεση Android** και γράψε στην τηλεόραση τα 4 ψηφία που δείχνει: **Ρυθμίσεις → Γράψε τα 4 ψηφία**.
+**Android TV:** εγκατάστησε το ίδιο `CineScout.apk`, ή το μικρότερο `CineScout-armeabi-v7a.apk` αν έχει λίγο χώρο. Στον υπολογιστή πάτησε **Σύνδεση Android** και γράψε στην τηλεόραση τα 4 ψηφία που δείχνει: **Ρυθμίσεις → Γράψε τα 4 ψηφία**.
 
 **Μόνιμος διακομιστής ή χρήση από έξω:** [οδηγός βήμα βήμα](docs/remote-el.md).
 
@@ -103,6 +104,7 @@ See what is popular or load your own list, and CineScout looks up every movie an
 - **Continue watching** from the same minute, and then the next episode.
 - **Download a whole season** with one press.
 - **On the TV** with Chromecast, or with CineScout on Android TV itself and its remote control.
+- **Remote control:** menu at the left, a bright frame, arrows that jump further while you hold them, Down for subtitles and audio, a button for the next episode, and search by voice.
 - **Notices of new episodes** of your series.
 - **Sync** between computer and phone over the home Wi-Fi, encrypted.
 - **Subtitles** load by themselves, Greek first and then English: from the torrent itself, OpenSubtitles and, with your own free key, SubDL. Or from your own file or zip.

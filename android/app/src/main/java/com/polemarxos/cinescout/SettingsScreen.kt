@@ -122,7 +122,7 @@ private fun Head(t: Int) = Text(stringResource(t), Modifier.padding(top = 14.dp)
 
 @Composable
 private fun Go(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, note: String, color: Color, go: () -> Unit) = ListItem(
-    { Text(title) }, Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = go), supportingContent = { Text(note, color = color) },
+    { Text(title) }, Modifier.tvFrame(RoundedCornerShape(12.dp), 1f).clip(RoundedCornerShape(12.dp)).clickable(onClick = go), supportingContent = { Text(note, color = color) },
     leadingContent = { Icon(icon, null, tint = Tan) }, trailingContent = { Icon(Icons.Default.ChevronRight, null) }, colors = ListItemDefaults.colors(containerColor = Panel))
 
 @Composable
@@ -149,7 +149,7 @@ fun SubtitleLook(size: Int, color: Int, box: Boolean, setSize: (Int) -> Unit, se
             style = TextStyle(color = c, fontSize = listOf(13, 16, 20, 25)[size].sp, shadow = Shadow(Color.Black, Offset(2f, 2f), 5f)))
     }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(R.string.size_0, R.string.size_1, R.string.size_2, R.string.size_3).forEachIndexed { i, t -> FilterChip(size == i, { setSize(i) }, { Text(stringResource(t)) }) }
+        listOf(R.string.size_0, R.string.size_1, R.string.size_2, R.string.size_3).forEachIndexed { i, t -> Chip(size == i, { setSize(i) }, { Text(stringResource(t)) }) }
     }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(R.string.col_0, R.string.col_1, R.string.col_2, R.string.col_3).forEachIndexed { i, t ->

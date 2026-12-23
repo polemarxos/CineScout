@@ -388,6 +388,29 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             else { opened = items.firstOrNull { it.key == e.item.key } ?: e.item; direct(opened!!) }
         }
     }
+    /** The episode after the one that was playing (was.following). From the same torrent when that is a whole season, otherwise the best release is looked for. */
+    fun playNext(was: PlayRequest, start: (PlayRequest) -> Unit) {
+        val n = was.following ?: return
+        viewModelScope.launch {
+            val after = following(n); val kept = Downloads.find(n)
+            fun by(title: String) = Release("", 0, "", title, 0, 0, 0)
+            fun page() { opened = items.firstOrNull { it.key == n.key } ?: n; direct(opened!!) }
+            when {
+                kept?.state == Load.DONE && java.io.File(kept.file).exists() -> start(PlayRequest(n, by(kept.release), null, kept.file, kept.subs, after))
+                wgOn && netUp != true -> message = text(R.string.net_down)
+                was.target != null && n.season == was.item.season && Chooser.wholeSeason(was.release.title, n.season) -> start(PlayRequest(n, was.release, was.target, following = after))
+                server == null -> page()
+                else -> try {
+                    message = text(R.string.nx_looking, n.display)
+                    val p = Prowlarr(server!!)
+                    val l = results[n.key] ?: p.search(n, quality).also { results[n.key] = it }
+                    val r = Chooser.best(l, false) ?: Chooser.best(l, true)
+                    if (r == null) page() else start(PlayRequest(n, r, p.resolve(r), following = after))
+                } catch (e: CancellationException) { throw e } catch (e: Exception) { DebugLog.error("player", "next episode", e); page() }
+            }
+        }
+    }
+
     /** The series whose page opens at the results of one episode and not at the list of episodes. */
     var directFor = ""; private set
     var directCount by mutableStateOf(0); private set
@@ -559,6 +582,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         wallSearch = t; typing?.cancel()
         typing = viewModelScope.launch { delay(if (t.isBlank()) 0 else 500); loadWall(true) }
     }
+
+    /** Without waiting for more letters. */
+    fun findNow() { typing?.cancel(); loadWall(true) }
 
     fun loadWall(fresh: Boolean) {
         if (offline || (!fresh && (wallBusy || wallEnd))) return

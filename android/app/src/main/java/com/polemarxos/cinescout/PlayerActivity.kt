@@ -23,6 +23,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
@@ -51,7 +56,11 @@ import java.util.Locale
 import kotlin.concurrent.thread
 
 class PlayRequest(val item: MediaItem, val release: Release, val target: Target?, val file: String = "", val subs: List<String> = emptyList(), val following: MediaItem? = null) {
-    companion object { var next: PlayRequest? = null }
+    companion object {
+        var next: PlayRequest? = null
+        /** The player closed because the next episode was asked for: that one, and what was playing. */
+        var then: PlayRequest? = null
+    }
 }
 
 /** Watch while it downloads. Everything is removed when the player closes. */
@@ -63,7 +72,7 @@ class PlayerActivity : ComponentActivity() {
     private var length by mutableLongStateOf(0)
     private var lastTime = 0L
     private var lastLength = 0L
-    private var playing by mutableStateOf(false)
+    internal var playing by mutableStateOf(false)
     /** The address that the other side sees; null = no answer. */
     private var seen by mutableStateOf<String?>("")
     private var stats by mutableStateOf(Stats())
@@ -158,7 +167,7 @@ class PlayerActivity : ComponentActivity() {
                 MediaPlayer.Event.EndReached -> {
                     DebugLog.write("player", "end at ${lastTime / 1000} of ${lastLength / 1000} s")
                     // A broken connection also looks like the end, so the position tells which one it is.
-                    if (req.target != null && lastLength > 0 && lastTime < lastLength * 0.9) error = getString(if (stats.full) R.string.play_space else R.string.play_cut) else { lastTime = lastLength; finish() }
+                    if (req.target != null && lastLength > 0 && lastTime < lastLength * 0.9) error = getString(if (stats.full) R.string.play_space else R.string.play_cut) else { lastTime = lastLength; if (req.following != null && tv == null) { shown = false; ended = true } else finish() }
                 }
                 MediaPlayer.Event.EncounteredError -> { DebugLog.write("player", "can't play, at ${lastTime / 1000} s"); error = getString(R.string.play_bad) }
             }
@@ -206,6 +215,7 @@ class PlayerActivity : ComponentActivity() {
     }
 
     /** For the check on a real Android system. */
+    internal fun playerForTest() = player
     internal fun castTo(t: Tv) = again { tv = t }
 
     /** Something was picked by hand, so nothing changes by itself any more. */
@@ -223,9 +233,12 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
+    /** The file that shows now, null for a track of the video. */
+    private var mine by mutableStateOf<Subtitle?>(null)
+
     private suspend fun show(s: Subtitle): Boolean = try {
         val f = Catalog.download(s, File(folder, "subs"))
-        shownSub = f.path; player?.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(f), true)
+        shownSub = f.path; mine = s; player?.addSlave(IMedia.Slave.Type.Subtitle, Uri.fromFile(f), true)
         DebugLog.write("player", "subtitles ${s.lang} from ${s.source.ifEmpty { "the torrent" }}")
         true
     } catch (_: IOException) { false }
@@ -265,29 +278,85 @@ Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(),
         thread { p?.stop(); p?.release(); v?.release(); if (id.isNotEmpty()) NetEngine.stopWatching(id) }
     }
 
-    private var shown by mutableStateOf(true)
+    internal var shown by mutableStateOf(true)
     private var touched by mutableLongStateOf(0)
     /** Keys were used, so the focus has to be on a button. */
     private var remote by mutableStateOf(false)
 
-    /** The remote control of a TV, a keyboard or a headset. Without the bar on the screen the arrows jump and OK stops. */
+    /** The end was reached and there is a next episode. */
+    internal var ended by mutableStateOf(false)
+    /** The list beside the picture: subtitles and audio. */
+    internal var side by mutableStateOf(false)
+    /** Where the focus is in the bar. */
+    private var onLine = false
+    private var onRow = false
+    private var toLine by mutableStateOf(false)
+    internal val nextUp get() = req.following != null && tv == null && (ended || Remote.nearEnd(time, length))
+
+    // ---- moving with the arrows: the place is only marked, and the video jumps there when the arrow is let go
+    private var aim by mutableLongStateOf(-1)
+    private var aimFrom by mutableLongStateOf(0)
+    private var held = 0
+    private var stepped = 0L
+    private var going: kotlinx.coroutines.Job? = null
+
+    private fun slide(way: Int, repeat: Int) {
+        val p = player ?: return
+        if (length <= 0) return
+        going?.cancel()
+        going = lifecycleScope.launch { delay(600); land() }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (repeat == 0) held = 0 else if (now - stepped < 220) return else held++
+        stepped = now
+        if (aim < 0) { aimFrom = p.time; aim = p.time }
+        aim = (aim + way * Remote.step(held) * 1000L).coerceIn(0, (length - 1000).coerceAtLeast(0))
+    }
+
+    private fun land() {
+        val p = player; val to = aim
+        aim = -1
+        if (p == null || to < 0) return
+        DebugLog.write("player", "jump from ${aimFrom / 1000} s to ${to / 1000} s")
+        p.time = to; time = maxOf(to, 1)
+    }
+
+    /** Closes, and the first screen opens the next episode. */
+    private fun next() { PlayRequest.then = req; if (lastTime > lastLength * 94 / 100) lastTime = lastLength; finish() }
+
+    /**
+     * The remote control of a TV, a keyboard or a headset. Without the bar on the screen the arrows move in the video, OK stops and goes on, and down opens the
+     * subtitles. With the bar the arrows go from button to button, and on the time line they move in the video.
+     */
     @android.annotation.SuppressLint("RestrictedApi") // a mistake of the check: this is a normal method of every activity
     override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean {
-        val p = player
-        val k = e.keyCode
+        Remote.key(e)
+        val p = player; val k = e.keyCode; val down = e.action == android.view.KeyEvent.ACTION_DOWN
+        val ok = k == android.view.KeyEvent.KEYCODE_DPAD_CENTER || k == android.view.KeyEvent.KEYCODE_ENTER || k == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
+        val arrow = k in android.view.KeyEvent.KEYCODE_DPAD_UP..android.view.KeyEvent.KEYCODE_DPAD_RIGHT
         val media = when (k) { android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_MEDIA_PLAY, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE, android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, android.view.KeyEvent.KEYCODE_MEDIA_REWIND -> true; else -> false }
-        val arrows = when (k) { android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT, android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN -> true; else -> false }
-        if (p == null || time <= 0 || !(media || (arrows && !shown))) { if (arrows) { touched++; remote = true }; return super.dispatchKeyEvent(e) }
-        if (e.action != android.view.KeyEvent.ACTION_DOWN) return true
+        if (ok || arrow) { touched++; remote = true }
+        if (p == null || time <= 0 || !(ok || arrow || media) || ended || (side && !media)) return super.dispatchKeyEvent(e)
+        if (nextUp && ok && !shown) return super.dispatchKeyEvent(e) // the button of the next episode has the focus
+        val way = when (k) {
+            android.view.KeyEvent.KEYCODE_MEDIA_REWIND -> -1
+            android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> 1
+            android.view.KeyEvent.KEYCODE_DPAD_LEFT -> if (!shown || onLine) -1 else 0
+            android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> if (!shown || onLine) 1 else 0
+            else -> 0
+        }
+        if (way != 0) { if (down) { if (!shown) { toLine = true; shown = true }; slide(way, e.repeatCount) }; touched++; remote = true; return true }
+        val list = k == android.view.KeyEvent.KEYCODE_DPAD_DOWN && Remote.on(this) && tv == null && (!shown || onRow)
+        if (list) { if (down && e.repeatCount == 0) { side = true; shown = false }; return true }
+        if (!media && shown && !(ok && onLine)) return super.dispatchKeyEvent(e)
+        if (!down || e.repeatCount > 0) return true
         when (k) {
-            android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_MEDIA_REWIND -> jump(-10)
-            android.view.KeyEvent.KEYCODE_DPAD_RIGHT, android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> jump(10)
             android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN -> { }
             android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> p.play()
             android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> p.pause()
             else -> if (playing) p.pause() else p.play()
         }
-        remote = true; shown = true; touched++
+        remote = true; touched++
+        if (!shown) { toLine = false; shown = true }
         return true
     }
 
@@ -299,10 +368,16 @@ Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(),
         var audioMenu by remember { mutableStateOf(false) }
         var drag by remember { mutableStateOf<Float?>(null) }
         val middle = remember { androidx.compose.ui.focus.FocusRequester() }
-        LaunchedEffect(shown, remote) { if (shown && remote) try { middle.requestFocus() } catch (_: IllegalStateException) { } }
+        val line = remember { androidx.compose.ui.focus.FocusRequester() }
+        val big = LocalTv.current
+        LaunchedEffect(shown, remote, toLine) { if (shown && remote) try { (if (toLine) line else middle).requestFocus() } catch (_: IllegalStateException) { } }
+        LaunchedEffect(shown) { if (!shown) { onLine = false; onRow = false } }
+        // Back first takes away what lies over the picture.
+        androidx.activity.compose.BackHandler(side || (shown && remote && playing && time > 0)) { if (side) side = false else shown = false }
+        LaunchedEffect(ended) { if (ended) { side = false; delay(120_000); finish() } }
         val p = player
         val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) useFile(it) }
-        LaunchedEffect(shown, touched, playing, subMenu, audioMenu, tvMenu, tv) { if (shown && tv == null && !tvMenu && playing && !subMenu && !audioMenu) { delay(4000); shown = false } }
+        LaunchedEffect(shown, touched, playing, subMenu, audioMenu, tvMenu, tv, aim < 0) { if (shown && tv == null && !tvMenu && playing && !subMenu && !audioMenu && aim < 0) { delay(4000); shown = false } }
         var waits by remember { mutableStateOf(false) }
         LaunchedEffect(p, tv) {
             var at = -1L; var since = android.os.SystemClock.elapsedRealtime()
@@ -337,7 +412,7 @@ Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(),
                 CircularProgressIndicator()
                 Text(speed(), Modifier.padding(top = 12.dp).background(Color(0x99000000)).padding(8.dp, 2.dp), color = Color.White)
             }
-            if (shown || time <= 0) {
+            if ((shown || time <= 0) && !ended) {
                 Row(Modifier.align(Alignment.TopStart).fillMaxWidth().background(Color(0x99000000)).displayCutoutPadding().padding(8.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton({ finish() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = Color.White) }
                     Text(req.item.display, Modifier.weight(1f), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -346,16 +421,18 @@ Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(),
                 if (p != null) Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color(0x99000000)).displayCutoutPadding().padding(16.dp, 0.dp, 16.dp, 6.dp)) {
                     if (req.target != null && seen != "") Text(seen?.let { stringResource(if (NetEngine.on) R.string.ip_wg else R.string.ip_direct, it) } ?: stringResource(if (NetEngine.on) R.string.ip_wg_down else R.string.ip_none),
                         Modifier.padding(top = 6.dp), color = if (seen == null) Bad else if (NetEngine.on) Good else Tan, style = MaterialTheme.typography.bodySmall)
-                    Slider(drag ?: if (length > 0) (time.toFloat() / length).coerceIn(0f, 1f) else 0f, { drag = it; touched++ }, enabled = length > 0,
+                    Slider(drag ?: if (length > 0) ((if (aim >= 0) aim else time).toFloat() / length).coerceIn(0f, 1f) else 0f, { drag = it; touched++ },
+                        Modifier.focusRequester(line).onFocusChanged { onLine = it.hasFocus }.tvFrame(RoundedCornerShape(24.dp), 1f), enabled = length > 0,
                         onValueChangeFinished = { drag?.let { p.time = (it * length).toLong() }; drag = null })
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton({ jump(-10); touched++ }) { Icon(Icons.Default.Replay10, stringResource(R.string.play_back), tint = Color.White) }
-                        IconButton({ if (playing) p.pause() else p.play(); touched++ }, Modifier.focusRequester(middle)) { Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, stringResource(if (playing) R.string.pause else R.string.watch), tint = Color.White) }
-                        IconButton({ jump(10); touched++ }) { Icon(Icons.Default.Forward10, stringResource(R.string.play_forward), tint = Color.White) }
-                        Text(clock(drag?.let { (it * length).toLong() } ?: time) + " / " + clock(length), Modifier.weight(1f).padding(start = 8.dp), color = Color.White)
+                    Framed { Row(Modifier.onFocusChanged { onRow = it.hasFocus }, verticalAlignment = Alignment.CenterVertically) {
+                        IconButton({ jump(-10); touched++ }, Modifier.tvFrame(CircleShape)) { Icon(Icons.Default.Replay10, stringResource(R.string.play_back), tint = Color.White) }
+                        IconButton({ if (playing) p.pause() else p.play(); touched++ }, Modifier.focusRequester(middle).tvFrame(CircleShape)) { Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, stringResource(if (playing) R.string.pause else R.string.watch), tint = Color.White) }
+                        IconButton({ jump(10); touched++ }, Modifier.tvFrame(CircleShape)) { Icon(Icons.Default.Forward10, stringResource(R.string.play_forward), tint = Color.White) }
+                        Text(clock(drag?.let { (it * length).toLong() } ?: if (aim >= 0) aim else time) + " / " + clock(length), Modifier.weight(1f).padding(start = 8.dp), color = Color.White)
+                        if (big) Text(stringResource(R.string.tv_keys), Modifier.padding(end = 12.dp), color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                         Box {
                             if (tvMenu) LaunchedEffect(Unit) { findTvs() }
-                            IconButton({ tvMenu = true }) { Icon(if (tv != null) Icons.Default.CastConnected else Icons.Default.Cast, stringResource(R.string.tv), tint = Color.White) }
+                            if (!big) IconButton({ tvMenu = true }) { Icon(if (tv != null) Icons.Default.CastConnected else Icons.Default.Cast, stringResource(R.string.tv), tint = Color.White) }
                             DropdownMenu(tvMenu, { tvMenu = false }) {
                                 Pick(stringResource(R.string.tv_phone), tv == null) { tvMenu = false; if (tv != null) again { tv = null } }
                                 tvs.forEach { t -> Pick(t.name, tv?.name == t.name) { tvMenu = false; if (tv?.name != t.name) again { tv = t } } }
@@ -363,17 +440,17 @@ Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(),
                             }
                         }
                         Box {
-                            IconButton({ audioMenu = true }) { Icon(Icons.Default.Audiotrack, stringResource(R.string.audio), tint = Color.White) }
+                            IconButton({ if (big) { side = true; shown = false } else audioMenu = true }, Modifier.tvFrame(CircleShape)) { Icon(Icons.Default.Audiotrack, stringResource(R.string.audio), tint = Color.White) }
                             DropdownMenu(audioMenu, { audioMenu = false }) {
                                 p.audioTracks?.forEach { t -> Pick(t.name, p.audioTrack == t.id) { audioMenu = false; p.setAudioTrack(t.id) } }
                             }
                         }
                         Box {
-                            IconButton({ subMenu = true }) { Icon(Icons.Default.Subtitles, stringResource(R.string.subtitles), tint = Color.White) }
+                            IconButton({ if (big) { side = true; shown = false } else subMenu = true }, Modifier.tvFrame(CircleShape)) { Icon(Icons.Default.Subtitles, stringResource(R.string.subtitles), tint = Color.White) }
                             val fromTorrent = stringResource(R.string.sub_inside)
                             DropdownMenu(subMenu, { subMenu = false }) {
-                                Pick(stringResource(R.string.sub_off), p.spuTrack == -1) { subMenu = false; picked = true; p.setSpuTrack(-1) }
-                                p.spuTracks?.filter { it.id != -1 }?.forEach { t -> Pick(t.name, p.spuTrack == t.id) { subMenu = false; picked = true; p.setSpuTrack(t.id) } }
+                                Pick(stringResource(R.string.sub_off), p.spuTrack == -1) { subMenu = false; picked = true; mine = null; p.setSpuTrack(-1) }
+                                p.spuTracks?.filter { it.id != -1 }?.forEach { t -> Pick(t.name, p.spuTrack == t.id) { subMenu = false; picked = true; mine = null; p.setSpuTrack(t.id) } }
                                 Pick(stringResource(R.string.sub_file), false) { subMenu = false; file.launch(arrayOf("*/*")) }
                                 if ("ell" in Catalog.languages) Pick(stringResource(R.string.sub_4free), false) { subMenu = false; subs4free() }
                                 if (Catalog.subdlRefused) Text(stringResource(R.string.sub_refused), Modifier.padding(16.dp, 8.dp), color = Dim)
@@ -383,8 +460,55 @@ Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(),
                                 subs.forEach { s -> Pick(Languages.ext(s.lang).uppercase() + " · " + s.source.ifEmpty { fromTorrent } + " · " + s.name, false) { subMenu = false; use(s) } }
                             }
                         }
-                    }
+                    } }
                 }
+            }
+            // How far the arrows went, large enough for the sofa.
+            if (aim >= 0) Column(Modifier.align(Alignment.Center).background(Color(0xCC0C1118), RoundedCornerShape(16.dp)).padding(26.dp, 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text((if (aim < aimFrom) "−" else "+") + clock(kotlin.math.abs(aim - aimFrom)), color = Ring, style = MaterialTheme.typography.headlineMedium)
+                Text(clock(aim), color = Color.White, style = MaterialTheme.typography.titleLarge)
+            }
+            if (nextUp && !side) NextCard(Modifier.align(if (ended) Alignment.Center else Alignment.BottomEnd).padding(32.dp, 32.dp, 32.dp, if (shown && !ended) 150.dp else 32.dp))
+            if (side && p != null) Side(p, Modifier.align(Alignment.CenterEnd)) { side = false; lookMenu = true }
+        }
+    }
+
+    @Composable
+    private fun NextCard(modifier: Modifier) {
+        val n = req.following ?: return
+        val here = remember { androidx.compose.ui.focus.FocusRequester() }
+        val quiet = !shown || ended
+        LaunchedEffect(quiet) { if (quiet) try { here.requestFocus() } catch (_: IllegalStateException) { } }
+        Column(modifier.width(340.dp).background(Color(0xF01A2431), RoundedCornerShape(16.dp)).padding(18.dp)) {
+            Text(n.display, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+            Framed { Button({ next() }, Modifier.padding(top = 12.dp).fillMaxWidth().focusRequester(here).tvFrame(RoundedCornerShape(24.dp), 1f)) { Icon(Icons.Default.SkipNext, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.nx_play)) } }
+            if (LocalTv.current) Text(stringResource(R.string.nx_hint), Modifier.padding(top = 8.dp), color = Dim, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+
+    /** Subtitles and audio in one large list at the right side, for the remote control. */
+    @Composable
+    private fun Side(p: MediaPlayer, modifier: Modifier, look: () -> Unit) {
+        var round by remember { mutableIntStateOf(0) } // asks the player again after each press
+        val spu = remember(round, mine, subs) { p.spuTrack }; val texts = remember(round, mine, subs) { p.spuTracks?.filter { it.id != -1 }.orEmpty() }
+        val sound = remember(round) { p.audioTrack }; val sounds = remember(round) { p.audioTracks?.filter { it.id != -1 }.orEmpty() }
+        var late by remember { mutableLongStateOf(p.spuDelay) }
+        val since = remember { Remote.keys }
+        val inside = stringResource(R.string.sub_inside)
+        fun off() { picked = true; mine = null; p.setSpuTrack(-1); round++ }
+        fun delay(by: Long) { late += by; p.setSpuDelay(late) }
+        Column(modifier.width(400.dp).fillMaxHeight().background(Color(0xF2121A24)).padding(20.dp, 18.dp)) {
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.focusGroup(), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(4.dp)) {
+                item { Text(stringResource(R.string.subtitles), color = Ring, style = MaterialTheme.typography.titleLarge) }
+                item { SideLine(stringResource(R.string.sub_off), spu == -1, Modifier.startHere(spu == -1, since)) { off() } }
+                items(texts.size) { i -> val t = texts[i]; SideLine(t.name, spu == t.id, Modifier.startHere(spu == t.id, since)) { picked = true; mine = null; p.setSpuTrack(t.id); round++ } }
+                items(subs.size) { i -> val s = subs[i]; SideLine(Languages.name(s.lang) + " · " + s.source.ifEmpty { inside }, false, sub = s.name) { use(s); round++ } }
+                item { Text(stringResource(R.string.sp_delay, String.format(Locale.ROOT, "%+.1f", late / 1_000_000.0)), Modifier.padding(top = 8.dp), color = Dim) }
+                item { SideLine(stringResource(R.string.sub_earlier), false) { delay(-500_000) } }
+                item { SideLine(stringResource(R.string.sub_later), false) { delay(500_000) } }
+                item { SideLine(stringResource(R.string.sub_look), false) { look() } }
+                if (sounds.isNotEmpty()) item { Text(stringResource(R.string.audio), Modifier.padding(top = 12.dp), color = Ring, style = MaterialTheme.typography.titleLarge) }
+                items(sounds.size) { i -> val t = sounds[i]; SideLine(t.name, sound == t.id) { p.setAudioTrack(t.id); round++ } }
             }
         }
     }

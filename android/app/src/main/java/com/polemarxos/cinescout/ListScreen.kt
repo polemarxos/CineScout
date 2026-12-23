@@ -23,6 +23,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 
 /** The list as a wall of posters, like Discover. */
@@ -35,12 +36,16 @@ fun ListScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () -> Uni
     var filter by rememberSaveable { mutableStateOf("") }
     var kind by rememberSaveable { mutableIntStateOf(0) }
     var order by rememberSaveable { mutableIntStateOf(0) }
+    val tv = LocalTv.current
+    var place by rememberSaveable { mutableStateOf("") }
+    val back = remember { place }; val since = remember { Remote.keys }
+    val here = remember { androidx.compose.ui.focus.FocusRequester() }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) m.loadUri(it) }
     Scaffold(
         snackbarHost = { SnackbarHost(snack) }, bottomBar = nav,
         topBar = {
             TopAppBar(
-                navigationIcon = { Image(painterResource(R.drawable.icon), null, Modifier.padding(horizontal = 10.dp).size(42.dp)) },
+                navigationIcon = { if (!tv) Image(painterResource(R.drawable.icon), null, Modifier.padding(horizontal = 10.dp).size(42.dp)) },
                 title = { Text(stringResource(R.string.my_list), fontWeight = FontWeight.Bold) },
                 actions = {
                     Box {
@@ -51,8 +56,7 @@ fun ListScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () -> Uni
                             DropdownMenuItem({ Text(stringResource(R.string.clear)) }, { menu = false; clearing = true }, enabled = m.items.isNotEmpty(), leadingIcon = { Icon(Icons.Default.DeleteSweep, null) })
                         }
                     }
-                    NetIcon(m, toNet)
-                    IconButton(toSettings) { Icon(Icons.Default.Settings, stringResource(R.string.settings)) }
+                    if (!tv) { NetIcon(m, toNet); IconButton(toSettings) { Icon(Icons.Default.Settings, stringResource(R.string.settings)) } }
                 },
             )
         },
@@ -74,19 +78,19 @@ fun ListScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () -> Uni
                 if (m.items.size > 8) OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth().padding(16.dp, 0.dp, 16.dp, 4.dp), singleLine = true,
                     placeholder = { Text(stringResource(R.string.filter)) }, leadingIcon = { Icon(Icons.Default.Search, null) })
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(16.dp, 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    listOf(R.string.all, R.string.movies, R.string.series_many).forEachIndexed { i, t -> FilterChip(kind == i, { kind = i }, { Text(stringResource(t)) }) }
+                    listOf(R.string.all, R.string.movies, R.string.series_many).forEachIndexed { i, t -> Chip(kind == i, { kind = i }, { Text(stringResource(t)) }) }
                     VerticalDivider(Modifier.height(24.dp))
-                    listOf(R.string.or_added, R.string.newest, R.string.or_title).forEachIndexed { i, t -> FilterChip(order == i, { order = i }, { Text(stringResource(t)) }) }
+                    listOf(R.string.or_added, R.string.newest, R.string.or_title).forEachIndexed { i, t -> Chip(order == i, { order = i }, { Text(stringResource(t)) }) }
                 }
                 val f = if (m.items.size > 8) normalize(filter) else ""
                 val some = m.items.filter { (kind == 0 || it.series == (kind == 2)) && (f.isEmpty() || f in normalize(it.title + " " + it.altTitle)) }
                 val shown = when (order) { 0 -> some.reversed(); 1 -> some.sortedByDescending { it.year }; else -> some.sortedBy { it.title.lowercase() } }
-                LazyVerticalGrid(GridCells.Adaptive(108.dp), Modifier.weight(1f), contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                LazyVerticalGrid(GridCells.Adaptive(if (tv) 118.dp else 108.dp), Modifier.weight(1f).then(if (tv) Modifier.backTo(here) else Modifier), contentPadding = if (tv) PaddingValues(26.dp, 10.dp, 26.dp, 28.dp) else PaddingValues(12.dp, 4.dp, 12.dp, 16.dp), horizontalArrangement = Arrangement.spacedBy(if (tv) 16.dp else 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(shown, key = { it.key }) { it ->
                         val id by produceState(it.imdb, it.key) { if (value.isEmpty() && !m.offline) value = m.idOf(it) }
                         val badge = stateOf(it.status)
                         Poster(Entry(id, it.title, it.year, it.series), !m.offline && id.isNotEmpty(), listOf(if (it.year > 0) "${it.year}" else "", it.code).filter(String::isNotEmpty).joinToString(" · "),
-                            badge?.let { b -> stringResource(b.first) } ?: "", badge?.second ?: Dim) { open(it) }
+                            badge?.let { b -> stringResource(b.first) } ?: "", badge?.second ?: Dim, start = (if (it.key == place) Modifier.focusRequester(here) else Modifier).startHere(it.key == back.ifEmpty { shown[0].key }, since), seen = { place = it.key }) { open(it) }
                     }
                 }
             }

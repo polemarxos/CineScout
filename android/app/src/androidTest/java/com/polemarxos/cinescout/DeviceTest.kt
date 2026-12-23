@@ -197,12 +197,69 @@ class DeviceTest {
             s.onActivity { it.again { Choices(app).size = 3; Choices(app).color = 1; Choices(app).box = true } }
             Thread.sleep(1500)
             wait("does not go on") { var gone = false; try { s.onActivity { t = it.time; gone = it.isFinishing } } catch (_: IllegalStateException) { gone = true }; gone || t > 1500 }
+            wait("does not end") { var done = false; try { s.onActivity { done = it.ended } } catch (_: IllegalStateException) { done = true }; done }
+            try { s.onActivity { it.finish() } } catch (_: IllegalStateException) { } // it would wait for an answer about the next episode
             wait("not remembered") { Library.watched(seen.key) }
         }
         Choices(app).apply { size = 1; color = 0; box = false }
         android.util.Log.i("CineScoutTest", "after the end: " + Library.latest())
         assertEquals("The next one", Library.latest().first().item.title)
         Library.forget(Library.latest().first().item)
+    }
+
+    /** The keys of a remote control in a video of 200 seconds. */
+    @Test fun remoteInThePlayer() {
+        val ins = InstrumentationRegistry.getInstrumentation()
+        val f = File(app.cacheDir, "keys.mp4")
+        ins.context.assets.open("keys.mp4").use { i -> f.outputStream().use { i.copyTo(it) } }
+        val sub = File(app.cacheDir, "keys.el.srt").apply { writeText("\uFEFF1\n00:00:00,000 --> 00:03:00,000\nΓεια σου\n") }
+        Library.setUp(app)
+        val show = MediaItem("An example", series = true, season = 1, episode = 1)
+        PlayRequest.then = null
+        PlayRequest.next = PlayRequest(show, Release("", 0, "", "An.Example.S01.1080p", 0, 0, 0), null, f.path, listOf(sub.path), show.copy(episode = 2))
+        fun key(k: Int, hold: Long = 0) {
+            val t = android.os.SystemClock.uptimeMillis()
+            ins.sendKeySync(android.view.KeyEvent(t, t, 0, k, 0))
+            var n = 0
+            while (android.os.SystemClock.uptimeMillis() - t < hold) { Thread.sleep(50); ins.sendKeySync(android.view.KeyEvent(t, android.os.SystemClock.uptimeMillis(), 0, k, ++n)) }
+            ins.sendKeySync(android.view.KeyEvent(t, android.os.SystemClock.uptimeMillis(), 1, k, 0)); Thread.sleep(150)
+        }
+        fun picture(name: String) { Thread.sleep(400); ins.uiAutomation.takeScreenshot()?.let { b -> File(app.getExternalFilesDir(null), "$name.png").outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } } }
+        ActivityScenario.launch<PlayerActivity>(android.content.Intent(app, PlayerActivity::class.java)).use { s ->
+            fun <T> get(what: (PlayerActivity) -> T): T { var x: T? = null; s.onActivity { x = what(it) }; return x!! }
+            fun wait(what: String, ok: () -> Boolean) { for (i in 1..120) { if (ok()) return; Thread.sleep(250) }; picture("failed"); fail(what + ", at " + get { it.time }) }
+            wait("does not play") { get { it.time } > 500 }
+            Thread.sleep(5500) // the bar goes away
+            assertFalse(get { it.shown })
+            // three short presses are one jump of half a minute
+            val before = get { it.time }
+            key(22); key(22); key(22); picture("tv-jump")
+            wait("three presses") { get { it.time } in before + 29_000..before + 45_000 }
+            // held down the steps grow: far more than 10 s, and only one jump at the end
+            Thread.sleep(5500)
+            val from = get { it.time }
+            key(21, 1500)
+            wait("held to the left") { get { it.time } < from - 25_000 }
+            Thread.sleep(5000)
+            if (Remote.on(app)) {
+                key(20); wait("no list") { get { it.side } }; picture("tv-list")
+                key(20); key(20); key(4); wait("the list stays") { !get { it.side } }
+                assertFalse(get { it.isFinishing })
+            }
+            // OK stops and shows the bar, OK again goes on; Back takes the bar away and not the video
+            key(23); wait("does not stop") { !get { it.playing } }; assertTrue(get { it.shown }); picture("tv-bar")
+            key(23); wait("does not go on") { get { it.playing } }
+            key(4); wait("the bar stays") { !get { it.shown } }; assertFalse(get { it.isFinishing })
+            // near the end
+            s.onActivity { it.playerForTest()!!.time = 191_000 }
+            wait("no offer") { get { it.nextUp } }; Thread.sleep(700); picture("tv-next")
+            key(23)
+            wait("does not close") { PlayRequest.then != null }
+        }
+        assertEquals(2, PlayRequest.then!!.following!!.episode); PlayRequest.then = null
+        for (i in 1..40) { if (Library.watched(show.key)) break; Thread.sleep(250) }
+        assertTrue(Library.watched(show.key))
+        Library.latest().forEach { Library.forget(it.item) }
     }
 
     /** The search ends without trouble where there is no TV. The program windows/tests/cast/fake_tv.py on the computer plays the TV; its report tells whether the video was offered to it. */

@@ -20,6 +20,7 @@
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <queries>
+        <intent><action android:name="android.speech.action.RECOGNIZE_SPEECH" /></intent>
         <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="magnet" /></intent>
     </queries>
     <!-- Prowlarr in a home network speaks plain http, so clear text has to be allowed. No backup: the API key stays on the phone. -->

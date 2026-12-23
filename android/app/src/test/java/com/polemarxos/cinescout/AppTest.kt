@@ -3,6 +3,7 @@ package com.polemarxos.cinescout
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -359,6 +360,36 @@ class AppTest {
             .mapIndexed { i, x -> Entry("tt${1000000 + i}", x.title, x.year, false, "%.1f".format(java.util.Locale.ROOT, 8.3 - i * 0.1), "Σε μια πόλη του μέλλοντος, ο γιος του άρχοντα γνωρίζει τη ζωή των εργατών κάτω από τη γη.", "Drama, Sci-Fi") })
         m.results[m.wall[0].toItem().key] = m.results.getValue(m.items[0].key)
         return m
+    }
+
+    /** Only with the keys of a remote control, on the screen of a television. */
+    @Test @Config(sdk = [35], qualifiers = "el-w960dp-h540dp-land-television-xhdpi")
+    fun remoteControl() {
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        val m = demo()
+        fun rest() { repeat(3) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(400)); rule.mainClock.advanceTimeBy(400); rule.waitForIdle() } }
+        Library.entries.clear(); Library.entries += listOf(ContinueEntry(MediaItem("Night of the Living Dead", year = 1968), 2900, 5760, 3), ContinueEntry(MediaItem("The Lone Ranger", series = true, season = 1, episode = 4), 0, 0, 2))
+        rule.activity.runOnUiThread { rule.activity.setContentView(androidx.compose.ui.platform.ComposeView(rule.activity).apply { setContent { App(m) } }) }
+        fun press(vararg k: Int) { for (c in k) { rule.activity.runOnUiThread { for (a in 0..1) rule.activity.dispatchKeyEvent(android.view.KeyEvent(a, c)) }; rest(); rule.waitForIdle() } }
+        val up = 19; val down = 20; val left = 21; val right = 22; val ok = 23
+        fun at(t: String) = rule.onNode(androidx.compose.ui.test.isFocused()).assert(androidx.compose.ui.test.hasText(t, substring = true).or(androidx.compose.ui.test.hasAnyDescendant(androidx.compose.ui.test.hasText(t, substring = true))))
+        rest()
+        shot("tv-start"); at("Night of the Living Dead")
+        press(right); at("The Lone Ranger")
+        press(down, down); shot("tv-poster")
+        val name = rule.onNode(androidx.compose.ui.test.isFocused()).fetchSemanticsNode().config.toString()
+        press(right, right); val there = rule.onNode(androidx.compose.ui.test.isFocused()).fetchSemanticsNode().config.toString(); assertNotEquals(name, there)
+        press(ok); assertNotNull(m.opened); val opened = m.opened!!.title
+        rule.activity.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; rest()
+        at(opened)
+        // the menu at the left: one lands on the open page, and comes back to the same picture
+        press(left, left, left, left, left, left, left); at("Ανακάλυψη"); shot("tv-menu")
+        press(right); at("The Gold Rush"); shot("tv-back")
+        press(left, left, left, left, left, left, left, down); at("Η λίστα μου"); press(ok); shot("tv-list")
+        assertEquals("tab", 0, rule.onAllNodesWithText("Συνέχισε να βλέπεις").fetchSemanticsNodes().size)
+        rule.onAllNodesWithText("Metropolis")[0].performClick(); rest(); shot("tv-title")
+        at("Metropolis.1927.RESTORED")
+        Library.entries.clear()
     }
 
     @Test fun screens() {

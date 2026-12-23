@@ -10,6 +10,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -76,7 +77,13 @@ class MainActivity : ComponentActivity() {
         setContent { App(model, pending, toDownloads) { pending = it } }
     }
 
-    override fun onResume() { super.onResume(); model.wake() }
+    override fun onResume() {
+        super.onResume(); model.wake()
+        PlayRequest.then?.let { n -> PlayRequest.then = null; model.playNext(n) { r -> PlayRequest.next = r; startActivity(Intent(this, PlayerActivity::class.java)) } }
+    }
+
+    @android.annotation.SuppressLint("RestrictedApi") // a mistake of the check: this is a normal method of every activity
+    override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean { Remote.key(e); return super.dispatchKeyEvent(e) }
 
     override fun onStop() { super.onStop(); model.sleep() }
 
@@ -96,11 +103,13 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun AppTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = scheme) {
     // With a remote control one must see from the sofa where the focus is.
-    CompositionLocalProvider(LocalRippleConfiguration provides RippleConfiguration(rippleAlpha = RippleAlpha(0.16f, 0.38f, 0.12f, 0.2f)), content = content)
+    val c = LocalContext.current; val tv = remember { Remote.on(c) }
+    CompositionLocalProvider(LocalTv provides tv, LocalRippleConfiguration provides RippleConfiguration(rippleAlpha = RippleAlpha(0.16f, if (tv) 0.5f else 0.38f, 0.12f, 0.2f)),
+        androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides if (tv) Middle else androidx.compose.foundation.gestures.LocalBringIntoViewSpec.current, content = content)
 }
 
 @Composable
@@ -116,10 +125,12 @@ fun App(m: AppModel, pending: String? = null, toDownloads: Int = 0, setPending: 
         val msg = m.message
         LaunchedEffect(msg) { if (msg != null) { snack.showSnackbar(msg, duration = SnackbarDuration.Long); if (m.message == msg) m.message = null } }
         val item = m.opened
+        val places = rememberSaveableStateHolder()
         LaunchedEffect(m.items.size) { if (firstSize >= 0 && m.items.size > firstSize && m.opened == null) tab = 1; firstSize = m.items.size }
         BackHandler(net || server || settings || item != null || tab != 0) { if (net) net = false else if (server) server = false else if (settings) settings = false else if (item != null) m.closeTitle() else tab = 0 }
+        val tv = LocalTv.current
         val nav: @Composable () -> Unit = {
-            NavigationBar(containerColor = Panel) {
+            if (!tv) NavigationBar(containerColor = Panel) {
                 NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Default.Explore, null) }, label = { Text(stringResource(R.string.discover)) })
                 NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null) }, label = { Text(stringResource(R.string.my_list)) })
                 val busy = Downloads.items.count { it.active }
@@ -131,9 +142,22 @@ fun App(m: AppModel, pending: String? = null, toDownloads: Int = 0, setPending: 
             server -> ServerScreen(m, snack, { setPending(it) }) { server = false }
             settings -> SettingsScreen(m, snack, { setPending(it) }, { server = true }, { net = true }) { settings = false }
             item != null -> DetailScreen(m, item, snack, { settings = true }) { m.closeTitle() }
-            tab == 2 -> DownloadsScreen(m, snack, nav)
-            tab == 0 -> DiscoverScreen(m, snack, nav, { net = true }) { settings = true }
-            else -> ListScreen(m, snack, nav, { net = true }, { server = true }, { settings = true }) { m.opened = it }
+            else -> {
+                val page: @Composable () -> Unit = {
+                    // Each page keeps its place while a title is open.
+                    places.SaveableStateProvider("tab$tab") {
+                        when (tab) {
+                            2 -> DownloadsScreen(m, snack, nav)
+                            0 -> DiscoverScreen(m, snack, nav, { net = true }) { settings = true }
+                            else -> ListScreen(m, snack, nav, { net = true }, { server = true }, { settings = true }) { m.opened = it }
+                        }
+                    }
+                }
+                if (tv) Row(Modifier.fillMaxSize().background(Back)) {
+                    SideMenu(tab, Downloads.items.count { it.active }, m.link, Icons.Default.VpnLock, if (!m.wgOn) Dim else when (m.netUp) { true -> Good; false -> Bad; null -> Tan }, { tab = it }, { net = true }) { settings = true }
+                    Box(Modifier.weight(1f)) { page() }
+                } else page()
+            }
         }
         // One code can bring the server, the sync, or both.
         if (pending != null) {
@@ -184,6 +208,9 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, toSetti
     var picture by remember { mutableIntStateOf(-1) }
     if (picture >= 0) PictureViewer(m.infos[m.seriesKey(item)]?.pictures.orEmpty(), picture) { picture = -1 }
     val now = eps.indexOfFirst { it.season == item.season && it.number == item.episode }
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    val since = remember(item.key) { Remote.keys }
+    if (LocalTv.current) LaunchedEffect(item.key, shown.isNullOrEmpty()) { if (!shown.isNullOrEmpty() && m.titlePage == 0 && Remote.keys == since) list.scrollToItem(2) }
     Scaffold(
         snackbarHost = { SnackbarHost(snack) },
         topBar = {
@@ -197,7 +224,7 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, toSetti
             )
         },
     ) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), list, contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item(key = "head") { TitleHead(m, item) }
             if (m.titlePage != 0) { titlePage(m, item, toSettings) { picture = it }; return@LazyColumn }
             item(key = "controls") {
@@ -213,7 +240,7 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, toSetti
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for ((q, t) in listOf(0 to stringResource(R.string.any), 2160 to "4K", 1080 to "1080p", 720 to "720p"))
-                            FilterChip(m.quality == q, { m.changeQuality(q) }, { Text(t) })
+                            Chip(m.quality == q, { m.changeQuality(q) }, { Text(t) })
                     }
                 }
             }
@@ -221,8 +248,8 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, toSetti
                 val error = m.lookError?.takeIf { it.first == item.key }?.second
                 Column(Modifier.fillMaxWidth().padding(24.dp, 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (m.server != null && error == null && all == null) CircularProgressIndicator(Modifier.padding(bottom = 16.dp))
-                    Text(when {
-                        m.server == null -> stringResource(R.string.no_server)
+                    if (m.server == null) TextButton(toSettings, Modifier.startHere(true, since)) { Text(stringResource(R.string.no_server), textAlign = TextAlign.Center) }
+                    else Text(when {
                         error != null -> error
                         all == null -> stringResource(R.string.looking)
                         all.isNotEmpty() -> stringResource(R.string.hidden, all.size)
@@ -231,7 +258,7 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, toSetti
                     if (m.server != null && (error != null || all != null)) TextButton({ m.auto(item, true) }) { Text(stringResource(R.string.again)) }
                 }
             } else items(shown) { r ->
-                Card({ chosen = r }, Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(Panel)) {
+                Framed { Card({ chosen = r }, Modifier.fillMaxWidth().startHere(r === shown.first(), since).tvFrame(RoundedCornerShape(12.dp), 1.01f), colors = CardDefaults.cardColors(Panel)) {
                     Column(Modifier.padding(14.dp)) {
                         Text(r.title, color = if (r.match < 2) Dim else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
                         Spacer(Modifier.height(8.dp))
@@ -243,7 +270,7 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, toSetti
                             Text(stringResource(R.string.days, r.ageDays), color = Dim, style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                }
+                } }
             }
         }
     }
@@ -287,8 +314,9 @@ fun Actions(m: AppModel, item: MediaItem, r: Release, download: () -> Unit, watc
     val ctx = LocalContext.current
     Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 12.dp)) {
         Text(r.title, Modifier.padding(20.dp, 0.dp, 20.dp, 12.dp), style = MaterialTheme.typography.titleSmall)
+        val since = remember { Remote.keys }
         @Composable fun line(icon: androidx.compose.ui.graphics.vector.ImageVector, t: Int, sub: Int?, go: () -> Unit) = ListItem(
-            { Text(stringResource(t)) }, Modifier.clickable { close(); go() }, supportingContent = sub?.let { { Text(stringResource(it)) } },
+            { Text(stringResource(t)) }, Modifier.startHere(t == R.string.watch, since).tvFrame(RoundedCornerShape(12.dp), 1f).clickable { close(); go() }, supportingContent = sub?.let { { Text(stringResource(it)) } },
             leadingContent = { Icon(icon, null, tint = Tan) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent))
         if (r.torrent) line(Icons.Default.PlayCircle, R.string.watch, R.string.watch_sub, watch)
         if (r.torrent) line(Icons.Default.Download, R.string.dl, R.string.dl_sub, download)

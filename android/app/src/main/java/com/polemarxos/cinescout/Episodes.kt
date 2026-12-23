@@ -53,6 +53,9 @@ fun EpisodesScreen(m: AppModel, item: MediaItem, all: List<Episode>, snack: Snac
     }
     var picture by remember { mutableIntStateOf(-1) }
     if (picture >= 0) PictureViewer(m.infos[m.seriesKey(item)]?.pictures.orEmpty(), picture) { picture = -1 }
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    val since = remember { Remote.keys }
+    if (LocalTv.current) LaunchedEffect(all.size) { val i = all.filter { it.season == season }.indexOf(next); if (i >= 0 && m.titlePage == 0 && Remote.keys == since) list.scrollToItem(3 + i, -160) }
     val date = remember { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withZone(ZoneId.systemDefault()) }
     Scaffold(
         snackbarHost = { SnackbarHost(snack) },
@@ -67,13 +70,13 @@ fun EpisodesScreen(m: AppModel, item: MediaItem, all: List<Episode>, snack: Snac
             )
         },
     ) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = if (m.titlePage == 0) PaddingValues(bottom = 16.dp) else PaddingValues(12.dp, 0.dp, 12.dp, 16.dp)) {
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), list, contentPadding = if (m.titlePage == 0) PaddingValues(bottom = 16.dp) else PaddingValues(12.dp, 0.dp, 12.dp, 16.dp)) {
             item { Box(Modifier.padding(16.dp, 4.dp)) { TitleHead(m, item) } }
             if (m.titlePage != 0) { titlePage(m, item, toSettings) { picture = it }; return@LazyColumn }
             stickyHeader {
                 LazyRow(Modifier.fillMaxWidth().background(Back), contentPadding = PaddingValues(16.dp, 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(all.map { it.season }.distinct()) { s ->
-                        FilterChip(season == s, { season = s }, { Text(if (s == 0) stringResource(R.string.specials) else stringResource(R.string.season) + " $s") })
+                        Chip(season == s, { season = s }, { Text(if (s == 0) stringResource(R.string.specials) else stringResource(R.string.season) + " $s") })
                     }
                 }
             }
@@ -90,8 +93,8 @@ fun EpisodesScreen(m: AppModel, item: MediaItem, all: List<Episode>, snack: Snac
                 val done = remember(seen, e) { m.watched(item, e) }
                 val at = remember(seen, e) { m.leftAt(item, e) }
                 val soon = e.aired != null && e.aired > Instant.now()
-                ListItem(
-                    modifier = Modifier.clickable { choose(e) },
+                Framed { ListItem(
+                    modifier = Modifier.startHere(e == next, since).tvFrame(grow = 1f).clickable { choose(e) },
                     colors = ListItemDefaults.colors(containerColor = if (e == next) Panel else Back),
                     leadingContent = { Text("${e.number}", Modifier.widthIn(min = 28.dp), color = if (soon) Dim else Tan, textAlign = TextAlign.End, style = MaterialTheme.typography.titleMedium) },
                     headlineContent = { Text(e.title.ifEmpty { stringResource(R.string.episode) + " ${e.number}" }, color = if (soon) Dim else MaterialTheme.colorScheme.onSurface) },
@@ -101,7 +104,7 @@ fun EpisodesScreen(m: AppModel, item: MediaItem, all: List<Episode>, snack: Snac
                         listOf(d, t).filter(String::isNotEmpty).joinToString(" · ").let { if (it.isNotEmpty()) Text(it, color = if (at > 0) Tan else Dim) }
                     },
                     trailingContent = if (done && at == 0) ({ Icon(Icons.Default.CheckCircle, stringResource(R.string.watched), tint = Good) }) else null,
-                )
+                ) }
             }
         }
     }
