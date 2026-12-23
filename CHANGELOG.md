@@ -1,3 +1,9 @@
+## 1.14.1
+
+- Windows: a new version is noticed within half an hour while CineScout stays open. It looked only every six hours, and a try that failed was not repeated earlier.
+- Windows: updates are also found behind a VPN whose address asked GitHub too often.
+- Android: looks for a new version when you come back to the app, not only when it starts.
+
 ## 1.14.0
 
 Android TV, for the remote control:

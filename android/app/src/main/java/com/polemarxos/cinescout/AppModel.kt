@@ -82,14 +82,15 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val version: String = app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "0"
     var update by mutableStateOf<Update?>(null)
     var updating by mutableStateOf<Float?>(null)
-    private var looked = false
+    private var looked = 0L
 
     fun lookForUpdate(asked: Boolean) {
-        if (offline || (looked && !asked)) return
-        looked = true
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (offline || (looked > 0 && now - looked < 1_800_000 && !asked)) return
+        looked = now
         viewModelScope.launch {
             try { update = Updater.check(version); if (asked && update == null) message = text(R.string.up_newest) }
-            catch (e: CancellationException) { throw e } catch (e: Exception) { if (asked) message = explain(e) }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { looked = 0; DebugLog.error("update", "check", e); if (asked) message = explain(e) }
         }
     }
 
@@ -165,6 +166,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         swept = true
         syncSoon(300)
         lookByItself()
+        lookForUpdate(false)
         EpisodeWorker.plan(getApplication(), choices.alerts); UpdateWorker.plan(ctx, choices.autoUpdate)
         if (link == Link.ERROR) connect() else moved(0)
         if (wallError && wall.isEmpty()) loadWall(true)

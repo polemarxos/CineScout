@@ -983,4 +983,15 @@ Public Class CoreTests
         Next
         Assert.Single(FirewallRules.Blocking({"Action=Block|Active=TRUE|Dir=In|Protocol=6|" & app & "Name=A|", "Action=Block|Active=TRUE|Dir=In|Protocol=17|" & app & "Name=A|"}, me1))
     End Sub
+
+    <Fact>
+    Public Sub UpdateFromThePage()
+        Dim at = Function(u As String) Updater.FromPage(New Uri(u), New Version(1, 9, 2, 0))
+        Dim x = at("https://github.com/polemarxos/CineScout/releases/tag/v1.10.0")
+        Assert.Equal(New Version(1, 10, 0), x.Version)
+        Assert.Equal("https://github.com/polemarxos/CineScout/releases/download/v1.10.0/CineScout-win-x64.zip", x.FileUrl)
+        For Each u In {"https://github.com/polemarxos/CineScout/releases/tag/v1.9.2", "https://github.com/polemarxos/CineScout/releases", "https://example.org/polemarxos/CineScout/releases/tag/v9.0.0", "https://github.com/polemarxos/CineScout/releases/tag/v9.0.0/../../x"}
+            Assert.Null(at(u))
+        Next
+    End Sub
 End Class

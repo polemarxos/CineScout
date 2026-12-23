@@ -33,9 +33,25 @@ Public Module Updater
     Public Async Function CheckAsync(current As Version, ct As CancellationToken) As Task(Of UpdateInfo)
         Using c = Client(), r = Await c.GetAsync($"https://api.github.com/repos/{Repo}/releases/latest", ct).ConfigureAwait(False)
             If r.StatusCode = Net.HttpStatusCode.NotFound Then Return Nothing
+            ' GitHub answers only some questions an hour from one address, and many people share the address of a VPN. The page of the release has no such limit.
+            If r.StatusCode = Net.HttpStatusCode.Forbidden OrElse r.StatusCode = Net.HttpStatusCode.TooManyRequests Then
+                Using p = Await c.GetAsync($"https://github.com/{Repo}/releases/latest", HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(False)
+                    p.EnsureSuccessStatusCode()
+                    Return FromPage(p.RequestMessage.RequestUri, current)
+                End Using
+            End If
             r.EnsureSuccessStatusCode()
             Return Parse(Await r.Content.ReadAsStringAsync(ct).ConfigureAwait(False), current)
         End Using
+    End Function
+
+    ''' <summary>From the address that the page of the newest release has: …/releases/tag/v1.2.3</summary>
+    Public Function FromPage(page As Uri, current As Version) As UpdateInfo
+        Dim start = $"https://github.com/{Repo}/releases/tag/v"
+        If Not page.AbsoluteUri.StartsWith(start, StringComparison.OrdinalIgnoreCase) Then Return Nothing
+        Dim t = page.AbsoluteUri.Substring(start.Length), v As Version = Nothing
+        If Not Version.TryParse(t, v) OrElse v <= New Version(current.Major, current.Minor, Math.Max(0, current.Build)) Then Return Nothing
+        Return New UpdateInfo With {.Version = v, .FileUrl = Home & "v" & v.ToString() & "/" & Asset, .SumsUrl = Home & "v" & v.ToString() & "/SHA256SUMS.txt"}
     End Function
 
     Public Function Parse(json As String, current As Version) As UpdateInfo

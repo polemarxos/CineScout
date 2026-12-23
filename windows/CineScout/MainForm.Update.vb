@@ -7,8 +7,11 @@ Partial Public Class MainForm
     ''' <summary>The new program, downloaded and checked, that waits for its turn.</summary>
     Private _ready As String = "", _readyFor As String = "", _afterClose As String = ""
     Private _preparing As Boolean
+    ''' <summary>When it looks again: every half hour, and sooner after a try that did not work. The first look is when the app has opened.</summary>
+    Private _updateLook As Date = Date.Now.AddMinutes(30)
 
     Private Async Function LookForUpdate(asked As Boolean) As Task
+        _updateLook = Date.Now.AddMinutes(30)
         Try
             Using cts As New CancellationTokenSource(30000)
                 _update = Await Updater.CheckAsync(Program.Current, cts.Token)
@@ -28,6 +31,8 @@ Partial Public Class MainForm
             If _update IsNot Nothing AndAlso _set.AutoUpdate Then Dim t = PrepareAsync(_update)
             If asked Then Say(If(_update Is Nothing, L("You have the newest version.", "Έχεις τη νεότερη έκδοση."), bUpdate.Text))
         Catch ex As Exception When TypeOf ex Is Net.Http.HttpRequestException OrElse TypeOf ex Is OperationCanceledException OrElse TypeOf ex Is Text.Json.JsonException
+            _updateLook = Date.Now.AddMinutes(10)
+            DebugLog.Write("update", "check failed: " & ex.Message)
             If asked AndAlso Not _closing Then Say(L("The check for a new version did not work: ", "Ο έλεγχος για νέα έκδοση δεν έγινε: ") & ex.Message, True)
         End Try
     End Function
