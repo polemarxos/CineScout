@@ -650,7 +650,7 @@ Public Class InstallForm
             x.BackColor = Ui.Panel : x.Padding = New Padding(16, 12, 16, 12) : x.Dock = DockStyle.Fill : x.Margin = New Padding(0, 0, If(x Is phone AndAlso tv IsNot Nothing, 12, 0), 12)
         Next
         lMsg.MaximumSize = New Size(600, 0)
-        Dim s = Ui.Stack(both, wide(L("Android asks once whether the browser may install apps: allow it. Then press Connect here. Android 10 or newer.", "Το Android ρωτά μία φορά αν ο browser μπορεί να εγκαθιστά εφαρμογές: επίτρεψέ το. Μετά πάτησε εδώ «Σύνδεση». Android 10 ή νεότερο."), If(tv Is Nothing, 280, 600)), lMsg,
+        Dim s = Ui.Stack(both, wide(L("Android asks once whether the browser may install apps: allow it. Then press Connect here. Android 8 or newer.", "Το Android ρωτά μία φορά αν ο browser μπορεί να εγκαθιστά εφαρμογές: επίτρεψέ το. Μετά πάτησε εδώ «Σύνδεση». Android 8 ή νεότερο."), If(tv Is Nothing, 280, 600)), lMsg,
             Ui.Flow(Ui.Btn(L("Close", "Κλείσιμο"), Sub() Close(), True), Ui.Btn(L("Copy link", "Αντιγραφή συνδέσμου"), Sub()
                                                                                                                               Clipboard.SetText(Updater.Apk)
                                                                                                                               lMsg.ForeColor = Ui.Good : lMsg.Text = L("Copied: ", "Αντιγράφηκε: ") & Updater.Apk

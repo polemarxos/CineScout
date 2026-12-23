@@ -151,7 +151,7 @@ func ownSubs(files []entry, video, season, episode int) (res []int) {
 }
 
 // loadSubs brings the subtitle files in the wanted languages. What did not come before ctx ends is left out.
-func loadSubs(ctx context.Context, t *torrent.Torrent, video *torrent.File, season, episode int, langs []string) []Sub {
+func loadSubs(ctx context.Context, t *torrent.Torrent, video *torrent.File, season, episode int, langs []string, once bool) []Sub {
 	var list []entry
 	at := -1
 	for i, f := range t.Files() {
@@ -181,6 +181,9 @@ func loadSubs(ctx context.Context, t *torrent.Torrent, video *torrent.File, seas
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			if once { // a small storage throws it out later, and must not load it again
+				defer f.SetPriority(types.PiecePriorityNone)
+			}
 			r := f.NewReader()
 			defer r.Close()
 			r.SetReadahead(0)
@@ -227,7 +230,7 @@ func (a *App) subs(rw http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 		defer cancel()
 		q := w.ask.Load()
-		res = append(res, loadSubs(ctx, w.tor.Load(), w.file.Load(), q.Season, q.Episode, splitLangs(r.URL.Query().Get("langs")))...)
+		res = append(res, loadSubs(ctx, w.tor.Load(), w.file.Load(), q.Season, q.Episode, splitLangs(r.URL.Query().Get("langs")), true)...)
 	}
 	reply(rw, 200, map[string]any{"subs": res})
 }

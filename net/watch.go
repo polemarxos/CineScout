@@ -47,6 +47,7 @@ type Watch struct {
 	closers []io.Closer
 	seen    seenAs
 	first   sync.Once
+	room    *room
 }
 
 // seenAs keeps under which address the other people of a torrent see this computer. They say it
@@ -137,16 +138,17 @@ func (w *Watch) addUTP(n Network) {
 	w.client.AddDialer(utpDialer{s})
 }
 
-func newWatch(n Network, dir string, keep bool) (*Watch, error) {
-	w := &Watch{dir: dir}
+// newWatch opens the torrent program. Without a room the files are kept.
+func newWatch(n Network, dir string, r *room) (*Watch, error) {
+	w := &Watch{dir: dir, room: r}
 	c := torrent.NewDefaultClientConfig()
 	c.DataDir = dir
 	var files storage.ClientImplCloser
-	if keep {
+	if files = r; r == nil {
 		// What is on the disk is checked again at every start, so a power cut can't leave a damaged video.
 		files = storage.NewFileWithCompletion(dir, storage.NewMapPieceCompletion())
-		c.DefaultStorage = files
 	}
+	c.DefaultStorage = files
 	c.Logger = log.Default.FilterLevel(log.Disabled)
 	c.Slogger = slog.New(slog.DiscardHandler)
 	c.UploadRateLimiter = rate.NewLimiter(512<<10, 1<<20)
@@ -295,7 +297,8 @@ func (a *App) open(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.stopWatch()
-	w, err := newWatch(a.net, filepath.Join(a.cfg.Data, fmt.Sprintf("w%d", time.Now().UnixNano())), false)
+	dir := filepath.Join(a.cfg.Data, fmt.Sprintf("w%d", time.Now().UnixNano()))
+	w, err := newWatch(a.net, dir, newRoom(dir, q.Free, q.Season, q.Episode))
 	if err != nil {
 		reply(rw, 500, map[string]string{"error": "engine", "detail": err.Error()})
 		return
@@ -353,10 +356,11 @@ func (a *App) open(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := t.Files()[i]
-	if q.Free > 0 && q.Free < f.Length()+200_000_000 {
+	if w.room.tooSmall {
 		bad("space", nil)
 		return
 	}
+	w.room.serve(t)
 	w.ask.Store(&openRequest{Season: q.Season, Episode: q.Episode})
 	w.file.Store(f)
 	logf("watch: %d files, plays one of %d MB", len(list), f.Length()>>20)
@@ -420,7 +424,11 @@ func (w *Watch) index(f *torrent.File) {
 	default:
 		return
 	}
-	if at < 0 || f.Length()-at > 32<<20 {
+	most := int64(32 << 20)
+	if win := w.room.window(); win != nil {
+		most = win.reach
+	}
+	if at < 0 || f.Length()-at > most {
 		return
 	}
 	if _, err := r.Seek(at, io.SeekStart); err != nil {
@@ -475,7 +483,17 @@ func (a *App) video(rw http.ResponseWriter, r *http.Request) {
 	rd.SetContext(r.Context())
 	w.first.Do(func() { logf("watch: the player asks for %s", r.Header.Get("Range")) })
 	rd.SetResponsive()
-	if rd.SetReadaheadFunc(ahead); slowStart {
+	rd.SetReadaheadFunc(ahead)
+	if win := w.room.window(); win != nil {
+		// Where it reads is known here before it waits, so the piece it waits for is not thrown out.
+		start := w.file.Load().Offset()
+		defer win.reading(rd, -1)
+		rd.SetReadaheadFunc(func(c torrent.ReadaheadContext) int64 {
+			win.reading(rd, start+c.CurrentPos)
+			return min(win.reach, ahead(c))
+		})
+	}
+	if slowStart {
 		rd.SetReadahead(48 << 20)
 	}
 	rw.Header().Set("Content-Type", "application/octet-stream")

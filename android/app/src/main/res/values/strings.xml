@@ -94,7 +94,7 @@
     <string name="play_looking">Looking for the video…</string>
     <string name="play_filling">Filling the first part…</string>
     <string name="play_bad">This video can\'t be played.</string>
-    <string name="play_space">Not enough free space on this phone.</string>
+    <string name="play_space">Not enough free space on this device. Watching needs about 160 MB.</string>
     <string name="play_novideo">This torrent has no video for this title.</string>
     <string name="need_episode">Choose season and episode first, then search.</string>
     <string name="go_on">Continue</string>

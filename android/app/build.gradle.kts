@@ -4,15 +4,15 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val appVersion = "1.12.0"
-val appVersionCode = 11200
+val appVersion = "1.13.0"
+val appVersionCode = 11300
 
 android {
     namespace = "com.polemarxos.cinescout"
     compileSdk = 36
     defaultConfig {
         applicationId = "com.polemarxos.cinescout"
-        minSdk = 29
+        minSdk = 26
         targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersion

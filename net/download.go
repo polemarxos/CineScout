@@ -101,7 +101,7 @@ func (a *App) download(j *Job, q addRequest) (string, error) {
 	if err := os.MkdirAll(j.dir, 0o755); err != nil {
 		return "folder", err
 	}
-	w, err := newWatch(a.net, j.dir, true)
+	w, err := newWatch(a.net, j.dir, nil)
 	if err != nil {
 		return "engine", err
 	}
@@ -181,7 +181,7 @@ func (a *App) download(j *Job, q addRequest) (string, error) {
 	ctx, giveUp := context.WithCancel(context.Background())
 	defer giveUp()
 	got := make(chan []Sub, 1)
-	go func() { got <- loadSubs(ctx, t, f, q.Season, q.Episode, splitLangs(q.Subs)) }()
+	go func() { got <- loadSubs(ctx, t, f, q.Season, q.Episode, splitLangs(q.Subs), false) }()
 	logf("download %s: %d files, takes one of %d MB, has %d MB", j.ID, len(list), f.Length()>>20, f.BytesCompleted()>>20)
 	last, at, noted := int64(0), time.Now(), time.Now()
 	for f.BytesCompleted() < f.Length() {

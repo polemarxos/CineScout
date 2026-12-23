@@ -1,3 +1,8 @@
+## 1.13.0
+
+- Movies that are bigger than the free space can be watched, for example 4 GB on an Android TV with 500 MB free. CineScout sees by itself that the movie does not fit and keeps only a part of it around the place you are watching: at most half of the free space, never more than 1 GB. The rest is loaded again if you jump back. It needs about 160 MB free. Works on Windows too.
+- Android 8 and 9, for older TVs. The same CineScout.apk is for phones, tablets and Android TV.
+
 ## 1.12.0
 
 - Subtitles from more places. Files that come inside the torrent are used first, because their timing fits. OpenSubtitles is searched as before, and SubDL too if you put your own free key in Settings. The best match of all is shown by itself, and the Subtitles menu says where each one comes from.

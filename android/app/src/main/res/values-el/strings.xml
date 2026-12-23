@@ -94,7 +94,7 @@
     <string name="play_looking">Αναζήτηση του βίντεο…</string>
     <string name="play_filling">Γεμίζει το πρώτο κομμάτι…</string>
     <string name="play_bad">Αυτό το βίντεο δεν παίζει.</string>
-    <string name="play_space">Δεν υπάρχει αρκετός ελεύθερος χώρος στο κινητό.</string>
+    <string name="play_space">Δεν υπάρχει αρκετός ελεύθερος χώρος στη συσκευή. Η προβολή θέλει περίπου 160 MB.</string>
     <string name="play_novideo">Αυτό το torrent δεν έχει βίντεο για αυτόν τον τίτλο.</string>
     <string name="need_episode">Διάλεξε πρώτα σεζόν και επεισόδιο και κάνε αναζήτηση.</string>
     <string name="go_on">Συνέχεια</string>

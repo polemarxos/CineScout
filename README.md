@@ -30,6 +30,7 @@
 - **Υπότιτλοι** μόνοι τους, πρώτα ελληνικοί και μετά αγγλικοί: από το ίδιο το torrent, το OpenSubtitles και, με δικό σου δωρεάν κλειδί, το SubDL. Ή από δικό σου αρχείο ή zip.
 - **Λίστες:** εξαγωγές από IMDb, Letterboxd και Trakt, οποιοδήποτε CSV με στήλη τίτλου, ή κείμενο με έναν τίτλο ανά γραμμή (`Metropolis (1927)`, `The Lone Ranger S01E03`).
 - **Αναζήτηση** στους indexers σου μόνη της, μόλις ανοίξεις έναν τίτλο. Φαίνεται μόνο ο σωστός τίτλος, με πρώτα την ποιότητα που θέλεις και τα περισσότερα seeds.
+- **Λίγος χώρος;** Όταν μια ταινία δεν χωρά, όπως σε μια Android TV, κρατιέται μόνο το κομμάτι που βλέπεις. Για ταινία 4 GB φτάνουν 500 MB ελεύθερα.
 - **Λήψη** που μένει, με ελληνικούς και αγγλικούς υπότιτλους δίπλα στο βίντεο. Συνεχίζει από εκεί που έμεινε. Στα «Άλλα…» υπάρχει και αποστολή στο πρόγραμμα λήψης του Prowlarr ή άνοιγμα στην εφαρμογή torrent της συσκευής.
 - **Η IP σου φαίνεται** στις Λήψεις και στον player: η διεύθυνση που βλέπουν πραγματικά οι άλλοι στο torrent.
 - **Δίκτυο:** όλα μόνο από μία διεπαφή δικτύου (Windows) ή μόνο μέσω WireGuard (Windows και Android).
@@ -107,6 +108,7 @@ See what is popular or load your own list, and CineScout looks up every movie an
 - **Subtitles** load by themselves, Greek first and then English: from the torrent itself, OpenSubtitles and, with your own free key, SubDL. Or from your own file or zip.
 - **Lists:** IMDb, Letterboxd and Trakt exports, any CSV with a title column, or text with one title per line.
 - **Search** on your indexers starts by itself when you open a title. Only the right title is shown, your preferred quality and most seeders first.
+- **Little space?** When a movie does not fit, as on an Android TV, only the part you are watching is kept. 500 MB free are enough for a 4 GB movie.
 - **Download** to keep, with Greek and English subtitles next to the video. It goes on from where it stopped. Under More… you can also send it to Prowlarr's download client or open it in the torrent app of the device.
 - **Your IP is visible** in Downloads and in the player: the address that the others in the torrent really see.
 - **Network:** send everything through one network interface (Windows) or only through WireGuard running inside the app (Windows and Android), DNS and the portable Prowlarr's searches included. If it is down, nothing is sent. Your download client, the browser and a Prowlarr on another computer are not covered.
@@ -132,7 +134,7 @@ dotnet test windows/tests/CineScout.Tests      # PROWLARR_LIVE=1 also runs a rea
 cd android && ./gradlew testDebugUnitTest lintDebug assembleRelease
 ```
 
-Needs .NET 10, Go, JDK 17, the Android SDK and NDK r27. Windows 10/11 x64, Android 10 or newer.
+Needs .NET 10, Go, JDK 17, the Android SDK and NDK r27. Windows 10/11 x64, Android 8 or newer.
 
 ## Credits
 

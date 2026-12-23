@@ -287,7 +287,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [29, 35]
+        api: [26, 29, 35]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
