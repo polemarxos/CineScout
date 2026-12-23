@@ -249,19 +249,26 @@ Public Class DownloadManager
             If Not File.Exists(d.File) Then d.SubtitleTries = 6 : Return
             Using cts As New CancellationTokenSource(45000)
                 Dim name = Function(lang As String) Path.Combine(Path.GetDirectoryName(d.File), Path.GetFileNameWithoutExtension(d.File) & "." & Languages.Ext(lang))
+                Dim failed As Exception = Nothing
                 Dim missing = Catalog.SubtitleLanguages.Where(Function(l) Not d.Subtitles.Any(Function(f) f.StartsWith(name(l) & ".", StringComparison.OrdinalIgnoreCase))).ToList()
                 Dim all = If(missing.Count = 0, New List(Of SubtitleTrack), Await Catalog.SubtitlesAsync(d.Item, d.Release, cts.Token))
                 For Each lang In missing
                     If File.Exists(name(lang) & ".srt") Then d.Subtitles.Add(name(lang) & ".srt") : Continue For
                     ' A broken file of one site is no reason to go without: the next best is tried.
+                    Dim problem As Exception = Nothing
                     For Each s In all.Where(Function(x) x.Language = lang).Take(3)
                         Try
                             d.Subtitles.Add(Await Catalog.SaveSubtitleAsync(s, name(lang), cts.Token))
+                            problem = Nothing
                             Exit For
-                        Catch ex As IOException
+                        Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is HttpRequestException
+                            problem = ex
                         End Try
                     Next
+                    If problem IsNot Nothing Then failed = problem
                 Next
+                ' They exist but did not come: asked for again later.
+                If failed IsNot Nothing Then Throw New IOException(failed.Message, failed)
                 d.SubtitleTries = 6
             End Using
         Catch ex As Exception When TypeOf ex Is HttpRequestException OrElse TypeOf ex Is OperationCanceledException OrElse TypeOf ex Is Text.Json.JsonException OrElse TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException

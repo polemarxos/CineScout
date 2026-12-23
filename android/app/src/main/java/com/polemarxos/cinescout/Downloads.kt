@@ -205,6 +205,7 @@ object Downloads {
         val d = items.firstOrNull { pendingSubs(it) && it.nextTry < System.currentTimeMillis() } ?: return
         val video = File(d.file)
         val got = d.subs.toMutableList()
+        var failed = false // they exist but did not come: asked for again later
         val ok = try {
             if (withContext(Dispatchers.IO) { video.exists() }) {
                 fun base(l: String) = File(video.parentFile, video.nameWithoutExtension + "." + Languages.ext(l))
@@ -214,10 +215,12 @@ object Downloads {
                     val f = File(base(l).path + ".srt")
                     if (withContext(Dispatchers.IO) { f.exists() }) { got += f.path; continue }
                     // A broken file of one site is no reason to go without: the next best is tried.
-                    for (s in all.filter { it.lang == l }.take(3)) try { got += Catalog.save(s, base(l)).path; break } catch (_: IOException) { }
+                    val some = all.filter { it.lang == l }.take(3)
+                    val file = some.firstNotNullOfOrNull { s -> try { Catalog.save(s, base(l)).path } catch (_: IOException) { null } }
+                    if (file != null) got += file else if (some.isNotEmpty()) failed = true
                 }
             }
-            true
+            !failed
         } catch (_: IOException) { false } catch (_: JSONException) { false }
         DebugLog.write("download", "${d.id}: ${got.size} subtitles, looked up $ok")
         set(d.id) { it.copy(subs = got, tries = if (ok) 6 else it.tries + 1, nextTry = System.currentTimeMillis() + 20_000L * (it.tries + 1)) }

@@ -38,7 +38,7 @@ class DeviceTest {
 
     /** The real way of a download: the engine writes into Download/CineScout, the app names it and saves the subtitles. */
     @Test fun downloadsAreKept() = runBlocking {
-        if (android.os.Build.VERSION.SDK_INT < 30) InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(app.packageName, android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        if (android.os.Build.VERSION.SDK_INT < 30) InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("pm grant ${app.packageName} ${android.Manifest.permission.WRITE_EXTERNAL_STORAGE}").use { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes() }
         val video = ByteArray(3_000_000).also { java.util.Random(5).nextBytes(it) }
         val piece = 262144
         val sha = java.security.MessageDigest.getInstance("SHA-1")
