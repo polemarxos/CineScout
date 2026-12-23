@@ -78,7 +78,7 @@ Partial Public Class PlayerForm
         AddHandler seek.MouseDown, Sub() _dragging = True
         AddHandler seek.MouseUp, Sub()
                                      _dragging = False
-                                     If _player IsNot Nothing AndAlso _player.Length > 0 Then _player.Time = CLng(seek.Value / 1000.0 * _player.Length)
+                                     If _player IsNot Nothing AndAlso _player.Length > 0 Then DebugLog.Write("player", $"jump from {_player.Time \ 1000} s to {CLng(seek.Value / 1000.0 * _player.Length) \ 1000} s") : _player.Time = CLng(seek.Value / 1000.0 * _player.Length)
                                  End Sub
         AddHandler vol.ValueChanged, Sub() If _player IsNot Nothing Then _player.Volume = vol.Value
         AddHandler view.DoubleClick, Sub() FullScreen()
@@ -219,13 +219,27 @@ Partial Public Class PlayerForm
     End Function
 
     Private _waits As Boolean
+    ''' <summary>Once for each time that the picture stands still, the engine is told to collect more before it goes on.</summary>
+    Private _toldStill As Boolean
+
+    ''' <summary>Pictures that came too late to be shown: then it is the computer that can't keep up, not the network.</summary>
+    Private Function Pictures() As String
+        If _player Is Nothing Then Return ""
+        Using m = _player.Media
+            If m Is Nothing Then Return ""
+            Dim s = m.Statistics
+            Return $", pictures shown {s.DisplayedPictures}, lost {s.LostPictures}"
+        End Using
+    End Function
 
     Private Async Sub OnTick(o As Object, e As EventArgs)
         If _closing Then Return
         If Not _asking AndAlso _local = "" Then
             _asking = True
             Try
-                _stats = Await NetEngine.StatsAsync(_cts.Token)
+                Dim still = _waits AndAlso Not _toldStill
+                _stats = Await NetEngine.StatsAsync(_cts.Token, _len \ 1000, still)
+                _toldStill = _waits AndAlso (_toldStill OrElse still)
             Catch ex As Exception When TypeOf ex Is Net.Http.HttpRequestException OrElse TypeOf ex Is OperationCanceledException OrElse TypeOf ex Is NetException
             End Try
             _asking = False
@@ -297,7 +311,7 @@ Partial Public Class PlayerForm
     End Sub
 
     Private Sub Jump(seconds As Integer)
-        If _player IsNot Nothing AndAlso _player.Length > 0 Then _player.Time = Math.Clamp(_player.Time + seconds * 1000L, 0, _player.Length - 1000)
+        If _player IsNot Nothing AndAlso _player.Length > 0 Then DebugLog.Write("player", $"jump of {seconds} s at {_player.Time \ 1000} s") : _player.Time = Math.Clamp(_player.Time + seconds * 1000L, 0, _player.Length - 1000)
     End Sub
 
     Private Sub FullScreen()
@@ -458,7 +472,7 @@ Partial Public Class PlayerForm
         MyBase.OnFormClosing(e)
         If _closing Then Return
         _closing = True : e.Cancel = True
-        DebugLog.Write("player", $"closed at {_at \ 1000} of {_len \ 1000} s, {_stats.Peers} peers, {_stats.Percent}% here")
+        DebugLog.Write("player", $"closed at {_at \ 1000} of {_len \ 1000} s, {_stats.Peers} peers, {_stats.Percent}% here{Pictures()}")
         tick.Stop() : hover.Stop() : PointerHidden(False) : _cts.Cancel() : Hide()
         Dim p = _player
         If p IsNot Nothing Then

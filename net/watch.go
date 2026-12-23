@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -49,6 +50,8 @@ type Watch struct {
 	first   sync.Once
 	room    *room
 	pausing atomic.Bool
+	still   atomic.Bool  // the picture stands still, so more is collected before it goes on
+	length  atomic.Int64 // seconds, 0 while unknown
 	speedy  *rate.Limiter
 }
 
@@ -401,6 +404,14 @@ func (a *App) current() *Watch {
 }
 
 func (a *App) stats(rw http.ResponseWriter, r *http.Request) {
+	if w := a.current(); w != nil {
+		if n, _ := strconv.ParseInt(r.URL.Query().Get("length"), 10, 64); n > 0 {
+			w.length.Store(n)
+		}
+		if r.URL.Query().Get("still") == "1" {
+			w.still.Store(true)
+		}
+	}
 	res := map[string]any{"speed": 0, "peers": 0, "percent": 0, "file": "", "seen": "", "seenBy": 0, "known": 0, "got": 0, "full": false}
 	if w := a.current(); w != nil {
 		res["full"] = w.room != nil && w.room.full.Load()
@@ -523,5 +534,20 @@ func (a *App) video(rw http.ResponseWriter, r *http.Request) {
 		rd.SetReadahead(48 << 20)
 	}
 	rw.Header().Set("Content-Type", "application/octet-stream")
-	http.ServeContent(rw, r, "", time.Time{}, rd)
+	if slowStart {
+		http.ServeContent(rw, r, "", time.Time{}, rd)
+		return
+	}
+	http.ServeContent(rw, r, "", time.Time{}, &store{r: rd, ctx: r.Context(), set: rd.SetContext, now: time.Now, rate: w.rate, still: &w.still, longest: 30 * time.Second})
+}
+
+// rate is how many bytes a second of the video has. Until the app knows the length, a usual one is taken.
+func (w *Watch) rate() int64 {
+	secs := w.length.Load()
+	if secs <= 0 {
+		if secs = 6000; w.room != nil && w.room.season > 0 {
+			secs = 2700
+		}
+	}
+	return max(w.file.Load().Length()/secs, 1)
 }

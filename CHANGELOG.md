@@ -1,3 +1,9 @@
+## 1.13.2
+
+- Watching freezes less. The video used to start with the first few seconds it got, while people were still connecting, and then it stood still. Now some seconds of video are collected first: about 6 with a quick torrent, up to 25 with a slow one. A slow torrent therefore starts a little later. The same happens after a jump.
+- When the picture stands still all the same, enough is collected before it goes on, instead of stopping again a moment later.
+- The debug log notes jumps and, on Windows, pictures that the computer was too slow to show.
+
 ## 1.13.1
 
 - Android TV: watching no longer fills the storage. The first movie after installing could be loaded whole, although it did not fit, because the free space was not known yet; then the TV warned about its storage and the movie stopped. The space is now measured again right before the movie starts, taken at once, and with little space only about 160 MB are used.

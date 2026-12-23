@@ -290,8 +290,8 @@ Public Module NetEngine
             Where(Function(a) a.Address.AddressFamily = AddressFamily.InterNetwork).Select(Function(a) a.Address.ToString()).ToList()
     End Function
 
-    Public Async Function StatsAsync(ct As CancellationToken) As Task(Of (Speed As Long, Peers As Integer, Percent As Integer, File As String, Known As Integer, Got As Long))
-        Dim n = Await CallAsync(HttpMethod.Get, "/stats", Nothing, ct).ConfigureAwait(False)
+    Public Async Function StatsAsync(ct As CancellationToken, Optional length As Long = 0, Optional still As Boolean = False) As Task(Of (Speed As Long, Peers As Integer, Percent As Integer, File As String, Known As Integer, Got As Long))
+        Dim n = Await CallAsync(HttpMethod.Get, $"/stats?length={length}&still={If(still, 1, 0)}", Nothing, ct).ConfigureAwait(False)
         Return (n("speed").GetValue(Of Long)(), n("peers").GetValue(Of Integer)(), n("percent").GetValue(Of Integer)(), n("file").ToString(), n("known").GetValue(Of Integer)(), n("got").GetValue(Of Long)())
     End Function
 

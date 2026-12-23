@@ -161,7 +161,7 @@ object NetEngine {
     }
 
     /** Speed in bytes, connections, percent of the video that is here. */
-    suspend fun stats(): Stats = call("GET", "/stats").let { Stats(it.optInt("speed"), it.optInt("peers"), it.optInt("percent"), it.optInt("known"), it.optLong("got"), it.optBoolean("full")) }
+    suspend fun stats(length: Long = 0, still: Boolean = false): Stats = call("GET", "/stats?length=$length&still=${if (still) 1 else 0}").let { Stats(it.optInt("speed"), it.optInt("peers"), it.optInt("percent"), it.optInt("known"), it.optLong("got"), it.optBoolean("full")) }
 
     /** Stops the torrent and deletes its files. Blocks: not for the main thread. */
     fun stopWatching(id: String) {

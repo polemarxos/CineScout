@@ -103,7 +103,7 @@ class PlayerActivity : ComponentActivity() {
         lifecycleScope.launch {
             while (true) {
                 delay(1000)
-                if (req.target != null) try { if (name.isNotEmpty() || time <= 0) stats = NetEngine.stats() } catch (_: IOException) { }
+                if (req.target != null) try { if (name.isNotEmpty() || time <= 0) { val tell = still; still = false; stats = NetEngine.stats(lastLength / 1000, tell) } } catch (_: IOException) { }
             }
         }
     }
@@ -135,6 +135,8 @@ class PlayerActivity : ComponentActivity() {
     private val choices by lazy { Choices(this) }
     private var tv by mutableStateOf<Tv?>(null)
     private val tvs = mutableStateListOf<Tv>()
+    /** The picture just stopped: the engine is told once, and collects more before it goes on. */
+    @Volatile private var still = false
     private var multicast: WifiManager.MulticastLock? = null
     private var switching = false
 
@@ -311,7 +313,7 @@ Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(),
                 if (time != at || !playing || time <= 0 || error != null) {
                     if (waits) DebugLog.write("player", "picture stood still for ${(now - since) / 1000} s at ${at / 1000} s, now ${time / 1000} s, ${speed()}")
                     at = time; since = now; waits = false
-                } else if (now - since > 1500) waits = true
+                } else if (now - since > 1500) { if (!waits) still = true; waits = true }
             }
         }
         if (lookMenu) Look { lookMenu = false }
@@ -401,7 +403,7 @@ Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(),
     @Composable
     private fun Pick(t: String, on: Boolean, go: () -> Unit) = DropdownMenuItem({ Text(t, maxLines = 2) }, go, trailingIcon = if (on) ({ Icon(Icons.Default.Check, null) }) else null)
 
-    private fun jump(s: Int) { val p = player ?: return; if (length > 0) p.time = (p.time + s * 1000L).coerceIn(0, length - 1000) }
+    private fun jump(s: Int) { val p = player ?: return; if (length > 0) DebugLog.write("player", "jump of $s s at ${time / 1000} s"); if (length > 0) p.time = (p.time + s * 1000L).coerceIn(0, length - 1000) }
 
     private fun speed() = String.format(Locale.ROOT, "%.1f MB/s", stats.speed / 1048576.0) + " · " + getString(R.string.peers, stats.peers)
 
