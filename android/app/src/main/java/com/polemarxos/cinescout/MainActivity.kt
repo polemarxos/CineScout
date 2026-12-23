@@ -148,6 +148,8 @@ fun App(m: AppModel, pending: String? = null, toDownloads: Int = 0, setPending: 
         }
         m.offer?.let { c -> if (pending == null) AlertDialog({ m.offer = null }, title = { Text(stringResource(if (c.sync > 0) R.string.fi_offer else R.string.fi_moved)) }, text = { Text(if (c.sync > 0) stringResource(R.string.fi_offer_text, c.name, c.address) else stringResource(R.string.fi_moved_text, c.address)) },
             confirmButton = { TextButton({ m.join(c) }) { Text(stringResource(R.string.connect)) } }, dismissButton = { TextButton({ m.offer = null }) { Text(stringResource(R.string.not_now)) } }) }
+        m.closed?.let { c -> if (pending == null && m.offer == null && m.server == null) AlertDialog({ m.closed = null }, title = { Text(stringResource(R.string.fi_closed)) }, text = { Text(stringResource(R.string.fi_closed_text, c.address)) },
+            confirmButton = { TextButton({ m.closed = null }) { Text(stringResource(R.string.gu_close)) } }) }
         if (m.coding) CodeDialog(m)
         m.digits?.let { d -> AlertDialog({ }, title = { Text(if (d.isEmpty()) stringResource(R.string.connecting) else d.take(3) + " " + d.drop(3), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.displaySmall) }, text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) { Text(stringResource(R.string.fi_digits)); LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 16.dp)) }

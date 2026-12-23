@@ -73,6 +73,7 @@ Partial Public Class MainForm
         _ticks += 1
         If _ticks Mod 4320 = 0 AndAlso Not _closing Then Await LookForUpdate(False) ' every six hours
         If _ticks Mod 6 = 0 Then ShowAddress() : UpdateUnseen()
+        If _ticks Mod 2 = 0 Then Await NoteBlocksAsync()
         If Not _closing AndAlso NetEngine.Running AndAlso Not _set.ServerOnly Then Await LookForEpisodesAsync()
         If _ticks Mod 6 = 0 AndAlso Not _closing Then Await HealAsync()
     End Sub

@@ -96,11 +96,11 @@ object Finder {
      * Calls into the home network. When nobody answers (some routers don't pass such calls on), it knocks on every
      * address of the home, where it also sees a Prowlarr without CineScout.
      */
-    suspend fun find(key: String, extra: List<InetAddress> = emptyList()): List<Computer> {
+    suspend fun find(key: String, extra: List<InetAddress> = emptyList(), knocks: Boolean = true): List<Computer> {
         val mine = addresses()
         DebugLog.write("home", "looking for the computer from ${mine.joinToString { it.first.hostAddress ?: "?" }}, VPN ${Lan.vpn()}")
         val called = runInterruptible(Dispatchers.IO) { call(key, mine.mapNotNull { it.second } + extra) }
-        val all = called.ifEmpty { knock(key, mine.map { it.first }) }
+        val all = called.ifEmpty { if (knocks) knock(key, mine.map { it.first }) else emptyList() }
         DebugLog.write("home", "found " + if (all.isEmpty()) "nothing" else all.joinToString { "${it.name} at ${it.address}, Prowlarr ${it.server}, sync ${it.sync}, ours ${it.trusted}" })
         return all.sortedByDescending { it.trusted }
     }

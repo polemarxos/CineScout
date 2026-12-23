@@ -172,10 +172,11 @@ Public Class ServerForm
     Private Async Function ShowFireAsync() As Task
         Dim closed = _set.LanOn AndAlso _srv.IsInstalled AndAlso Not Await Firewall.IsOpenAsync()
         Dim cafe = _set.LanOn AndAlso _srv.IsInstalled AndAlso Not closed AndAlso Await Firewall.IsPublicAsync()
+        Dim blocks = If(_set.LanOn AndAlso _srv.IsInstalled, Firewall.Blocks(), New List(Of String))
         If IsDisposed Then Return
-        lFire.Text = If(closed, L("The Windows firewall may keep your phone and TV out.", "Το τείχος προστασίας των Windows ίσως δεν αφήνει το κινητό και την τηλεόραση."),
-            L("Windows treats this network as Public, so other devices are kept out. If it is your home, set it to Private: Settings, Network & internet, Properties.", "Τα Windows θεωρούν αυτό το δίκτυο Δημόσιο και κρατούν έξω τις άλλες συσκευές. Αν είναι του σπιτιού σου, κάνε το Ιδιωτικό: Ρυθμίσεις, Δίκτυο και Internet, Ιδιότητες."))
-        lFire.Visible = closed OrElse cafe : bFire.Visible = closed
+        lFire.Text = If(blocks.Count > 0, Firewall.BlockText(blocks), If(closed, L("The Windows firewall may keep your phone and TV out.", "Το τείχος προστασίας των Windows ίσως δεν αφήνει το κινητό και την τηλεόραση."),
+            L("Windows treats this network as Public, so other devices are kept out. If it is your home, set it to Private: Settings, Network & internet, Properties.", "Τα Windows θεωρούν αυτό το δίκτυο Δημόσιο και κρατούν έξω τις άλλες συσκευές. Αν είναι του σπιτιού σου, κάνε το Ιδιωτικό: Ρυθμίσεις, Δίκτυο και Internet, Ιδιότητες.")))
+        lFire.Visible = closed OrElse cafe OrElse blocks.Count > 0 : bFire.Visible = closed OrElse blocks.Count > 0
     End Function
 
     Private Async Sub FireClick(o As Object, e As EventArgs)
@@ -553,6 +554,8 @@ Public Class ConnectForm
         s.Padding = New Padding(18)
         Controls.Add(s)
         If _sync IsNot Nothing Then AddHandler _sync.Joined, AddressOf Joined
+        Dim blocks = Firewall.Blocks()
+        If blocks.Count > 0 Then lMsg.ForeColor = Ui.Tan : lMsg.Text = Firewall.BlockText(blocks)
         NewCode()
         Ui.Fit(Me, s)
         AddHandler _timer.Tick, Sub() Tell()
@@ -607,7 +610,11 @@ Public Class ConnectForm
     Friend Shared Async Sub Allow(owner As Form, lMsg As Label)
         If MessageBox.Show(owner, L("Let devices of your home network reach CineScout and Prowlarr through the Windows firewall? Windows will ask for your permission.", "Να επιτρέπεται στις συσκευές του σπιτιού να βρίσκουν το CineScout και το Prowlarr μέσα από το τείχος προστασίας; Τα Windows θα ζητήσουν την άδειά σου."), "CineScout", MessageBoxButtons.YesNo, MessageBoxIcon.Question) <> DialogResult.Yes Then Return
         Dim ok = Await Firewall.OpenAsync(), cafe = Await Firewall.IsPublicAsync()
+        ' Some firewall programs put their rule back at once.
+        If ok Then Await Task.Delay(2500)
         If owner.IsDisposed Then Return
+        Dim blocks = Firewall.Blocks()
+        If blocks.Count > 0 Then lMsg.ForeColor = Ui.Tan : lMsg.Text = Firewall.BlockText(blocks) : Return
         lMsg.ForeColor = If(ok AndAlso Not cafe, Ui.Good, Ui.Tan)
         lMsg.Text = If(Not ok, L("The firewall was not changed.", "Το τείχος προστασίας δεν άλλαξε."), If(cafe, L("Allowed, but Windows treats this network as Public. If it is your home, set it to Private in the network settings of Windows.", "Επιτράπηκε, αλλά τα Windows θεωρούν αυτό το δίκτυο Δημόσιο. Αν είναι του σπιτιού σου, κάνε το Ιδιωτικό στις ρυθμίσεις δικτύου των Windows."),
             L("Allowed. Try again on the device.", "Επιτράπηκε. Δοκίμασε ξανά στη συσκευή.")))

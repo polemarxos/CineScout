@@ -216,6 +216,13 @@ jobs:
           }
           $keep | Set-Content "$app\data\cinescout.json"
           Start-Process "$app\CineScout.exe"; Start-Sleep 20
+          # a rule that keeps phones out, as a firewall program or "Cancel" in Windows' question leaves it
+          Check (-not (Select-String -Quiet 'are blocked by' "$app\data\logs\cinescout.log")) 'no rule blocks'
+          netsh advfirewall firewall add rule name="Keeps phones out" dir=in action=block program="$app\CineScout.exe" | Out-Null
+          foreach ($i in 1..45) { Start-Sleep 2; if (Select-String -Quiet 'are blocked by: Keeps phones out' "$app\data\logs\cinescout.log") { break } }
+          Check (Select-String -Quiet 'are blocked by: Keeps phones out' "$app\data\logs\cinescout.log") 'a rule that blocks is noticed'
+          netsh advfirewall firewall delete rule name=all dir=in program="$app\CineScout.exe" | Out-Null
+          Check ($LASTEXITCODE -eq 0) 'and can be taken away by its program'
           # the Setup once more over the running program: as when somebody installs a newer one by hand
           Run-Setup $setup '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER'
           Check (-not (Get-Process CineScout, cinescout-net, Prowlarr* -ErrorAction SilentlyContinue)) 'the Setup ended the running programs'

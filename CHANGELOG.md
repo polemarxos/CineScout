@@ -1,3 +1,9 @@
+## 1.13.1
+
+- Android: the question "Is this your computer?" comes reliably. The app looked for the computer only once, when it opened. Now it goes on looking until it finds it, also when the Wi-Fi connects late or CineScout is opened on the computer afterwards.
+- When Prowlarr answers on the computer but CineScout does not, the app says what to do: open CineScout there, or let this device through the firewall.
+- Windows: CineScout notices when a firewall rule keeps your phone and TV out, and names the rule. Such a rule can appear after an update, because some firewall programs block a program whose file changed. **Connect Android → It doesn't connect** removes it, and says so if another program puts it back.
+
 ## 1.13.0
 
 - Movies that are bigger than the free space can be watched, for example 4 GB on an Android TV with 500 MB free. CineScout sees by itself that the movie does not fit and keeps only a part of it around the place you are watching: at most half of the free space, never more than 1 GB. The rest is loaded again if you jump back. It needs about 160 MB free. Works on Windows too.

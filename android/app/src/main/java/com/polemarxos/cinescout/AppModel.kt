@@ -156,7 +156,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         seen++; awake = true
         if (offline) return
         syncSoon(300)
-        if (server == null && !offered && Lan.home()) { offered = true; look(true) }
+        lookByItself()
         EpisodeWorker.plan(getApplication(), choices.alerts); UpdateWorker.plan(ctx, choices.autoUpdate)
         if (link == Link.ERROR) connect() else moved(0)
         if (wallError && wall.isEmpty()) loadWall(true)
@@ -194,14 +194,40 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private var followed = 0L
     private var offered = false
 
-    fun look(quiet: Boolean = false) {
+    /** A Prowlarr answers, but CineScout is not open on that computer, so there is nobody who could hand over the settings. */
+    var closed by mutableStateOf<Computer?>(null)
+    private var told = false
+    private var seeking: Job? = null
+
+    /**
+     * Without a server the app keeps looking while it is open, until a computer was offered. One try is not enough: the Wi-Fi may
+     * still connect, or CineScout is opened on the computer only afterwards. Every address is asked only now and then.
+     */
+    private fun lookByItself() {
+        if (server != null || offered || seeking?.isActive == true) return
+        seeking = viewModelScope.launch {
+            var n = 0
+            while (awake && server == null && !offered) {
+                if (Lan.home() && !finding && !coding && digits == null) {
+                    val l = Finder.find(peer?.key ?: "", knocks = n % 4 == 0)
+                    if (!awake || server != null || digits != null || coding) { delay(3000); continue }
+                    val c = l.firstOrNull { it.sync > 0 }
+                    if (c != null) { offered = true; closed = null; computers.clear(); computers.addAll(l); offer = c }
+                    else if (!told) l.firstOrNull { it.server > 0 }?.let { told = true; closed = it }
+                    n++
+                }
+                delay(if (n < 8) 6_000 else 30_000)
+            }
+        }
+    }
+
+    fun look() {
         if (finding || offline) return
         finding = true
         viewModelScope.launch {
             try {
                 val l = Finder.find(peer?.key ?: "")
                 computers.clear(); computers.addAll(l)
-                if (quiet && server == null) offer = l.firstOrNull { it.sync > 0 }
             } finally { finding = false; searched = true }
         }
     }
@@ -264,7 +290,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     if (srv != null) connect(srv)
                     message = text(R.string.fi_yes, c.name)
                 }
-            } catch (e: CancellationException) { throw e } catch (_: PairBusy) { message = text(R.string.fi_busy) } catch (e: IOException) { DebugLog.error("home", "connecting to ${c.address}", e); message = text(R.string.fi_failed) } finally { if (turn == pairTurn) digits = null }
+            } catch (e: CancellationException) { throw e } catch (_: PairBusy) { message = text(R.string.fi_busy) } catch (e: IOException) { DebugLog.error("home", "connecting to ${c.address}", e); message = text(R.string.fi_failed); offered = false; lookByItself() } finally { if (turn == pairTurn) digits = null }
         }
     }
 

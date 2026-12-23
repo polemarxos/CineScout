@@ -969,4 +969,18 @@ Public Class CoreTests
         Assert.Equal("A1", Catalog.NextEpisode(l, Function(s, e) s = 1, Date.UtcNow).Title)
         Assert.Empty(Catalog.ParseEpisodes("{""meta"":{}}"))
     End Sub
+
+    <Fact>
+    Public Sub FirewallRulesThatBlock()
+        Dim me1 = {"C:\Apps\CineScout\CineScout.exe"}, app = "App=c:\apps\cinescout\cinescout.exe|"
+        Dim one = Function(t As String) String.Join(",", FirewallRules.Blocking({"v2.33|" & t}, me1))
+        Assert.Equal("Mine", one("Action=Block|Active=TRUE|Dir=In|" & app & "Name=Mine|EmbedCtxt=x|"))
+        Assert.Equal("Mine", one("Action=Block|Active=TRUE|Dir=In|Protocol=17|Profile=Private|Profile=Public|" & app & "Name=Mine|"))
+        Assert.Equal("c:\apps\cinescout\cinescout.exe", one("Action=Block|Active=TRUE|Dir=In|" & app & "Name=@x.dll,-1|"))
+        For Each t In {"Action=Allow|Active=TRUE|Dir=In|" & app, "Action=Block|Active=FALSE|Dir=In|" & app, "Action=Block|Active=TRUE|Dir=Out|" & app, "Action=Block|Active=TRUE|Dir=In|Profile=Public|" & app,
+                       "Action=Block|Active=TRUE|Dir=In|RA4=192.168.1.50|" & app, "Action=Block|Active=TRUE|Dir=In|LPort=80|" & app, "Action=Block|Active=TRUE|Dir=In|App=C:\Other\CineScout.exe|", "Action=Block|Active=TRUE|Dir=In|", "", "|=|"}
+            Assert.Equal("", one(t & "Name=Mine|"))
+        Next
+        Assert.Single(FirewallRules.Blocking({"Action=Block|Active=TRUE|Dir=In|Protocol=6|" & app & "Name=A|", "Action=Block|Active=TRUE|Dir=In|Protocol=17|" & app & "Name=A|"}, me1))
+    End Sub
 End Class

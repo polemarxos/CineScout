@@ -1,4 +1,5 @@
 Imports System.ComponentModel
+Imports Microsoft.Win32
 
 ''' <summary>
 ''' The Windows firewall in front of this folder's programs. Without a rule, phones and TVs can't reach them.
@@ -47,6 +48,28 @@ Public Module Firewall
         End Get
     End Property
 
+    ''' <summary>The rules that keep other devices out of CineScout or its Prowlarr, although ours lets them in. Needs no administrator rights.</summary>
+    Public Function Blocks() As List(Of String)
+        Try
+            Using k = Registry.LocalMachine.OpenSubKey("SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules")
+                If k Is Nothing Then Return New List(Of String)
+                Return FirewallRules.Blocking(k.GetValueNames().Select(Function(n) TryCast(k.GetValue(n), String)).Where(Function(x) x IsNot Nothing), Programs)
+            End Using
+        Catch ex As Exception When TypeOf ex Is Security.SecurityException OrElse TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException
+            Return New List(Of String)
+        End Try
+    End Function
+
+    ''' <summary>What to tell the person about such rules.</summary>
+    Public Function BlockText(rules As List(Of String)) As String
+        Dim n = String.Join(", ", rules.Take(3))
+        If rules.Any(Function(r) r.StartsWith("VBFW", StringComparison.Ordinal)) Then
+            Return L("Simple Firewall keeps your phone and TV out of CineScout. It blocks a program after its file changed, for example with an update. Open Simple Firewall, search for CineScout under Rules, select the blocked ones and press Allow selected.",
+                     "Το Simple Firewall κρατά το κινητό και την τηλεόραση έξω από το CineScout. Αποκλείει ένα πρόγραμμα όταν αλλάξει το αρχείο του, για παράδειγμα με ενημέρωση. Άνοιξε το Simple Firewall, ψάξε CineScout στους Κανόνες, επίλεξε όσους αποκλείονται και πάτησε «Να επιτρέπονται».")
+        End If
+        Return L("A rule of the Windows firewall keeps your phone and TV out: ", "Ένας κανόνας στο τείχος προστασίας των Windows κρατά έξω το κινητό και την τηλεόραση: ") & n
+    End Function
+
     ''' <summary>Windows treats this network as a café: then the rule for the home does not count.</summary>
     Public Async Function IsPublicAsync() As Task(Of Boolean)
         Dim r = Await RunAsync("powershell.exe", "-NoProfile -NonInteractive -Command ""(Get-NetConnectionProfile | Where-Object IPv4Connectivity -eq Internet).NetworkCategory -join ','""")
@@ -58,7 +81,7 @@ Public Module Firewall
         Dim cmd As New List(Of String) From {$"netsh advfirewall firewall delete rule name=""{RuleName}""", "netsh advfirewall firewall delete rule name=""CineScout Prowlarr"""}
         For Each p In Programs
             ' Pressing Cancel in an earlier question of Windows leaves a rule that blocks, and that one would win.
-            cmd.Add($"netsh advfirewall firewall delete rule name=all program=""{p}""")
+            cmd.Add($"netsh advfirewall firewall delete rule name=all dir=in program=""{p}""")
         Next
         For Each p In Programs
             cmd.Add($"netsh advfirewall firewall add rule name=""{RuleName}"" dir=in action=allow program=""{p}"" profile=private,domain remoteip=localsubnet,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16")

@@ -53,6 +53,20 @@ Partial Public Class MainForm
     End Function
 
     ''' <summary>Notes a new address from the router. Phones find it by themselves.</summary>
+    Private _blocks As String = ""
+    Private _blocksLook As Date
+
+    ''' <summary>Once a minute: does a rule of the firewall keep the devices of the home out? It is said once, when it begins.</summary>
+    Private Async Function NoteBlocksAsync() As Task
+        If _demo OrElse _sync Is Nothing OrElse Date.Now < _blocksLook Then Return
+        _blocksLook = Date.Now.AddMinutes(1)
+        Dim l1 = Await Task.Run(AddressOf Firewall.Blocks), t = String.Join(", ", l1)
+        If _closing OrElse t = _blocks Then Return
+        _blocks = t
+        DebugLog.Write("firewall", If(t = "", "nothing blocks the devices of the home any more", "the devices of the home are blocked by: " & t))
+        If t <> "" Then Say(Firewall.BlockText(l1), True)
+    End Function
+
     Private Sub ShowAddress()
         Dim a = Home.Address()
         If a = _address Then Return
@@ -131,7 +145,7 @@ Partial Public Class MainForm
         t.AppendLine($"prowlarr network {_set.SrvNet} {_set.SrvCard} · own {ServerNet.Own} runs {ServerNet.Running} · {ServerNetText()}")
         t.AppendLine($"server only {_set.ServerOnly} · with Windows {_set.WithWindows} · window {Visible} · from outside {If(_server.IsInstalled, OutsideForm.Current(_set, _server, _set.SyncPort).Server, "")}")
         t.AppendLine($"home address {Home.Address()} · open to the home {_set.LanOn} · sync {_set.SyncOn} port {_set.SyncPort} last {_set.LastSync} · search answer {_beacon IsNot Nothing}")
-        t.AppendLine($"firewall rule {Await Firewall.IsOpenAsync()} · network is public {Await Firewall.IsPublicAsync()}")
+        t.AppendLine($"firewall rule {Await Firewall.IsOpenAsync()} · network is public {Await Firewall.IsPublicAsync()} · blocked by {String.Join(", ", Firewall.Blocks())}")
         t.AppendLine($"prowlarr portable {_set.UsePortable} installed {_server.IsInstalled} port {If(_server.IsInstalled, _server.Port, 0)} · {lConn.Text}")
         t.AppendLine($"list {_set.Items.Count} · watched {_set.Watched.Count} · continue {_set.Continues.Count} · downloads {_set.Downloads.Count}")
         t.AppendLine("cards:")
