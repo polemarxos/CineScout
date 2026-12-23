@@ -98,6 +98,8 @@ object Downloads {
     }
 
     private fun torrent(id: String) = File(app.filesDir, "torrents/$id.torrent")
+    /** Android 11, and only that, takes no subtitle files in the Download folder. There they go into the app's own folder; null = next to the video. */
+    fun subFolder(d: Download): File? = if (android.os.Build.VERSION.SDK_INT == 30) File(app.getExternalFilesDir(null) ?: app.filesDir, "subtitles/${d.id}") else null
     private fun parts(d: Download) = File(d.folder, ".cinescout-${d.id}")
 
     fun find(it: MediaItem) = items.firstOrNull { d -> d.item.key == it.key && (d.active || d.state == Load.PAUSED || (d.state == Load.DONE && File(d.file).exists())) }
@@ -141,7 +143,7 @@ object Downloads {
             withContext(Dispatchers.IO) {
                 torrent(d.id).delete()
                 if (d.state != Load.DONE) parts(d).deleteRecursively()
-                if (files && d.state == Load.DONE) (d.subs + d.file).forEach { File(it).delete() }
+                if (files && d.state == Load.DONE) { (d.subs + d.file).forEach { File(it).delete() }; subFolder(d)?.delete() }
             }
             if (files && d.state == Load.DONE) MediaScannerConnection.scanFile(app, arrayOf(d.file), null, null)
         }
@@ -210,7 +212,7 @@ object Downloads {
         var failed = false // they exist but did not come: asked for again later
         val ok = try {
             if (withContext(Dispatchers.IO) { video.exists() }) {
-                fun base(l: String) = File(video.parentFile, video.nameWithoutExtension + "." + Languages.ext(l))
+                fun base(l: String) = File(subFolder(d) ?: video.parentFile, video.nameWithoutExtension + "." + Languages.ext(l))
                 val missing = Catalog.languages.filter { l -> got.none { it.startsWith(base(l).path + ".") } }
                 val all = if (missing.isEmpty()) emptyList() else Catalog.subtitles(d.item, d.release)
                 for (l in missing) {

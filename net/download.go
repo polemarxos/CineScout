@@ -50,8 +50,9 @@ type addRequest struct {
 	openRequest
 	ID     string `json:"id"`
 	Folder string `json:"folder"`
-	Name   string `json:"name"` // without extension
-	Subs   string `json:"subs"` // wanted languages: el,en
+	Name   string `json:"name"`   // without extension
+	Subs   string `json:"subs"`   // wanted languages: el,en
+	SubsTo string `json:"subsTo"` // folder for the subtitles, empty = next to the video
 }
 
 var goodID = regexp.MustCompile(`^[a-z0-9]{6,40}$`)
@@ -221,7 +222,11 @@ func (a *App) download(j *Job, q addRequest) (string, error) {
 		return "disk", err
 	}
 	removeAll(j.dir)
-	saved := saveSubs(to, subs)
+	beside := to
+	if filepath.IsAbs(q.SubsTo) && len(subs) > 0 && os.MkdirAll(q.SubsTo, 0o755) == nil {
+		beside = filepath.Join(q.SubsTo, filepath.Base(to))
+	}
+	saved := saveSubs(beside, subs)
 	logf("download %s: done, %d subtitles from the torrent", j.ID, len(saved))
 	a.set(j, func() { j.Subs = saved; j.State, j.File, j.Have, j.Speed, j.Peers = "done", to, j.Size, 0, 0 })
 	return "", nil

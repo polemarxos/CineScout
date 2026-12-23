@@ -140,7 +140,7 @@ object NetEngine {
 
     /** Starts a download that is kept, or goes on with it. */
     suspend fun add(d: Download, t: Target, free: Long) {
-        val b = JSONObject().put("id", d.id).put("folder", d.folder).put("name", d.name).put("magnet", t.magnet).put("season", d.item.season).put("episode", d.item.episode).put("free", free).put("subs", wanted())
+        val b = JSONObject().put("id", d.id).put("folder", d.folder).put("name", d.name).put("magnet", t.magnet).put("season", d.item.season).put("episode", d.item.episode).put("free", free).put("subs", wanted()).put("subsTo", Downloads.subFolder(d)?.path ?: "")
         if (t.data != null) b.put("torrent", Base64.getEncoder().encodeToString(t.data))
         call("POST", "/add", b.toString())
     }

@@ -131,6 +131,22 @@ func TestSubtitlesInTheTorrent(t *testing.T) {
 	if g, _ := os.ReadFile(filepath.Join(folder, "Night Train.el.srt")); !bytes.Equal(g, greek) {
 		t.Fatalf("%q", g)
 	}
+	// Android 11 takes no subtitles in the folder of the video
+	other := filepath.Join(t.TempDir(), "new")
+	b, _ = json.Marshal(map[string]any{"id": "abc124", "torrent": tor.Bytes(), "peers": []string{"10.1.1.1:7000"}, "folder": folder, "name": "Second", "subs": "el,en", "subsTo": other})
+	a.add(httptest.NewRecorder(), httptest.NewRequest("POST", "/add", bytes.NewReader(b)))
+	for i := 0; ; i++ {
+		if _, err := os.Stat(filepath.Join(other, "Second.en.srt")); err == nil {
+			break
+		}
+		if i > 300 {
+			t.Fatal("no subtitles in the other folder")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if _, err := os.Stat(filepath.Join(folder, "Second.el.srt")); err == nil {
+		t.Fatal("subtitles in both folders")
+	}
 	if e, _ := os.ReadFile(filepath.Join(folder, "Night Train.en.srt")); string(e) != "mine" {
 		t.Fatalf("replaced a file: %q", e)
 	}
