@@ -33,7 +33,7 @@ android {
     }
     buildTypes {
         // The emulator of the automatic check is x86_64.
-        debug { ndk { abiFilters += "x86_64" } }
+        debug { ndk { abiFilters += "x86_64"; abiFilters += "x86" } }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
