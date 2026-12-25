@@ -449,11 +449,12 @@ Partial Public Class PlayerForm
 
     Private Sub AudioMenu(o As Object, e As EventArgs)
         Dim m As New ContextMenuStrip()
-        For Each t In _player.AudioTrackDescription
+        For Each t In _player.AudioTrackDescription.Where(Function(x) x.Id <> -1) ' only what the video has, without the line that turns the sound off
             Dim id = t.Id
             CType(m.Items.Add(t.Name, Nothing, Sub() _player.SetAudioTrack(id)), ToolStripMenuItem).Checked = _player.AudioTrack = id
         Next
-        If m.Items.Count > 0 Then KeepOpen(m) : m.Show(bAudio, 0, -m.PreferredSize.Height)
+        If m.Items.Count = 0 Then m.Items.Add(L("This video has no audio", "Αυτό το βίντεο δεν έχει ήχο")).Enabled = False
+        KeepOpen(m) : m.Show(bAudio, 0, -m.PreferredSize.Height)
     End Sub
 
     Public ReadOnly Property AtSeconds As Integer

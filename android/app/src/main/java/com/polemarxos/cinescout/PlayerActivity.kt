@@ -287,6 +287,8 @@ Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(),
     internal var ended by mutableStateOf(false)
     /** The list beside the picture: subtitles and audio. */
     internal var side by mutableStateOf(false)
+    /** It was opened with the button for the audio, so it holds nothing else. */
+    internal var onlyAudio by mutableStateOf(false)
     /** Where the focus is in the bar. */
     private var onLine = false
     private var onRow = false
@@ -346,7 +348,7 @@ Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(),
         }
         if (way != 0) { if (down) { if (!shown) { toLine = true; shown = true }; slide(way, e.repeatCount) }; touched++; remote = true; return true }
         val list = k == android.view.KeyEvent.KEYCODE_DPAD_DOWN && Remote.on(this) && tv == null && (!shown || onRow)
-        if (list) { if (down && e.repeatCount == 0) { side = true; shown = false }; return true }
+        if (list) { if (down && e.repeatCount == 0) { onlyAudio = false; side = true; shown = false }; return true }
         if (!media && shown && !(ok && onLine)) return super.dispatchKeyEvent(e)
         if (!down || e.repeatCount > 0) return true
         when (k) {
@@ -440,13 +442,15 @@ Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(),
                             }
                         }
                         Box {
-                            IconButton({ if (big) { side = true; shown = false } else audioMenu = true }, Modifier.tvFrame(CircleShape)) { Icon(Icons.Default.Audiotrack, stringResource(R.string.audio), tint = Color.White) }
+                            IconButton({ if (big) { onlyAudio = true; side = true; shown = false } else audioMenu = true }, Modifier.tvFrame(CircleShape)) { Icon(Icons.Default.Audiotrack, stringResource(R.string.audio), tint = Color.White) }
                             DropdownMenu(audioMenu, { audioMenu = false }) {
-                                p.audioTracks?.forEach { t -> Pick(t.name, p.audioTrack == t.id) { audioMenu = false; p.setAudioTrack(t.id) } }
+                                val sounds = p.audioTracks?.filter { it.id != -1 }.orEmpty()
+                                if (sounds.isEmpty()) DropdownMenuItem({ Text(stringResource(R.string.audio_none)) }, { }, enabled = false)
+                                sounds.forEach { t -> Pick(t.name, p.audioTrack == t.id) { audioMenu = false; p.setAudioTrack(t.id) } }
                             }
                         }
                         Box {
-                            IconButton({ if (big) { side = true; shown = false } else subMenu = true }, Modifier.tvFrame(CircleShape)) { Icon(Icons.Default.Subtitles, stringResource(R.string.subtitles), tint = Color.White) }
+                            IconButton({ if (big) { onlyAudio = false; side = true; shown = false } else subMenu = true }, Modifier.tvFrame(CircleShape)) { Icon(Icons.Default.Subtitles, stringResource(R.string.subtitles), tint = Color.White) }
                             val fromTorrent = stringResource(R.string.sub_inside)
                             DropdownMenu(subMenu, { subMenu = false }) {
                                 Pick(stringResource(R.string.sub_off), p.spuTrack == -1) { subMenu = false; picked = true; mine = null; p.setSpuTrack(-1) }
@@ -486,7 +490,7 @@ Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(),
         }
     }
 
-    /** Subtitles and audio in one large list at the right side, for the remote control. */
+    /** Subtitles and audio in one large list at the right side, for the remote control. With onlyAudio just the audio tracks of the video. */
     @Composable
     private fun Side(p: MediaPlayer, modifier: Modifier, look: () -> Unit) {
         var round by remember { mutableIntStateOf(0) } // asks the player again after each press
@@ -499,6 +503,12 @@ Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(),
         fun delay(by: Long) { late += by; p.setSpuDelay(late) }
         Column(modifier.width(400.dp).fillMaxHeight().background(Color(0xF2121A24)).padding(20.dp, 18.dp)) {
             androidx.compose.foundation.lazy.LazyColumn(Modifier.focusGroup(), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(4.dp)) {
+                if (onlyAudio) {
+                    item { Text(stringResource(R.string.audio), color = Ring, style = MaterialTheme.typography.titleLarge) }
+                    if (sounds.isEmpty()) item { Text(stringResource(R.string.audio_none), color = Dim) }
+                    items(sounds.size) { i -> val t = sounds[i]; SideLine(t.name, sound == t.id, Modifier.startHere(sound == t.id || (i == 0 && sounds.none { it.id == sound }), since)) { p.setAudioTrack(t.id); round++ } }
+                    return@LazyColumn
+                }
                 item { Text(stringResource(R.string.subtitles), color = Ring, style = MaterialTheme.typography.titleLarge) }
                 item { SideLine(stringResource(R.string.sub_off), spu == -1, Modifier.startHere(spu == -1, since)) { off() } }
                 items(texts.size) { i -> val t = texts[i]; SideLine(t.name, spu == t.id, Modifier.startHere(spu == t.id, since)) { picked = true; mine = null; p.setSpuTrack(t.id); round++ } }

@@ -1,3 +1,8 @@
+## 1.14.3
+
+- While watching, the button for the audio lists only the audio tracks of the video. On a TV it opened the list of the subtitles, with the audio far below. Down still opens both together.
+- The line that turned the sound off is gone from that list, on Windows and Android.
+
 ## 1.14.2
 
 - Windows: CineScout now updates its portable Prowlarr. Prowlarr used to update itself, and its updater ends every Prowlarr of the computer, also one that belongs to another program. Now only CineScout's own is stopped, for a few seconds, once a new version is downloaded and checked and nothing is going on.

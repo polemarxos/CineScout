@@ -83,6 +83,7 @@
     <string name="watch_sub">Plays while it downloads, with subtitles</string>
     <string name="pause">Pause</string>
     <string name="audio">Audio</string>
+    <string name="audio_none">This video has no audio</string>
     <string name="subtitles">Subtitles</string>
     <string name="sub_off">Off</string>
     <string name="sub_file">From a file or zip…</string>

@@ -83,6 +83,7 @@
     <string name="watch_sub">Παίζει όσο κατεβαίνει, με υπότιτλους</string>
     <string name="pause">Παύση</string>
     <string name="audio">Ήχος</string>
+    <string name="audio_none">Αυτό το βίντεο δεν έχει ήχο</string>
     <string name="subtitles">Υπότιτλοι</string>
     <string name="sub_off">Χωρίς υπότιτλους</string>
     <string name="sub_file">Από αρχείο ή zip…</string>

@@ -255,6 +255,19 @@ class DeviceTest {
             key(23); wait("does not stop") { !get { it.playing } }; assertTrue(get { it.shown }); picture("tv-bar")
             key(23); wait("does not go on") { get { it.playing } }
             key(4); wait("the bar stays") { !get { it.shown } }; assertFalse(get { it.isFinishing })
+            if (Remote.on(app)) {
+                // the button for the audio: only the two audio tracks of the video, and OK takes the other one
+                val was = get { it.playerForTest()!!.audioTrack }
+                key(23); wait("does not stop") { !get { it.playing } }; Thread.sleep(500)
+                key(22); key(22); picture("tv-audio-button"); key(23)
+                wait("no list of the audio") { get { it.side && it.onlyAudio } }; Thread.sleep(500); picture("tv-audio")
+                key(20); key(23); wait("the audio stays") { get { it.playerForTest()!!.audioTrack } != was }; picture("tv-audio-other")
+                key(4); wait("the audio list stays") { !get { it.side } }
+                key(20); wait("no full list") { get { it.side && !it.onlyAudio } }
+                key(4); wait("the list stays") { !get { it.side } }
+                key(23); wait("does not go on") { get { it.playing } }
+                if (get { it.shown }) { key(4); wait("the bar stays") { !get { it.shown } } }
+            }
             // near the end
             s.onActivity { it.playerForTest()!!.time = 191_000 }
             wait("no offer") { get { it.nextUp } }; Thread.sleep(700); picture("tv-next")
