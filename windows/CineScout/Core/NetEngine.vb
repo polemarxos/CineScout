@@ -260,8 +260,8 @@ Public Module NetEngine
         End Using
     End Function
 
-    Public Async Function OpenAsync(target As DownloadTarget, season As Integer, episode As Integer, free As Long, peers As String(), ct As CancellationToken) As Task(Of (Url As String, File As String, Id As String))
-        Dim body As New JsonObject From {{"magnet", target.Magnet}, {"season", season}, {"episode", episode}, {"free", free}}
+    Public Async Function OpenAsync(target As DownloadTarget, season As Integer, episode As Integer, free As Long, peers As String(), ct As CancellationToken, Optional folder As String = "") As Task(Of (Url As String, File As String, Id As String))
+        Dim body As New JsonObject From {{"magnet", target.Magnet}, {"season", season}, {"episode", episode}, {"free", free}, {"folder", folder}}
         If target.Data IsNot Nothing Then body("torrent") = Convert.ToBase64String(target.Data)
         If peers IsNot Nothing Then body("peers") = New JsonArray(peers.Select(Function(p) CType(JsonValue.Create(p), JsonNode)).ToArray())
         Dim n = Await CallAsync(HttpMethod.Post, "/open", body, ct).ConfigureAwait(False)

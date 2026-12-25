@@ -6,6 +6,7 @@ Public Class SettingsForm
     Private ReadOnly cLang, cFirst, cSecond, cSize, cColor As ComboBox
     Private ReadOnly cBox, cAlerts, cSync, cLog, cUpdate, cBlank As CheckBox
     Private ReadOnly tTmdb As TextBox = Ui.Txt(330), tSubdl As TextBox = Ui.Txt(330)
+    Private ReadOnly lStream As Label = Ui.Lbl("")
     Private ReadOnly lSync As Label = Ui.Lbl("", Ui.Dim2)
     Private ReadOnly sample As New Panel With {.Size = New Size(560, 84), .Margin = New Padding(0, 4, 0, 10)}
     Private ReadOnly _timer As New System.Windows.Forms.Timer With {.Interval = 1500}
@@ -46,6 +47,10 @@ Public Class SettingsForm
         Dim lKey = Ui.Lbl(L("Optional. Make a free account on themoviedb.org, copy its API key and paste it here. CineScout uses the TMDB API but is not endorsed or certified by TMDB.",
             "Προαιρετικό. Φτιάξε δωρεάν λογαριασμό στο themoviedb.org, αντίγραψε το API key και επικόλλησέ το εδώ. Το CineScout χρησιμοποιεί το TMDB API, αλλά δεν έχει έγκριση ή πιστοποίηση από το TMDB."), Ui.Dim2)
         lKey.MaximumSize = New Size(560, 0)
+        Dim lWhere = Ui.Lbl(L("The video is written here while you watch, and is deleted when you close the player. Downloads have their own folder.",
+            "Εδώ γράφεται το βίντεο όσο βλέπεις, και σβήνεται όταν κλείνεις τον player. Οι λήψεις έχουν δικό τους φάκελο."), Ui.Dim2)
+        lWhere.MaximumSize = New Size(560, 0) : lStream.MaximumSize = New Size(560, 0)
+        ShowStream()
         AddHandler cSize.SelectedIndexChanged, Sub() sample.Invalidate()
         AddHandler cColor.SelectedIndexChanged, Sub() sample.Invalidate()
         AddHandler cBox.CheckedChanged, Sub() sample.Invalidate()
@@ -53,6 +58,7 @@ Public Class SettingsForm
         Dim t = Ui.Stack(
             Row(L("Language", "Γλώσσα"), cLang),
             Head(L("Subtitles", "Υπότιτλοι")), Row(L("First choice", "Πρώτη επιλογή"), cFirst), Row(L("Second choice", "Δεύτερη επιλογή"), cSecond), Row(L("Size", "Μέγεθος"), cSize), Row(L("Colour", "Χρώμα"), cColor), cBox, sample, lSubdl, Ui.Flow(tSubdl, Ui.Btn(L("Get a free key", "Δωρεάν κλειδί"), Sub() Ui.OpenShell("https://subdl.com/api-doc"))),
+            Head(L("Folder for streaming", "Φάκελος για την προβολή")), lStream, lWhere, Ui.Flow(Ui.Btn(L("Choose folder…", "Επιλογή φακέλου…"), AddressOf ChooseStream), Ui.Btn(L("Windows temp folder", "Προσωρινός φάκελος των Windows"), Sub() TakeStream(""))),
             Head(L("Discover", "Ανακάλυψη")), cBlank, lBlank,
             Head(L("Series and Android", "Σειρές και Android")), cAlerts, cSync, lSync, cUpdate, cLog,
             Head(L("Images, reviews and Greek texts", "Εικόνες, κριτικές και ελληνικά κείμενα")), lKey, Ui.Flow(tTmdb, Ui.Btn(L("Get a free key", "Δωρεάν κλειδί"), Sub() Ui.OpenShell("https://www.themoviedb.org/settings/api"))),
@@ -81,6 +87,26 @@ Public Class SettingsForm
         f.WrapContents = False
         Return f
     End Function
+
+    Private Sub ShowStream()
+        Dim chosen = _set.StreamIn, free = If(chosen <> "" AndAlso Not IO.Directory.Exists(chosen), -1L, StreamFolder.Free(StreamFolder.Inside(chosen)))
+        lStream.Text = If(chosen = "", L("Windows temp folder", "Προσωρινός φάκελος των Windows"), chosen) &
+            If(free < 0, L(" · not available now, the Windows temp folder is used", " · δεν είναι διαθέσιμος τώρα, χρησιμοποιείται ο προσωρινός των Windows"), If(free = 0, "", $" · {free \ 1073741824} GB " & L("free", "ελεύθερα")))
+    End Sub
+
+    Private Sub ChooseStream(o As Object, e As EventArgs)
+        Using f As New FolderBrowserDialog With {.Description = L("Folder for streaming", "Φάκελος για την προβολή"), .UseDescriptionForTitle = True, .SelectedPath = If(_set.StreamIn = "", IO.Path.GetTempPath(), _set.StreamIn)}
+            If f.ShowDialog(Me) = DialogResult.OK Then TakeStream(f.SelectedPath)
+        End Using
+    End Sub
+
+    Private Sub TakeStream(folder As String)
+        If folder.TrimEnd("\"c).Equals(IO.Path.GetTempPath().TrimEnd("\"c), StringComparison.OrdinalIgnoreCase) Then folder = ""
+        Dim bad = If(folder = "", "", StreamFolder.Problem(folder))
+        If bad = "" Then _set.StreamIn = folder : ShowStream() : Return
+        MessageBox.Show(Me, If(bad = "fat", L("This drive is formatted as FAT, which can't hold files over 4 GB. Choose a folder on another drive.", "Αυτός ο δίσκος έχει μορφή FAT, που δεν δέχεται αρχεία πάνω από 4 GB. Διάλεξε φάκελο σε άλλον δίσκο."),
+            L("CineScout can't write in this folder. Choose another one.", "Το CineScout δεν μπορεί να γράψει σε αυτόν τον φάκελο. Διάλεξε άλλον.")), "CineScout", MessageBoxButtons.OK, MessageBoxIcon.Information)
+    End Sub
 
     Private Sub ShowSync()
         lSync.Text = If(_set.LastSync > Date.MinValue, L("Last sync: ", "Τελευταίος συγχρονισμός: ") & _set.LastSync.ToString("g", Globalization.CultureInfo.GetCultureInfo(If(Ui.Greek, "el-GR", "en-GB"))),

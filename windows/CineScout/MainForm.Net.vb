@@ -18,7 +18,7 @@ Partial Public Class MainForm
         Try
             If _set.NetLeft <> "" Then Await NetEngine.StopOldAsync(_set.NetLeft) : _set.NetLeft = ""
             StreamCleanUp()
-            Await NetEngine.StartAsync(_set.Net, _set.NetCard, _set.WireGuard, Path.Combine(Settings.DataDir, "stream"), WantDetached())
+            Await NetEngine.StartAsync(_set.Net, _set.NetCard, _set.WireGuard, StreamFolder.Inside(""), WantDetached())
             _set.NetProxyPort = NetEngine.ProxyPort
             If NetEngine.Detached Then _set.NetLeft = NetEngine.ControlUrl
             SaveNow()
@@ -32,12 +32,11 @@ Partial Public Class MainForm
         Await ShowNet()
     End Function
 
-    Private Shared Sub StreamCleanUp()
-        Try
-            Dim d = Path.Combine(Settings.DataDir, "stream")
-            If Directory.Exists(d) Then Directory.Delete(d, True)
-        Catch ex As Exception When TypeOf ex Is IOException OrElse TypeOf ex Is UnauthorizedAccessException
-        End Try
+    Private Sub StreamCleanUp()
+        Dim chosen = _set.StreamIn
+        StreamFolder.Clean(StreamFolder.Inside(""))
+        StreamFolder.Clean(Path.Combine(Settings.DataDir, "stream")) ' the place before 1.14.3
+        If chosen <> "" Then Task.Run(Sub() StreamFolder.Clean(StreamFolder.Inside(chosen))).Wait(3000) ' a drive that is gone must not hold the start up
     End Sub
 
     Private Async Function ShowNet() As Task

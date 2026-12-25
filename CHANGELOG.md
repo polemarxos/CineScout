@@ -1,5 +1,6 @@
 ## 1.14.3
 
+- Windows: Settings → Folder for streaming. The video that you watch is now written in the temp folder of Windows, or in any folder that you choose, for example on another drive. Before, it was always next to the program. If the chosen drive is missing, the temp folder is used and the player says so.
 - While watching, the button for the audio lists only the audio tracks of the video. On a TV it opened the list of the subtitles, with the audio far below. Down still opens both together.
 - The line that turned the sound off is gone from that list, on Windows and Android.
 

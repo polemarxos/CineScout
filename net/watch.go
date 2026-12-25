@@ -103,6 +103,7 @@ type openRequest struct {
 	Episode int      `json:"episode"`
 	Free    int64    `json:"free"` // free bytes on the disk, 0 = unknown
 	Peers   []string `json:"peers"`
+	Folder  string   `json:"folder"` // where the video is kept meanwhile, "" = the usual place
 }
 
 type peerDialer struct{ n Network }
@@ -307,7 +308,10 @@ func (a *App) open(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.stopWatch()
-	dir := filepath.Join(a.cfg.Data, fmt.Sprintf("w%d", time.Now().UnixNano()))
+	if q.Folder == "" {
+		q.Folder = a.cfg.Data
+	}
+	dir := filepath.Join(q.Folder, fmt.Sprintf("w%d", time.Now().UnixNano()))
 	w, err := newWatch(a.net, dir, newRoom(dir, q.Free, q.Season, q.Episode))
 	if err != nil {
 		reply(rw, 500, map[string]string{"error": "engine", "detail": err.Error()})

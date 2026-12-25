@@ -11,7 +11,7 @@ Partial Public Class PlayerForm
     Private ReadOnly _target As DownloadTarget
     Private ReadOnly _set As Settings
     Private ReadOnly _cts As New CancellationTokenSource()
-    Private ReadOnly _folder As String = Path.Combine(Settings.DataDir, "stream")
+    Private _instead As String = "", _folder As String = StreamFolder.Inside("")
     Private ReadOnly _local As String
     Private ReadOnly _own As String()
     Private _at, _len As Long
@@ -110,10 +110,17 @@ Partial Public Class PlayerForm
         tick.Start() : hover.Start() : PlaceBars()
         Try
             Dim subsTask = Catalog.SubtitlesAsync(_item, _rel.Title, _cts.Token)
+            Dim want = _set.StreamIn ' a sleeping drive takes a while
+            Dim place = Await Task.Run(Function() StreamFolder.Ready(want))
+            _folder = place.Folder
+            If place.Instead Then
+                _instead = L(" · the chosen folder is not available, the Windows temp folder is used", " · ο φάκελος που διάλεξες δεν είναι διαθέσιμος, χρησιμοποιείται ο προσωρινός των Windows")
+                DebugLog.Write("player", "the chosen streaming folder can't be used, the temp folder takes its place")
+            End If
             Directory.CreateDirectory(_folder)
-            Dim root = Path.GetPathRoot(Path.GetFullPath(_folder))
-            Dim free = If(root.Length >= 2 AndAlso root(1) = ":"c, New DriveInfo(root).AvailableFreeSpace, 0L)
-            Dim opened = Await NetEngine.OpenAsync(_target, _item.Season, _item.Episode, free, Nothing, _cts.Token)
+            Dim free = StreamFolder.Free(_folder)
+            If _closing Then Return
+            Dim opened = Await NetEngine.OpenAsync(_target, _item.Season, _item.Episode, free, Nothing, _cts.Token, _folder)
             Dim url = opened.Url, inside = OwnSubsAsync(opened.Id)
             _file = opened.File
             If _closing Then Return
@@ -255,7 +262,7 @@ Partial Public Class PlayerForm
                 lWait.Text = If(_local <> "", _file, If(_file = "", L("Looking for the video…", "Αναζήτηση του βίντεο…"), L("Filling the first part…", "Γεμίζει το πρώτο κομμάτι…") & vbCrLf & _file) & vbCrLf & vbCrLf & Progress())
             End If
         End If
-        lInfo.Text = If(_local <> "", "", net & If(_file = "", "", " · " & _stats.Percent & "%"))
+        lInfo.Text = If(_local <> "", "", net & If(_file = "", "", " · " & _stats.Percent & "%") & _instead)
         If _player Is Nothing Then Return
         Dim len = _player.Length
         _waits = Waits()

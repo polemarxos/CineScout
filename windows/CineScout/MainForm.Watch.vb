@@ -194,13 +194,14 @@ Partial Public Class MainForm
     ' ---- settings and sync
 
     Private Sub SettingsClick(o As Object, e As EventArgs)
-        Dim lang = Ui.Greek, tmdb = _set.TmdbKey, blank = _set.HideBlank
+        Dim lang = Ui.Greek, tmdb = _set.TmdbKey, blank = _set.HideBlank, streamIn = _set.StreamIn
         Dim f As SettingsForm = Nothing
         f = New SettingsForm(_set, Function() SaveLogAsync(f))
         f.ShowDialog(Me) : f.Dispose()
         Catalog.SubtitleLanguages = _set.Languages() : Catalog.SubdlKey = _set.SubdlKey.Trim() : Catalog.SubdlRefused = False
         DebugLog.Enabled = _set.DebugLog : HideSecrets()
         SaveNow() : StartSync()
+        If _set.StreamIn <> streamIn Then Dim old = Task.Run(Sub() StreamFolder.Clean(StreamFolder.Inside(streamIn)))
         If _set.TmdbKey <> tmdb Then ForgetInfos()
         If _set.HideBlank <> blank Then grid.HideBlank = _set.HideBlank : Dim c = LoadCatalog(True)
         If _server.WantDebug <> _set.DebugLog Then Dim t = ConnectAsync()

@@ -608,6 +608,27 @@ Public Class CoreTests
         Directory.Delete(dir, True)
     End Sub
 
+    ''' <summary>Cleaning a folder that the person chose takes away only what the app itself wrote.</summary>
+    <Fact> Public Sub StreamFolderKeepsOtherFiles()
+        Dim chosen = Directory.CreateTempSubdirectory("cs films ").FullName, ours = StreamFolder.Inside(chosen)
+        Assert.StartsWith(Path.GetTempPath(), StreamFolder.Inside(""))
+        Assert.Equal("", StreamFolder.Problem("")) : Assert.Equal("", StreamFolder.Problem(chosen))
+        Assert.Equal((ours, False), StreamFolder.Ready(chosen))
+        File.WriteAllText(Path.Combine(chosen, "mine.mkv"), "x") : Directory.CreateDirectory(Path.Combine(chosen, "w1234567890123"))
+        For Each d In {"w1234567890123", "subs", "wedding", "w12"}
+            Directory.CreateDirectory(Path.Combine(ours, d)) : File.WriteAllText(Path.Combine(ours, d, "a.mkv"), "x")
+        Next
+        StreamFolder.Clean(ours)
+        Assert.Equal({"w12", "wedding"}, Directory.GetDirectories(ours).Select(Function(d) Path.GetFileName(d)).Order())
+        Assert.True(File.Exists(Path.Combine(chosen, "mine.mkv"))) : Assert.True(Directory.Exists(Path.Combine(chosen, "w1234567890123")))
+        Directory.Delete(ours, True) : Directory.CreateDirectory(Path.Combine(ours, "subs"))
+        StreamFolder.Clean(ours)
+        Assert.False(Directory.Exists(ours)) ' nothing left, so the folder goes too
+        Directory.Delete(chosen, True)
+        ' the drive was pulled out: the temp folder, and nothing is made in the old place
+        Assert.Equal((StreamFolder.Inside(""), True), StreamFolder.Ready(chosen)) : Assert.False(Directory.Exists(chosen))
+    End Sub
+
     <Fact> Public Sub BrokenOffUpdateGoesBack()
         Dim dir = Directory.CreateTempSubdirectory("cs back ").FullName, old = Path.Combine(dir, "Prowlarr.old")
         Directory.CreateDirectory(old) : File.WriteAllText(Path.Combine(old, PortableServer.ExeName), "old")

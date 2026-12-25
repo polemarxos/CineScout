@@ -20,7 +20,7 @@
 
 - **Ανακάλυψη:** δημοφιλή, νέα και κορυφαία, σε ταινίες και σειρές, ανά είδος και με αναζήτηση, στη σωστή σειρά. Αφίσα, βαθμολογία IMDb και περίληψη.
 - **Σελίδα για κάθε τίτλο:** περιγραφή, ηθοποιοί, trailer, εικόνες και κριτικές. Για κριτικές, περισσότερες εικόνες και ελληνικές περιγραφές βάλε στις Ρυθμίσεις ένα δικό σου δωρεάν κλειδί από το [themoviedb.org](https://www.themoviedb.org/settings/api).
-- **Προβολή** όσο κατεβαίνει το torrent, με δικό του player: αλλαγή ήχου, υπότιτλοι, συνέχεια από εκεί που έμεινες. Το βίντεο σβήνεται όταν κλείνεις τον player.
+- **Προβολή** όσο κατεβαίνει το torrent, με δικό του player: αλλαγή ήχου, υπότιτλοι, συνέχεια από εκεί που έμεινες. Το βίντεο σβήνεται όταν κλείνεις τον player. Στα Windows γράφεται στον προσωρινό φάκελο ή σε όποιον διαλέξεις στις Ρυθμίσεις.
 - **Σειρές** με σεζόν και επεισόδια στη σειρά, τίτλο, ημερομηνία, τι έχεις δει και πού σταμάτησες.
 - **Συνέχισε να βλέπεις** από το ίδιο λεπτό, και μετά το επόμενο επεισόδιο.
 - **Λήψη ολόκληρης σεζόν** με ένα πάτημα.
@@ -99,7 +99,7 @@ See what is popular or load your own list, and CineScout looks up every movie an
 
 - **Discover:** popular, newest and best rated movies and series, by genre or by search and really in order, with posters and IMDb ratings.
 - **A page for every title:** description, cast, trailers, images and reviews. For reviews, more images and Greek descriptions add your own free key from [themoviedb.org](https://www.themoviedb.org/settings/api) in Settings.
-- **Watch** while the torrent downloads, in a built-in player with audio and subtitle choice that remembers where you stopped. The video is removed when the player closes.
+- **Watch** while the torrent downloads, in a built-in player with audio and subtitle choice that remembers where you stopped. The video is removed when the player closes. On Windows it is kept in the temp folder, or in one that you choose in Settings.
 - **Series** as seasons and episodes in order, with titles, dates, what you watched and where you stopped.
 - **Continue watching** from the same minute, and then the next episode.
 - **Download a whole season** with one press.

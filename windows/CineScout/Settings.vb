@@ -54,6 +54,8 @@ Public Class Settings
     ''' <summary>The person's own free key of subdl.com: a second place for subtitles.</summary>
     Public Property SubdlKey As String = ""
     Public Property DownloadFolder As String = ""
+    ' <summary>Where the video is written while one watches. Empty = the temp folder of Windows.</summary>
+    Public Property StreamIn As String = ""
     Public Property Downloads As New List(Of DownloadItem)
     Public Property Continues As New List(Of ContinueEntry)
     Public Property SubFirst As String = "ell"

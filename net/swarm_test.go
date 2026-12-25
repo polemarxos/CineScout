@@ -203,3 +203,28 @@ func TestReachesPeopleOverUTP(t *testing.T) {
 	d, _ := play(t, udpNet{}, tor.Bytes(), []string{fmt.Sprintf("127.0.0.1:%d", cl.LocalPort())}, 6<<20, 0)
 	t.Logf("6 MB over uTP after %.1f s", d.Seconds())
 }
+
+// The video goes where the app says, and nothing of it stays there afterwards.
+func TestFolderOfTheVideo(t *testing.T) {
+	video := make([]byte, 2<<20)
+	rand.Read(video)
+	tor, peers, n := swarm(t, "film.avi", video, 4, 4)
+	a := &App{net: n, jobs: map[string]*Job{}}
+	usual, chosen := t.TempDir(), t.TempDir()
+	a.cfg.Data, a.cfg.Token = usual, "x"
+	b, _ := json.Marshal(map[string]any{"torrent": tor, "peers": peers, "folder": chosen})
+	rec := httptest.NewRecorder()
+	a.open(rec, httptest.NewRequest("POST", "/open", bytes.NewReader(b)))
+	if rec.Code != 200 {
+		t.Fatal(rec.Code, rec.Body)
+	}
+	if !strings.HasPrefix(a.watch.dir, chosen) {
+		t.Fatal("not in the chosen folder: ", a.watch.dir)
+	}
+	a.stopWatch()
+	for _, d := range []string{usual, chosen} {
+		if l, _ := os.ReadDir(d); len(l) != 0 {
+			t.Fatal("something is left in ", d)
+		}
+	}
+}

@@ -27,11 +27,19 @@ Public Module Program
         Return Convert.ToHexString(Security.Cryptography.SHA256.HashData(Text.Encoding.UTF8.GetBytes(folder.ToLowerInvariant()))).Substring(0, 16)
     End Function
 
+    ' Uninstalling takes away what a crash may have left outside the folder of the app.
+    Private Sub CleanStream()
+        For Each chosen In {"", Settings.Load().StreamIn}.Distinct()
+            StreamFolder.Clean(StreamFolder.Inside(chosen))
+        Next
+    End Sub
+
     <STAThread>
     Public Sub Main(args As String())
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2)
         Application.EnableVisualStyles()
         Application.SetCompatibleTextRenderingDefault(False)
+        StreamFolder.Name = "CineScout-stream-" & Mark.Substring(0, 8)
         If args.Length >= 2 AndAlso args(0) = "--screenshots" Then Screenshots(args(1)) : Return
         If args.Length >= 1 AndAlso args(0).EndsWith("-selftest", StringComparison.Ordinal) Then
             ' The checks have no Application.Run. Without this, what follows an Await would go on in another thread, unlike in the app itself.
@@ -44,7 +52,7 @@ Public Module Program
             Environment.ExitCode = If(Task.Run(Function() WithWindows.ApplyAsync(Integer.Parse(args(1)), Integer.Parse(args(2)))).Result, 0, 1)
             Return
         End If
-        If args.Length >= 1 AndAlso args(0) = "--uninstall" Then Task.Run(Function() WithWindows.RemoveAsync(args.Contains("silent"))).Wait(60000) : Return
+        If args.Length >= 1 AndAlso args(0) = "--uninstall" Then Task.Run(Function() WithWindows.RemoveAsync(args.Contains("silent"))).Wait(60000) : CleanStream() : Return
         If args.Length >= 3 AndAlso args(0) = "--finish-update" Then FinishUpdate(args(1), args(2), If(args.Length < 4, "", args(3))) : Return
         Ui.Greek = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName = "el"
         Dim boot = args.Contains("--boot"), onlyServer = args.Contains("--prowlarr"), hidden = boot OrElse onlyServer OrElse args.Contains("--background"), mine As Boolean
