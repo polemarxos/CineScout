@@ -429,13 +429,16 @@ Partial Public Class MainForm
         DebugLog.Write("app", "closing: " & e.CloseReason.ToString())
         _cts?.Cancel() : _setupStop.Cancel()
         SaveNow()
-        If Program.Restart OrElse e.CloseReason = CloseReason.WindowsShutDown Then Return
+        If e.CloseReason = CloseReason.WindowsShutDown OrElse (Program.Restart AndAlso Not _server.Applying) Then Return
         ' An engine that stays on for Prowlarr must not go on downloading unseen.
-        Dim endDowns = NetEngine.Detached AndAlso Program.NextExe = "" AndAlso _down.ActiveCount > 0
-        Dim endServer = Program.NextExe = "" AndAlso Not _set.KeepsServer AndAlso _set.UsePortable AndAlso _server.IsInstalled
-        If Not endDowns AndAlso Not endServer Then GoQuietly() : Return
+        Dim endDowns = Not Program.Restart AndAlso NetEngine.Detached AndAlso Program.NextExe = "" AndAlso _down.ActiveCount > 0
+        Dim endServer = Not Program.Restart AndAlso Program.NextExe = "" AndAlso Not _set.KeepsServer AndAlso _set.UsePortable AndAlso _server.IsInstalled
+        If Not endDowns AndAlso Not endServer AndAlso Not _server.Applying Then GoQuietly() : Return
         e.Cancel = True
         Enabled = False : lConn.Text = L("Closing…", "Κλείνει…")
+        While _server.Applying ' the files of Prowlarr are changing places
+            Await Task.Delay(200)
+        End While
         Try
             If endDowns Then Await _down.StopAsync()
             If endServer Then Await _server.StopAsync()

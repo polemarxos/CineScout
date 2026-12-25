@@ -121,6 +121,27 @@ jobs:
           Start-Process "$srv\CineScout.exe" -ArgumentList '--start-selftest','0','2' -Wait
           if (Get-ScheduledTask | Where-Object TaskName -like 'CineScout *') { throw 'The task is still there' }
           Get-Process CineScout, Prowlarr*, cinescout-net -ErrorAction SilentlyContinue | Stop-Process -Force
+          # An older Prowlarr that still updates itself: CineScout brings the new version in, keeps the settings, and leaves. Another Prowlarr of the computer goes on.
+          $feed = Invoke-RestMethod 'https://prowlarr.servarr.com/v1/update/master/changes?os=windows&arch=x64&runtime=netcore'
+          Invoke-WebRequest $feed[1].url -OutFile old.zip
+          Copy-Item -Recurse "$srv\tools\Prowlarr" "$env:RUNNER_TEMP\Other"
+          Remove-Item -Recurse -Force "$srv\tools\Prowlarr", "$srv\data"; Expand-Archive old.zip oldp; Move-Item oldp\Prowlarr "$srv\tools\Prowlarr"
+          # Its database is from the newer version, so the old one begins with an empty one.
+          Remove-Item "$srv\tools\Prowlarr-data\prowlarr.db*", "$srv\tools\Prowlarr-data\logs.db*"
+          $cfg = [xml](Get-Content "$srv\tools\Prowlarr-data\config.xml"); $key = $cfg.Config.ApiKey; $port = $cfg.Config.Port
+          $n = $cfg.SelectSingleNode('/Config/UpdateAutomatically'); if ($n) { [void]$n.ParentNode.RemoveChild($n) }; $cfg.Save("$srv\tools\Prowlarr-data\config.xml")
+          New-Item -ItemType Directory "$srv\data", "$env:RUNNER_TEMP\OtherData" | Out-Null
+          '<Config><Port>9896</Port><UpdateAutomatically>False</UpdateAutomatically><LaunchBrowser>False</LaunchBrowser></Config>' > "$env:RUNNER_TEMP\OtherData\config.xml"
+          $other = Start-Process "$env:RUNNER_TEMP\Other\Prowlarr.Console.exe" -ArgumentList '-nobrowser',"-data=$env:RUNNER_TEMP\OtherData" -PassThru -WindowStyle Hidden
+          '{"UsePortable":true,"ServerAlone":true,"FirewallAsked":true}' > "$srv\data\cinescout.json"
+          $p = Start-Process "$srv\CineScout.exe" -ArgumentList '--prowlarr' -PassThru
+          if (-not $p.WaitForExit(300000)) { $p.Kill(); Get-Content "$srv\data\logs\cinescout.log" | Select-Object -Last 40; throw 'CineScout did not leave' }
+          Get-Content "$srv\data\logs\cinescout.log" | Select-Object -Last 25
+          $v = (Invoke-RestMethod "http://127.0.0.1:$port/api/v1/system/status" -Headers @{ 'X-Api-Key' = $key }).version
+          "Prowlarr was $($feed[1].version), is $v, newest $($feed[0].version)"
+          if ($v -ne $feed[0].version) { throw 'Prowlarr was not updated' }
+          if ($other.HasExited -or (Invoke-WebRequest 'http://127.0.0.1:9896/ping').StatusCode -ne 200) { throw 'The other Prowlarr was ended' }
+          Get-Process Prowlarr*, cinescout-net -ErrorAction SilentlyContinue | Stop-Process -Force
           # With its window: the very first start, the next one, and a first start whose network does not exist. The loading screen has to go away every time.
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           function Shoot($name) { $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object Drawing.Bitmap $s.Width, $s.Height; [Drawing.Graphics]::FromImage($b).CopyFromScreen($s.Location, [Drawing.Point]::Empty, $s.Size); $b.Save("$pwd\shots\$name.png") }

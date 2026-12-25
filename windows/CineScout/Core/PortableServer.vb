@@ -26,6 +26,7 @@ Partial Public Class PortableServer
         _tools = toolsDir
         ProgramDir = Path.Combine(toolsDir, "Prowlarr")
         DataDir = Path.Combine(toolsDir, "Prowlarr-data")
+        Recover()
     End Sub
 
     Public Shared ReadOnly Property ExeName As String
@@ -99,60 +100,14 @@ Partial Public Class PortableServer
         Return If(b = "", "", "/" & b)
     End Function
 
-    ''' <summary>Downloads the newest stable Prowlarr, checks its SHA-256 and unpacks it. Data is never touched.</summary>
+    ''' <summary>Downloads the newest stable Prowlarr, checks its SHA-256 and unpacks it. Data is never touched. Updates go through ServerUpdate.vb.</summary>
     Public Async Function InstallAsync(progress As IProgress(Of Double), ct As CancellationToken) As Task(Of String)
-        Directory.CreateDirectory(_tools)
-        Dim os = If(OperatingSystem.IsWindows(), "windows", "linux")
-        Using http As New HttpClient(NetEngine.Handler()) With {.Timeout = TimeSpan.FromMinutes(30)}
-            Dim feed = JsonNode.Parse(Await http.GetStringAsync($"https://prowlarr.servarr.com/v1/update/master/changes?os={os}&arch=x64&runtime=netcore", ct).ConfigureAwait(False)).AsArray()
-            Dim latest = feed.First()
-            Dim url = latest("url").ToString(), hash = latest("hash").ToString(), version = latest("version").ToString()
-            If Not url.StartsWith("https://github.com/Prowlarr/Prowlarr/releases/", StringComparison.Ordinal) Then Throw New InvalidDataException("Unexpected download address")
-            Dim part = Path.Combine(_tools, "prowlarr-download.part")
-            Dim fresh = Path.Combine(_tools, "Prowlarr.new")
-            Try
-                Using resp = Await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(False)
-                    resp.EnsureSuccessStatusCode()
-                    Dim total = If(resp.Content.Headers.ContentLength, 0L)
-                    Using src = Await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(False), dst = File.Create(part)
-                        Dim buf(131071) As Byte, done = 0L
-                        Do
-                            Dim n = Await src.ReadAsync(buf.AsMemory(), ct).ConfigureAwait(False)
-                            If n = 0 Then Exit Do
-                            Await dst.WriteAsync(buf.AsMemory(0, n), ct).ConfigureAwait(False)
-                            done += n
-                            If total > 0 Then progress?.Report(done / total)
-                        Loop
-                    End Using
-                End Using
-                Using f = File.OpenRead(part)
-                    Dim got = Convert.ToHexString(Await SHA256.HashDataAsync(f, ct).ConfigureAwait(False))
-                    If Not got.Equals(hash, StringComparison.OrdinalIgnoreCase) Then Throw New InvalidDataException("SHA-256 mismatch")
-                End Using
-                If Directory.Exists(fresh) Then Directory.Delete(fresh, True)
-                Directory.CreateDirectory(fresh)
-                If os = "windows" Then
-                    Await Task.Run(Sub() ZipFile.ExtractToDirectory(part, fresh), ct).ConfigureAwait(False)
-                Else
-                    Using f = File.OpenRead(part), gz As New GZipStream(f, CompressionMode.Decompress)
-                        System.Formats.Tar.TarFile.ExtractToDirectory(gz, fresh, True)
-                    End Using
-                End If
-                Dim inner = Directory.GetFiles(fresh, ExeName, SearchOption.AllDirectories).FirstOrDefault()
-                If inner Is Nothing Then Throw New InvalidDataException(ExeName & " is missing from the download")
-                Dim old = ProgramDir & ".old"
-                If Directory.Exists(old) Then Directory.Delete(old, True)
-                If Directory.Exists(ProgramDir) Then Directory.Move(ProgramDir, old)
-                Directory.Move(Path.GetDirectoryName(inner), ProgramDir)
-                If Directory.Exists(old) Then Directory.Delete(old, True)
-            Finally
-                If File.Exists(part) Then File.Delete(part)
-                If Directory.Exists(fresh) Then Directory.Delete(fresh, True)
-            End Try
-            If Not File.Exists(ConfigPath) Then WriteFirstConfig(FreePort(9696))
-            WriteStarter()
-            Return version
-        End Using
+        Dim version = Await PrepareAsync(progress, ct).ConfigureAwait(False)
+        Await MoveFolderAsync(FreshDir, ProgramDir).ConfigureAwait(False)
+        _ready = ""
+        If Not File.Exists(ConfigPath) Then WriteFirstConfig(FreePort(9696))
+        WriteStarter()
+        Return version
     End Function
 
     ''' <summary>The user pressed Stop, so the app does not start it again by itself.</summary>
@@ -177,7 +132,7 @@ Partial Public Class PortableServer
             New XElement("BindAddress", If(WantLan, "*", "127.0.0.1")), New XElement("Port", port), New XElement("EnableSsl", "False"),
             New XElement("LaunchBrowser", "False"), New XElement("ApiKey", Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant()),
             New XElement("AuthenticationMethod", "Forms"), New XElement("AuthenticationRequired", "Enabled"),
-            New XElement("Branch", "master"), New XElement("LogLevel", If(WantDebug, "debug", "info")), New XElement("AnalyticsEnabled", "False"),
+            New XElement("Branch", "master"), New XElement("UpdateAutomatically", "False"), New XElement("LogLevel", If(WantDebug, "debug", "info")), New XElement("AnalyticsEnabled", "False"),
             New XElement("UrlBase", ""), New XElement("InstanceName", "Prowlarr")))
         x.Save(ConfigPath)
     End Sub
@@ -190,7 +145,17 @@ Partial Public Class PortableServer
     Public ReadOnly Property Settled As Boolean
         Get
             If _way IsNot Nothing AndAlso _way <> Way() Then Return False
-            Return LanAllowed = WantLan AndAlso (ReadConfig("LogLevel", "info") = "debug") = WantDebug
+            Return LanAllowed = WantLan AndAlso (ReadConfig("LogLevel", "info") = "debug") = WantDebug AndAlso Not UpdatesItself
+        End Get
+    End Property
+
+    ''' <summary>
+    ''' On Windows Prowlarr updates itself unless its settings say no, and its updater first ends every Prowlarr of the computer, also
+    ''' those of other programs. So CineScout updates its own one, and ends only that.
+    ''' </summary>
+    Public ReadOnly Property UpdatesItself As Boolean
+        Get
+            Return Not ReadConfig("UpdateAutomatically", "True").Equals("False", StringComparison.OrdinalIgnoreCase)
         End Get
     End Property
 
@@ -207,13 +172,14 @@ Partial Public Class PortableServer
         Dim x = XDocument.Load(ConfigPath)
         x.Root.SetElementValue("BindAddress", If(WantLan, "*", "127.0.0.1"))
         x.Root.SetElementValue("LogLevel", If(WantDebug, "debug", "info"))
+        x.Root.SetElementValue("UpdateAutomatically", "False")
         x.Save(ConfigPath)
     End Sub
 
     ''' <summary>Starts it again when it runs with other choices.</summary>
     Public Async Function SettleAsync() As Task
         If Settled OrElse Not Await IsRunningAsync().ConfigureAwait(False) Then Return
-        DebugLog.Write("prowlarr", $"starting again: home network {WantLan}, debug {WantDebug}")
+        DebugLog.Write("prowlarr", $"starting again: home network {WantLan}, debug {WantDebug}, updated itself {UpdatesItself}")
         Await StopAsync().ConfigureAwait(False)
         Await StartAsync(CancellationToken.None).ConfigureAwait(False)
     End Function

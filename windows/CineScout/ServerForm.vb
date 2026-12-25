@@ -229,6 +229,9 @@ Public Class ServerForm
         _busy = True : Say(text) : Refresh2()
         Dim ok = True
         Try
+            While _srv.Applying ' an update of Prowlarr that began by itself
+                Await Task.Delay(200)
+            End While
             Await job()
             Await _tools.Changed.Invoke()
             Say("")
@@ -255,14 +258,14 @@ Public Class ServerForm
         Dim ok = Await Work(L("Downloading Prowlarr from its official page, about 100 MB…", "Λήψη του Prowlarr από την επίσημη σελίδα του, περίπου 100 MB…"),
             Async Function()
                 _srv.WantLan = _set.LanOn : _srv.WantDebug = _set.DebugLog
-                Await _srv.StopAsync()
-                Await _srv.InstallAsync(p, CancellationToken.None)
+                If first Then Await _srv.InstallAsync(p, CancellationToken.None) Else Await _srv.PrepareAsync(p, CancellationToken.None)
                 Say(L("Starting Prowlarr…", "Ξεκινά το Prowlarr…"))
                 If first Then
                     found = Await _srv.FirstStartAsync(pass, CancellationToken.None)
                     NewLogin(pass)
                 Else
-                    Await _srv.StartAsync(CancellationToken.None)
+                    Await _srv.ApplyAsync()
+                    _srv.UserStopped = False : _set.SrvBad = ""
                 End If
                 _set.UsePortable = True : _set.Url = _srv.LocalUrl : _set.ApiKey = _srv.ApiKey
                 If defaults Then _set.ProxySet = ServerNet.Wanted

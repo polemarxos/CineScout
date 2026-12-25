@@ -31,6 +31,9 @@ Public Class Settings
     Public Property SrvWireGuard As String = ""
     Public Property SrvProxyPort As Integer
     Public Property SrvLeft As String = ""
+    ''' <summary>When a new Prowlarr was last looked for, and the version that did not start here.</summary>
+    Public Property SrvLook As Date
+    Public Property SrvBad As String = ""
     ''' <summary>0 = no, 1 = after signing in to Windows, 2 = when the computer turns on.</summary>
     Public Property WithWindows As Integer
     ''' <summary>Prowlarr starts after signing in to Windows and goes on without CineScout.</summary>

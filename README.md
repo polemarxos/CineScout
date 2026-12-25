@@ -43,7 +43,7 @@
 ## Ξεκίνημα
 
 1. Τρέξε το `CineScout-Setup-….exe` (χωρίς δικαιώματα διαχειριστή). Ή, για φορητή χρήση, αποσυμπίεσε το `CineScout-win-x64.zip` σε έναν φάκελο όπου μπορείς να γράψεις (όχι στο Program Files) και άνοιξε το `CineScout.exe`. Και τα δύο ενημερώνονται μόνα τους με τον ίδιο τρόπο.
-2. Το Prowlarr κατεβαίνει, ξεκινά και συνδέεται **μόνο του** στο πρώτο άνοιγμα. Κατεβαίνει από την επίσημη σελίδα του, ελέγχεται το SHA-256 και μπαίνει στον φάκελο `tools`. Χωρίς υπηρεσία Windows, χωρίς δικαιώματα διαχειριστή.
+2. Το Prowlarr κατεβαίνει, ξεκινά και συνδέεται **μόνο του** στο πρώτο άνοιγμα. Κατεβαίνει από την επίσημη σελίδα του, ελέγχεται το SHA-256 και μπαίνει στον φάκελο `tools`. Χωρίς υπηρεσία Windows, χωρίς δικαιώματα διαχειριστή. Το ενημερώνει το CineScout, χωρίς να πειράζει άλλο Prowlarr που τρέχει στον ίδιο υπολογιστή.
 3. Πάτησε **Διακομιστής… → Άνοιγμα Prowlarr**: ανοίγει ήδη συνδεδεμένο. Πρόσθεσε τους indexers σου, με τον **[οδηγό βήμα βήμα](docs/indexers-el.md)**. Χρήστης, κωδικός, διεύθυνση και κλειδί API φαίνονται πάντα στο ίδιο παράθυρο, με κουμπί «Αντιγραφή». Το CineScout δεν περιέχει κανέναν.
    Έχεις ήδη Prowlarr; Σε εκείνο: *System → Backup → Backup Now* και κατέβασε το zip. Στο CineScout: **Διακομιστής… → Εισαγωγή ρυθμίσεων…**. Το αντίγραφο μένει ως `tools\prowlarr-defaults.zip` και χρησιμοποιείται μόνο του σε νέα εγκατάσταση. Με **Αποθήκευση αντιγράφου…** κρατάς τις ρυθμίσεις και το κλειδί API του portable Prowlarr σε ένα αρχείο, και στην εισαγωγή επιλέγεις αν θα επιστρέψει και το κλειδί. Περιέχει τα κλειδιά των indexers σου, οπότε μην το μοιράζεσαι. Μόνο τους indexers; **Αποθήκευση Indexers** και **Εισαγωγή Indexers**: οι άλλες ρυθμίσεις μένουν όπως είναι.
 4. Προαιρετικά, για αποστολή σε δικό σου πρόγραμμα λήψης, πρόσθεσέ το στο Prowlarr: *Settings → Download Clients*.
@@ -115,7 +115,7 @@ See what is popular or load your own list, and CineScout looks up every movie an
 - **Your IP is visible** in Downloads and in the player: the address that the others in the torrent really see.
 - **Network:** send everything through one network interface (Windows) or only through WireGuard running inside the app (Windows and Android), DNS and the portable Prowlarr's searches included. If it is down, nothing is sent. Your download client, the browser and a Prowlarr on another computer are not covered.
 - **Automatic updates**, checked with SHA-256.
-- **Portable Prowlarr** for Windows with one button: official download, SHA-256 check, no service, no administrator rights. It can have its own network interface or WireGuard configuration. The phone finds it at home by itself.
+- **Portable Prowlarr** for Windows with one button: official download, SHA-256 check, no service, no administrator rights. CineScout keeps it up to date and never touches another Prowlarr on the same computer. It can have its own network interface or WireGuard configuration. The phone finds it at home by itself.
 - **Only a server**, without a window and starting with Windows, for a computer that stays on.
 - **Use from outside the home**, with a [step by step guide](docs/remote.md).
 

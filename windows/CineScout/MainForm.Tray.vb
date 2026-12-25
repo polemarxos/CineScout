@@ -61,6 +61,11 @@ Partial Public Class MainForm
             done = True
         End If
         If _closing Then Return
+        If OnlyServer AndAlso _set.UsePortable Then
+            _aloneStop = CancellationTokenSource.CreateLinkedTokenSource(_setupStop.Token)
+            Await UpdateServerAsync(_aloneStop.Token)
+            If _closing Then Return
+        End If
         If OnlyServer Then
             DebugLog.Write("start", "Prowlarr alone: ready, CineScout leaves")
             _quit = True : Close()
@@ -101,7 +106,7 @@ Partial Public Class MainForm
         If _closing Then Return
         If Alone Then _quit = True : Close() : Return ' the copy with a window takes over
         If _set.ServerOnly Then OpenServer() : Return
-        StartHidden = False : OnlyServer = False
+        StartHidden = False : OnlyServer = False : _aloneStop?.Cancel()
         If Not Visible Then Show()
         If WindowState = FormWindowState.Minimized Then WindowState = FormWindowState.Normal
         Ui.BringUp(If(Application.OpenForms.Cast(Of Form)().LastOrDefault(Function(f) f.Modal AndAlso f.Visible), Me).Handle)

@@ -596,6 +596,80 @@ Public Class CoreTests
         Assert.EndsWith("&o=https%3A%2F%2Fa.example.com&os=https%3A%2F%2Fa.example.com%2Fsync", code)
     End Sub
 
+    <Fact> Public Sub ProwlarrNeverUpdatesItself()
+        Dim dir = Directory.CreateTempSubdirectory("cs settle ").FullName, s As New PortableServer(dir)
+        s.WriteFirstConfig(9896)
+        Assert.False(s.UpdatesItself) : Assert.True(s.Settled)
+        ' a copy from before has no such line, and then Prowlarr takes it as yes
+        Dim f = Path.Combine(s.DataDir, "config.xml"), x = System.Xml.Linq.XDocument.Load(f)
+        x.Root.Element("UpdateAutomatically").Remove() : x.Save(f)
+        Assert.True(s.UpdatesItself) : Assert.False(s.Settled)
+        Assert.True(PortableServer.IsNewer("3.2.1.5871", "3.2.1.900")) : Assert.False(PortableServer.IsNewer("3.2.1.5871", "3.2.1.5871")) : Assert.False(PortableServer.IsNewer("x", "3.2.1"))
+        Directory.Delete(dir, True)
+    End Sub
+
+    <Fact> Public Sub BrokenOffUpdateGoesBack()
+        Dim dir = Directory.CreateTempSubdirectory("cs back ").FullName, old = Path.Combine(dir, "Prowlarr.old")
+        Directory.CreateDirectory(old) : File.WriteAllText(Path.Combine(old, PortableServer.ExeName), "old")
+        Dim s As New PortableServer(dir)
+        Assert.True(s.IsInstalled) : Assert.False(Directory.Exists(old))
+        Directory.Delete(dir, True)
+    End Sub
+
+    ''' <summary>Two Prowlarr on one computer: updating ours, also with a version that does not start, never ends the other one.</summary>
+    <Fact> Public Async Function LiveUpdateLeavesOtherProwlarrAlone() As Task
+        If Environment.GetEnvironmentVariable("PROWLARR_LIVE") <> "1" Then Return
+        Dim dir = Directory.CreateTempSubdirectory("cs update ").FullName, dir2 = Directory.CreateTempSubdirectory("cs other ").FullName, s As New PortableServer(dir)
+        Await s.InstallAsync(Nothing, CancellationToken.None)
+        CopyFolder(s.ProgramDir, Path.Combine(dir2, "Prowlarr"))
+        Dim other As New PortableServer(dir2)
+        other.WriteFirstConfig(PortableServer.FreePort(9896))
+        Await other.StartAsync(CancellationToken.None)
+        Dim others = Diagnostics.Process.GetProcessesByName(Path.GetFileNameWithoutExtension(PortableServer.ExeName)).
+            First(Function(p) p.MainModule.FileName.Equals(other.ExePath, StringComparison.OrdinalIgnoreCase))
+        ' ours is one from before, which updates itself and runs: settling it once is enough
+        Dim f = Path.Combine(s.DataDir, "config.xml"), x = System.Xml.Linq.XDocument.Load(f)
+        x.Root.Element("UpdateAutomatically").Remove() : x.Save(f)
+        Await s.StartAsync(CancellationToken.None)
+        Assert.False(s.UpdatesItself)
+        Dim key = s.ApiKey, port = s.Port
+        Using c As New ProwlarrClient(s.LocalUrl, key)
+            Await c.SetLoginAsync("cinescout", "test-pass-123", CancellationToken.None)
+        End Using
+        Assert.True(s.Settled) ' Prowlarr wrote its settings again and kept the line
+        Assert.Equal("", Await s.NewerAsync(CancellationToken.None))
+        Await Assert.ThrowsAsync(Of InvalidOperationException)(Function() s.ApplyAsync()) ' nothing is prepared, so nothing stops
+        Assert.True(Await s.IsRunningAsync())
+        Assert.NotEqual("", Await s.PrepareAsync(Nothing, CancellationToken.None))
+        File.WriteAllText(Path.Combine(s.ProgramDir, "old.txt"), "old")
+        Dim t = s.ApplyAsync()
+        Assert.True(s.Applying)
+        Await t
+        Assert.False(s.Applying) : Assert.False(File.Exists(Path.Combine(s.ProgramDir, "old.txt")))
+        Assert.True(Await s.IsRunningAsync()) : Assert.Equal(key, s.ApiKey) : Assert.Equal(port, s.Port)
+        Assert.True(Await SignIn.WorksAsync(s.LocalUrl, "cinescout", "test-pass-123"))
+        ' a version that ends at once: the old program and its database come back
+        Directory.CreateDirectory(s.FreshDir)
+        Dim bad = Path.Combine(s.FreshDir, PortableServer.ExeName)
+        If OperatingSystem.IsWindows() Then
+            File.Copy(Path.Combine(Environment.SystemDirectory, "where.exe"), bad)
+        Else
+            File.WriteAllText(bad, "#!/bin/sh" & vbLf & "exit 1" & vbLf)
+            File.SetUnixFileMode(bad, UnixFileMode.UserRead Or UnixFileMode.UserWrite Or UnixFileMode.UserExecute)
+        End If
+        File.WriteAllText(Path.Combine(s.ProgramDir, "old.txt"), "old")
+        Await Assert.ThrowsAsync(Of InvalidOperationException)(Function() s.ApplyAsync())
+        Assert.True(File.Exists(Path.Combine(s.ProgramDir, "old.txt"))) : Assert.True(Await s.IsRunningAsync())
+        Assert.True(Await SignIn.WorksAsync(s.LocalUrl, "cinescout", "test-pass-123"))
+        Assert.False(Directory.Exists(s.FreshDir) OrElse Directory.Exists(s.ProgramDir & ".old")) : Assert.Empty(Directory.GetFiles(s.DataDir, "before-update*"))
+        others.Refresh()
+        Assert.False(others.HasExited) : Assert.True(Await other.IsRunningAsync())
+        Await s.StopAsync()
+        Assert.True(Await other.IsRunningAsync())
+        Await other.StopAsync()
+        Directory.Delete(dir, True) : Directory.Delete(dir2, True)
+    End Function
+
     ''' <summary>With a chosen network, not even the first request of a fresh Prowlarr may go another way.</summary>
     <Fact> Public Async Function LiveFirstRequestUsesTheChosenNetwork() As Task
         If Environment.GetEnvironmentVariable("PROWLARR_LIVE") <> "1" Then Return

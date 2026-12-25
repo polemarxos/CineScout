@@ -47,6 +47,54 @@ Partial Public Class MainForm
     End Function
 
     Private _setupProblem As String = ""
+    Private _aloneStop As CancellationTokenSource
+    Private _serverUpdating As Boolean
+    Private _serverReady As String = ""
+
+    ''' <summary>
+    ''' Once a day: a newer Prowlarr is downloaded while the old one works on, and changes places with it when nothing goes on.
+    ''' Prowlarr's own way would end every other Prowlarr of this computer too.
+    ''' </summary>
+    Private Async Function UpdateServerAsync(ct As CancellationToken) As Task
+        If _serverUpdating OrElse _demo OrElse _closing OrElse Not _set.AutoUpdate OrElse Not _set.UsePortable OrElse Not _server.IsInstalled OrElse _server.UserStopped OrElse _client Is Nothing Then Return
+        If _serverReady = "" AndAlso _set.SrvLook <= Date.Now AndAlso Date.Now < _set.SrvLook.AddDays(1) Then Return
+        _serverUpdating = True
+        Dim looked = False
+        Try
+            If _serverReady = "" Then
+                _set.SrvLook = Date.Now
+                Dim v = Await _server.NewerAsync(ct)
+                looked = True
+                If v = "" OrElse v = _set.SrvBad OrElse _closing Then Return
+                DebugLog.Write("prowlarr", "downloading version " & v)
+                _serverReady = Await _server.PrepareAsync(Nothing, ct)
+            End If
+            If _closing OrElse _connecting OrElse _cts IsNot Nothing OrElse _server.UserStopped OrElse Not _set.UsePortable Then Return
+            If Application.OpenForms.Cast(Of Form)().Any(Function(f) f IsNot Me AndAlso f.Visible AndAlso (f IsNot _serverForm OrElse Not _set.ServerOnly OrElse _serverForm.Busy)) Then Return
+            Dim version = _serverReady
+            _serverReady = "" : _connecting = True
+            Try
+                _client?.Dispose() : _client = Nothing
+                Buttons()
+                lConn.ForeColor = Ui.Dim2 : lConn.Text = L("Updating Prowlarr…", "Ενημέρωση του Prowlarr…")
+                Await _server.ApplyAsync()
+                DebugLog.Write("prowlarr", "updated to " & version)
+            Catch ex As Exception
+                _set.SrvBad = version ' not again every day; the button in the server window still does it
+                DebugLog.Write("prowlarr", $"version {version} did not go in, the old one goes on: {ex.Message}")
+            Finally
+                _connecting = False
+            End Try
+            If _closing Then Return
+            SaveNow()
+            Await ConnectAsync(True)
+        Catch ex As Exception
+            If Not looked OrElse ct.IsCancellationRequested Then _set.SrvLook = Date.Now.AddHours(-23) ' again in an hour
+            DebugLog.Write("prowlarr", "no update: " & ex.Message)
+        Finally
+            _serverUpdating = False
+        End Try
+    End Function
 
     Private Function SetupText() As String
         Return If(_setup > 100, L("Starting Prowlarr for the first time…", "Πρώτη εκκίνηση του Prowlarr…"), L("Downloading Prowlarr, about 100 MB: ", "Λήψη του Prowlarr, περίπου 100 MB: ") & Math.Max(0, _setup) & "%")

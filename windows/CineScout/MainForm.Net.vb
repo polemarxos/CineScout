@@ -76,6 +76,7 @@ Partial Public Class MainForm
         If _ticks Mod 2 = 0 Then Await NoteBlocksAsync()
         If Not _closing AndAlso NetEngine.Running AndAlso Not _set.ServerOnly Then Await LookForEpisodesAsync()
         If _ticks Mod 6 = 0 AndAlso Not _closing Then Await HealAsync()
+        If _ticks >= 120 AndAlso _ticks Mod 6 = 0 AndAlso Not _closing Then Dim t = UpdateServerAsync(_setupStop.Token)
     End Sub
 
     Private _ticks, _misses As Integer

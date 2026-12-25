@@ -1,3 +1,9 @@
+## 1.14.2
+
+- Windows: CineScout now updates its portable Prowlarr. Prowlarr used to update itself, and its updater ends every Prowlarr of the computer, also one that belongs to another program. Now only CineScout's own is stopped, for a few seconds, once a new version is downloaded and checked and nothing is going on.
+- Windows: if a new Prowlarr does not start, the old one comes back with its settings.
+- The first start after this update restarts Prowlarr once. With "Install new versions by themselves" switched off, Prowlarr is updated only with the button in the Server window.
+
 ## 1.14.1
 
 - Windows: a new version is noticed within half an hour while CineScout stays open. It looked only every six hours, and a try that failed was not repeated earlier.
