@@ -23,13 +23,13 @@ Public Class DownloadTarget
     Public Property Data As Byte() = Nothing
 End Class
 
-''' <summary>What a search has so far: the results in order, and the indexers that have not answered yet.</summary>
+''' <summary>What a search has so far: the results in order, the indexers that are still asked, and those that gave only an error.</summary>
 Public Class SearchPart
     Public ReadOnly Property List As List(Of Release)
     Public ReadOnly Property Waiting As List(Of String)
-    Public ReadOnly Property Total As Integer
-    Public Sub New(list As List(Of Release), waiting As List(Of String), total As Integer)
-        Me.List = list : Me.Waiting = waiting : Me.Total = total
+    Public ReadOnly Property Broken As List(Of String)
+    Public Sub New(list As List(Of Release), waiting As IEnumerable(Of String), broken As IEnumerable(Of String))
+        Me.List = list : Me.Waiting = waiting.ToList() : Me.Broken = broken.ToList()
     End Sub
 End Class
 
@@ -118,21 +118,26 @@ Public Class ProwlarrClient
     End Function
 
     ''' <summary>
-    ''' Every indexer is asked by itself, because Prowlarr answers a question to all of them only after the slowest one.
-    ''' What has come so far goes to part. An indexer that fails is left out; the search fails only when all of them do.
+    ''' Every indexer is asked by itself, because Prowlarr answers a question to all of them only after the slowest one. Each goes through
+    ''' the queries at its own speed, until one of them all has brought a good result. What has come so far goes to part.
+    ''' An indexer that fails is left out; the search fails only when all of them do.
     ''' </summary>
     Public Async Function SearchAsync(it As MediaItem, preferred As Integer, ct As CancellationToken, Optional part As IProgress(Of SearchPart) = Nothing) As Task(Of List(Of Release))
-        Dim all As New Dictionary(Of String, Release), lock As New Object
+        Dim all As New Dictionary(Of String, Release), lock As New Object, broken As New List(Of String), failed As Exception = Nothing
         Dim sorted = Function() all.Values.OrderByDescending(Function(r) Matcher.Rank(r, preferred)).ToList()
         Dim whom = JsonNode.Parse(Await SendAsync(HttpMethod.Get, "/api/v1/indexer", Nothing, ct).ConfigureAwait(False)).AsArray().
             Where(Function(x) x("enable") Is Nothing OrElse x("enable").GetValue(Of Boolean)()).Select(Function(x) (Id:=x("id").GetValue(Of Integer)(), Name:=If(x("name")?.ToString(), ""))).ToList()
         If whom.Count = 0 Then whom.Add((0, "")) ' one question to all
+        Dim waiting = whom.ToList()
+        Dim tell = Sub() part?.Report(New SearchPart(sorted(), waiting.Select(Function(w) w.Name), broken)) ' only inside the lock
+        SyncLock lock
+            tell()
+        End SyncLock
         Using turns As New SemaphoreSlim(16)
-            For Each q In Queries(it)
-                Dim path = $"/api/v1/search?query={Uri.EscapeDataString(q.Query)}&type={q.Type}&categories={If(it.Kind = MediaKind.Series, 5000, 2000)}&limit=100&offset=0"
-                Dim waiting = whom.ToList(), failed As Exception = Nothing, answered = 0, type = q.Type
-                part?.Report(New SearchPart(sorted(), waiting.Select(Function(w) w.Name).ToList(), whom.Count))
-                Dim ask = Async Function(w As (Id As Integer, Name As String)) As Task
+            Dim ask = Async Function(w As (Id As Integer, Name As String)) As Task
+                          Dim answered = False
+                          For Each q In Queries(it)
+                              Dim path = $"/api/v1/search?query={Uri.EscapeDataString(q.Query)}&type={q.Type}&categories={If(it.Kind = MediaKind.Series, 5000, 2000)}&limit=100&offset=0"
                               Await turns.WaitAsync(ct).ConfigureAwait(False)
                               Dim clock = Diagnostics.Stopwatch.StartNew(), got As List(Of Release) = Nothing, problem As Exception = Nothing
                               Try
@@ -144,23 +149,29 @@ Public Class ProwlarrClient
                               End Try
                               DebugLog.Write("search", $"{w.Name}: {If(got Is Nothing, "no answer", got.Count & " results")} after {clock.ElapsedMilliseconds} ms")
                               SyncLock lock
-                                  If got Is Nothing Then failed = If(failed, problem) Else answered += 1
-                                  For Each r In If(got, New List(Of Release))
+                                  If got Is Nothing Then
+                                      If Not answered Then broken.Add(w.Name) : failed = If(failed, problem)
+                                      Exit For
+                                  End If
+                                  answered = True
+                                  For Each r In got
                                       r.Match = Matcher.Score(it, r.Title)
-                                      If type <> "search" AndAlso r.Match = 0 Then r.Match = 1
+                                      If q.Type <> "search" AndAlso r.Match = 0 Then r.Match = 1
                                       Dim k = r.IndexerId & "|" & r.Guid
                                       Dim old As Release = Nothing
                                       If Not all.TryGetValue(k, old) OrElse old.Match < r.Match Then all(k) = r
                                   Next
-                                  waiting.Remove(w)
-                                  part?.Report(New SearchPart(sorted(), waiting.Select(Function(x) x.Name).ToList(), whom.Count))
+                                  If all.Values.Any(Function(r) r.Match = 2 AndAlso (r.Seeders > 0 OrElse r.Protocol <> "torrent")) Then Exit For
+                                  If got.Count > 0 Then tell()
                               End SyncLock
-                          End Function
-                Await Task.WhenAll(whom.Select(ask).ToList()).ConfigureAwait(False)
-                If answered = 0 AndAlso failed IsNot Nothing Then Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failed).Throw()
-                If all.Values.Any(Function(r) r.Match = 2 AndAlso (r.Seeders > 0 OrElse r.Protocol <> "torrent")) Then Exit For
-            Next
+                          Next
+                          SyncLock lock
+                              waiting.Remove(w) : tell()
+                          End SyncLock
+                      End Function
+            Await Task.WhenAll(whom.Select(ask).ToList()).ConfigureAwait(False)
         End Using
+        If broken.Count = whom.Count AndAlso failed IsNot Nothing Then Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failed).Throw()
         DebugLog.Write("search", $"{all.Count} results, {all.Values.Where(Function(r) r.Match > 0).Count()} of them fit")
         Return sorted()
     End Function

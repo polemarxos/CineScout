@@ -663,6 +663,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var lookError by mutableStateOf<Pair<String, String>?>(null); private set
     /** What the search of the open title has found so far. */
     var soFar by mutableStateOf<Prowlarr.Part?>(null); internal set
+    /** The indexers that did not work in the last search of a title, by its key. */
+    var broken by mutableStateOf<Pair<String, List<String>>?>(null); internal set
     private var lookJob: Job? = null
     private val lookedAt = HashMap<String, Long>()
 
@@ -678,7 +680,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         lookJob = viewModelScope.launch {
             try {
                 delay(if (again) 0 else 300)
-                val r = Prowlarr(s).search(it, quality) { p -> if (looking == key) soFar = p }
+                val r = Prowlarr(s).search(it, quality) { p -> if (looking == key) { soFar = p; broken = key to p.broken } }
                 results[key] = r; lookedAt[key] = System.currentTimeMillis()
                 val ok = r.any { x -> x.match > 0 }
                 update(key) { x -> if (x.status == Status.SENT || x.status == Status.READY) x else x.copy(status = if (ok) Status.FOUND else Status.NOT_FOUND) }

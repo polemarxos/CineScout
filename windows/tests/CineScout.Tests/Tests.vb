@@ -610,11 +610,12 @@ Public Class CoreTests
 
     ''' <summary>One slow and one broken indexer: the results of the quick one are there at once.</summary>
     <Fact> Public Async Function SlowIndexersHoldNobodyUp() As Task
-        Dim port = PortableServer.FreePort(19900), onlyBroken = False
+        Dim port = PortableServer.FreePort(19900), onlyBroken = False, asked As New Concurrent.ConcurrentQueue(Of String)
         Using l As New HttpListener(), slowOne As New ManualResetEventSlim()
             l.Prefixes.Add($"http://127.0.0.1:{port}/") : l.Start()
             Dim serve = Sub(x As HttpListenerContext)
                             Dim id = x.Request.QueryString("indexerIds"), body = "[]"
+                            If id IsNot Nothing Then asked.Enqueue(id & " " & x.Request.QueryString("query"))
                             If x.Request.Url.AbsolutePath = "/api/v1/indexer" Then
                                 body = If(onlyBroken, "[{""id"":3,""name"":""Broken""}]", "[{""id"":1,""name"":""Quick"",""enable"":true},{""id"":2,""name"":""Slow""},{""id"":3,""name"":""Broken""},{""id"":4,""name"":""Off"",""enable"":false}]")
                             ElseIf id = "3" Then
@@ -638,12 +639,19 @@ Public Class CoreTests
             Dim film As New MediaItem With {.Title = "Metropolis", .Year = 1927}
             Using c As New ProwlarrClient("127.0.0.1:" & port, "k")
                 Dim early As New TaskCompletionSource(Of SearchPart)
-                Dim search = c.SearchAsync(film, 1080, CancellationToken.None, New Direct(Sub(p) If p.List.Count = 1 AndAlso p.Waiting.Count = 1 Then early.TrySetResult(p)))
+                Dim search = c.SearchAsync(film, 1080, CancellationToken.None, New Direct(Sub(p) If p.List.Count = 1 AndAlso p.Waiting.Count = 1 AndAlso p.Broken.Count = 1 Then early.TrySetResult(p)))
                 Dim first = Await early.Task.WaitAsync(TimeSpan.FromSeconds(15))
                 Assert.False(search.IsCompleted)
-                Assert.Equal("g1", first.List.Single().Guid) : Assert.Equal({"Slow"}, first.Waiting) : Assert.Equal(3, first.Total)
+                Assert.Equal("g1", first.List.Single().Guid) : Assert.Equal({"Slow"}, first.Waiting) : Assert.Equal({"Broken"}, first.Broken)
                 slowOne.Set()
                 Assert.Equal({"g2", "g1"}, (Await search).Select(Function(r) r.Guid)) ' the wanted 1080p goes on top
+                ' nothing fits: the quick one goes on to its other queries while the slow one still sits at its first
+                slowOne.Reset() : asked.Clear()
+                search = c.SearchAsync(New MediaItem With {.Title = "Nosferatu", .Year = 1922}, 1080, CancellationToken.None)
+                Assert.True(SpinWait.SpinUntil(Function() asked.Contains("1 Nosferatu"), 15000))
+                Assert.Contains("2 Nosferatu 1922", asked) : Assert.DoesNotContain("2 Nosferatu", asked)
+                slowOne.Set() : Await search
+                Assert.Contains("2 Nosferatu", asked) : Assert.DoesNotContain("3 Nosferatu", asked) ' the broken one is asked once
                 onlyBroken = True
                 Assert.Equal(400, (Await Assert.ThrowsAsync(Of ProwlarrException)(Function() c.SearchAsync(film, 1080, CancellationToken.None))).Code)
             End Using

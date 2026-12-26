@@ -100,51 +100,53 @@ class Prowlarr(private val server: Server) {
 
     suspend fun count(what: String): Int = JSONArray(api("GET", "/api/v1/$what")).let { a -> (0 until a.length()).count { a.getJSONObject(it).optBoolean("enable", true) } }
 
-    /** What a search has so far: the results in order, and the indexers that have not answered yet. */
-    class Part(val list: List<Release>, val waiting: List<String>, val total: Int)
+    /** What a search has so far: the results in order, the indexers that are still asked, and those that gave only an error. */
+    class Part(val list: List<Release>, val waiting: List<String>, val broken: List<String>)
 
     private suspend fun indexers(): List<Pair<Int, String>> = JSONArray(api("GET", "/api/v1/indexer")).let { a ->
         (0 until a.length()).map { a.getJSONObject(it) }.filter { it.optBoolean("enable", true) }.map { it.optInt("id") to it.optString("name") }
     }
 
     /**
-     * Every indexer is asked by itself, because Prowlarr answers a question to all of them only after the slowest one.
-     * What has come so far goes to part. An indexer that fails is left out; the search fails only when all of them do.
+     * Every indexer is asked by itself, because Prowlarr answers a question to all of them only after the slowest one. Each goes through
+     * the queries at its own speed, until one of them all has brought a good result. What has come so far goes to part.
+     * An indexer that fails is left out; the search fails only when all of them do.
      */
     suspend fun search(item: MediaItem, preferred: Int, part: ((Part) -> Unit)? = null): List<Release> {
         val all = LinkedHashMap<String, Release>()
         fun sorted() = all.values.sortedByDescending { Matcher.rank(it, preferred) }
         val whom = indexers().ifEmpty { listOf(0 to "") } // 0 = one question to all
-        val turns = Semaphore(16)
-        for ((type, query) in queries(item)) {
-            coroutineContext.ensureActive()
-            val cat = if (item.series) 5000 else 2000
-            val path = "/api/v1/search?query=${URLEncoder.encode(query, "UTF-8")}&type=$type&categories=$cat&limit=100&offset=0"
-            val waiting = whom.toMutableList(); var failed: Exception? = null; var answered = 0
-            part?.invoke(Part(sorted(), waiting.map { it.second }, whom.size))
-            coroutineScope {
-                whom.map { w -> async { turns.withPermit {
-                    val began = System.nanoTime()
-                    val got = try { parse(api("GET", if (w.first == 0) path else "$path&indexerIds=${w.first}")) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+        val waiting = whom.toMutableList(); val broken = ArrayList<String>(); var failed: Exception? = null
+        fun tell() { part?.invoke(Part(sorted(), waiting.map { it.second }, broken.toList())) }
+        val turns = Semaphore(16); val cat = if (item.series) 5000 else 2000
+        tell()
+        coroutineScope {
+            whom.map { w -> async {
+                var answered = false
+                for ((type, query) in queries(item)) {
+                    val path = "/api/v1/search?query=${URLEncoder.encode(query, "UTF-8")}&type=$type&categories=$cat&limit=100&offset=0"
+                    var began = 0L
+                    val got = try { turns.withPermit { began = System.nanoTime(); parse(api("GET", if (w.first == 0) path else "$path&indexerIds=${w.first}")) } } catch (e: CancellationException) { throw e } catch (e: Exception) {
                         coroutineContext.ensureActive()
-                        if (failed == null) failed = e
+                        if (!answered) { broken += w.second; if (failed == null) failed = e }
                         null
                     }
-                    for (r in got.orEmpty()) {
+                    DebugLog.write("search", "${w.second}: ${got?.size?.let { "$it results" } ?: "no answer"} after ${(System.nanoTime() - began) / 1_000_000} ms")
+                    if (got == null) break
+                    answered = true
+                    for (r in got) {
                         var m = Matcher.score(item, r.title)
                         if (type != "search" && m == 0) m = 1
                         val k = "${r.indexerId}|${r.guid}"
                         if ((all[k]?.match ?: -1) < m) all[k] = r.copy(match = m)
                     }
-                    if (got != null) answered++
-                    DebugLog.write("search", "${w.second}: ${got?.size?.let { "$it results" } ?: "no answer"} after ${(System.nanoTime() - began) / 1_000_000} ms")
-                    waiting.remove(w)
-                    part?.invoke(Part(sorted(), waiting.map { it.second }, whom.size))
-                } } }.awaitAll()
-            }
-            failed?.let { if (answered == 0) throw it }
-            if (all.values.any { it.match == 2 && (it.seeders > 0 || !it.torrent) }) break
+                    if (all.values.any { it.match == 2 && (it.seeders > 0 || !it.torrent) }) break
+                    if (got.isNotEmpty()) tell()
+                }
+                waiting.remove(w); tell()
+            } }.awaitAll()
         }
+        failed?.let { if (broken.size == whom.size) throw it }
         DebugLog.write("search", "${all.size} results, ${all.values.count { it.match > 0 }} of them fit")
         return sorted()
     }

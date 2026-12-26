@@ -188,8 +188,7 @@ fun App(m: AppModel, pending: String? = null, toDownloads: Int = 0, setPending: 
 
 internal val Link.color get() = when (this) { Link.OK -> Good; Link.ERROR -> Bad; Link.BUSY -> Dim; else -> Tan }
 
-@Composable
-private fun waitingText(p: Prowlarr.Part) = stringResource(R.string.waiting_for, p.total - p.waiting.size, p.total, p.waiting.take(2).joinToString() + if (p.waiting.size > 2) "…" else "")
+private fun few(names: List<String>) = names.take(3).joinToString() + if (names.size > 3) "…" else ""
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -250,9 +249,13 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, toSetti
                     }
                 }
             }
-            if (part != null && !shown.isNullOrEmpty() && part.waiting.isNotEmpty()) item(key = "waiting") { Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                Text(waitingText(part), Modifier.padding(start = 10.dp), color = Dim, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            val waits = part?.waiting.orEmpty().filter { it.isNotEmpty() }; val bad = m.broken?.takeIf { it.first == item.key }?.second.orEmpty().filter { it.isNotEmpty() }
+            if (m.server != null && (waits.isNotEmpty() && !shown.isNullOrEmpty() || bad.isNotEmpty())) item(key = "waiting") { Row(verticalAlignment = Alignment.CenterVertically) {
+                if (waits.isNotEmpty() && !shown.isNullOrEmpty()) CircularProgressIndicator(Modifier.padding(end = 10.dp).size(16.dp), strokeWidth = 2.dp)
+                Column {
+                    if (waits.isNotEmpty() && !shown.isNullOrEmpty()) Text(stringResource(R.string.waiting_for, few(waits)), color = Dim, style = MaterialTheme.typography.bodySmall)
+                    if (bad.isNotEmpty()) Text(stringResource(R.string.not_working, few(bad)), color = Tan, style = MaterialTheme.typography.bodySmall)
+                }
             } }
             if (shown.isNullOrEmpty()) item(key = "empty") {
                 val error = m.lookError?.takeIf { it.first == item.key }?.second
@@ -265,8 +268,8 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, toSetti
                         all.isNotEmpty() -> stringResource(R.string.hidden, all.size)
                         else -> stringResource(R.string.none)
                     }, color = Dim, textAlign = TextAlign.Center)
-                    if (m.server != null && error == null && all == null && part != null && part.waiting.isNotEmpty() && part.waiting.size < part.total)
-                        Text(waitingText(part), Modifier.padding(top = 8.dp), color = Dim, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
+                    if (m.server != null && error == null && all == null && waits.isNotEmpty())
+                        Text(stringResource(R.string.waiting_for, few(waits)), Modifier.padding(top = 8.dp), color = Dim, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
                     if (m.server != null && (error != null || all != null)) TextButton({ m.auto(item, true) }) { Text(stringResource(R.string.again)) }
                 }
             } else items(shown) { r ->

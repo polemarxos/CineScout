@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
@@ -83,11 +84,11 @@ class AppTest {
     }
 
     /** One slow and one broken indexer: the results of the quick one are there at once. The same check as on Windows. */
-    @Test fun slowIndexersHoldNobodyUp() = runBlocking {
-        val s = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1")); val slow = java.util.concurrent.CountDownLatch(1); var onlyBroken = false
+    @Test fun slowIndexersHoldNobodyUp(): Unit = runBlocking {
+        val s = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1")); var slow = java.util.concurrent.CountDownLatch(1); var onlyBroken = false; val asked = java.util.concurrent.CopyOnWriteArrayList<String>()
         thread(isDaemon = true) { while (!s.isClosed) { val c = try { s.accept() } catch (_: java.io.IOException) { break }; thread(isDaemon = true) { c.use {
             val rd = c.getInputStream().bufferedReader(); val path = rd.readLine().split(" ")[1]; while (!rd.readLine().isNullOrEmpty()) { }
-            val id = path.substringAfter("&indexerIds=", ""); var status = "200 OK"
+            val id = path.substringAfter("&indexerIds=", ""); if (id.isNotEmpty()) asked += "$id " + URLDecoder.decode(path.substringAfter("query=").substringBefore("&"), "UTF-8"); var status = "200 OK"
             val body = if (path == "/api/v1/indexer") if (onlyBroken) """[{"id":3,"name":"Broken"}]""" else """[{"id":1,"name":"Quick","enable":true},{"id":2,"name":"Slow"},{"id":3,"name":"Broken"},{"id":4,"name":"Off","enable":false}]"""
             else if (id == "3") { status = "400 Bad Request"; """{"message":"unavailable"}""" }
             else { if (id == "2") slow.await(20, java.util.concurrent.TimeUnit.SECONDS); """[{"guid":"g$id","indexerId":$id,"title":"Metropolis.1927.${if (id == "2") "1080p" else "720p"}","size":1,"seeders":7,"protocol":"torrent"}]""" }
@@ -95,9 +96,15 @@ class AppTest {
         } } } }
         try {
             val p = Prowlarr(Server("http://127.0.0.1:${s.localPort}", "k")); val film = MediaItem("Metropolis", year = 1927); var early: Prowlarr.Part? = null
-            val all = p.search(film, 1080) { x -> if (x.list.size == 1 && x.waiting.size == 1) { early = x; slow.countDown() } }
-            assertEquals("g1", early!!.list.single().guid); assertEquals(listOf("Slow"), early!!.waiting); assertEquals(3, early!!.total)
+            val all = p.search(film, 1080) { x -> if (x.list.size == 1 && x.waiting.size == 1 && x.broken.size == 1) { early = x; slow.countDown() } }
+            assertEquals("g1", early!!.list.single().guid); assertEquals(listOf("Slow"), early!!.waiting); assertEquals(listOf("Broken"), early!!.broken)
             assertEquals(listOf("g2", "g1"), all.map { it.guid })
+            // nothing fits: the quick one goes on to its other queries while the slow one still sits at its first
+            slow = java.util.concurrent.CountDownLatch(1); asked.clear()
+            val job = async(kotlinx.coroutines.Dispatchers.IO) { p.search(MediaItem("Nosferatu", year = 1922), 1080) }
+            val until = System.currentTimeMillis() + 15000; while ("1 Nosferatu" !in asked && System.currentTimeMillis() < until) Thread.sleep(20)
+            assertTrue("$asked", "1 Nosferatu" in asked && "2 Nosferatu 1922" in asked && "2 Nosferatu" !in asked)
+            slow.countDown(); job.await(); assertTrue("$asked", "2 Nosferatu" in asked && "3 Nosferatu" !in asked)
             onlyBroken = true
             try { p.search(film, 1080); fail() } catch (e: ProwlarrException) { assertEquals(400, e.code) }
         } finally { s.close() }
@@ -426,8 +433,8 @@ class AppTest {
         rule.activity.runOnUiThread { m.changeBlank(false) }; rule.waitForIdle(); assertTrue(rule.onAllNodesWithText("Nosferatu").fetchSemanticsNodes().isNotEmpty())
         rule.activity.runOnUiThread { m.changeBlank(true); m.blank.clear() }; rule.waitForIdle()
         rule.onAllNodesWithText("Metropolis")[0].performClick(); shot("results")
-        rule.activity.runOnUiThread { val k = m.opened!!.key; m.looking = k; m.soFar = Prowlarr.Part(m.results.getValue(k), listOf("Example C"), 5) }; shot("results-waiting")
-        rule.activity.runOnUiThread { m.looking = ""; m.soFar = null }
+        rule.activity.runOnUiThread { val k = m.opened!!.key; m.looking = k; m.soFar = Prowlarr.Part(m.results.getValue(k), listOf("Example C"), listOf("Example D")); m.broken = k to listOf("Example D") }; shot("results-waiting")
+        rule.activity.runOnUiThread { m.looking = ""; m.soFar = null; m.broken = null }
         rule.onNodeWithText("Metropolis.1927.RESTORED.1080p.BluRay.x264").performClick(); rule.onNodeWithText("Προβολή").assertExists()
         rule.activity.runOnUiThread { m.infos[m.seriesKey(m.opened!!)] = TitleInfo("Σε μια πόλη του μέλλοντος, ο γιος του άρχοντα γνωρίζει τη ζωή των εργατών κάτω από τη γη.", "Δράμα", "8.3", "153 min", "1927", "Brigitte Helm, Alfred Abel", "Fritz Lang", "Thea von Harbou", "Germany",
             trailers = listOf(Trailer("demo", "Trailer")), pictures = List(5) { Picture("a$it", "a$it") }, reviews = listOf(Review("Example A", 9, "2026-11-02", "Παράδειγμα κριτικής. Οι εικόνες της πόλης εντυπωσιάζουν ακόμα."), Review("Example B", 7, "2026-08-19", "Άλλο ένα παράδειγμα."))) }

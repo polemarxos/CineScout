@@ -1,3 +1,8 @@
+## 1.14.5
+
+- Indexers that don't work are named in the search, on Windows and Android. Before, they counted as answered.
+- A slow indexer no longer delays the further tries when nothing was found: each indexer goes on at its own speed.
+
 ## 1.14.4
 
 - Torrents appear as soon as the first indexer answers, on Windows and Android. Before, the list stayed empty until the slowest one had answered. A line says which indexers are still being waited for.

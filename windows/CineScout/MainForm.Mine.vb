@@ -94,12 +94,22 @@ Partial Public Class MainForm
     Private _find As CancellationTokenSource
     Private _soFar As List(Of Release)
 
+    Private _broken As New List(Of String), _brokenKey As String = ""
+
+    Private Shared Function Few(names As List(Of String)) As String
+        Return String.Join(", ", names.Take(3)) & If(names.Count > 3, "…", "")
+    End Function
+
+    ''' <summary>The indexers that gave only an error in the last search of this title, or "".</summary>
+    Private Function NotWorking(key As String) As String
+        Return If(key <> _brokenKey OrElse _broken.Count = 0, "", " · " & L("not working now: ", "δεν λειτουργούν τώρα: ") & Few(_broken))
+    End Function
+
     ''' <summary>What has come so far, while slower indexers are still being asked.</summary>
     Private Sub ShowPart(it As MediaItem, key As String, p As SearchPart)
-        If p.Waiting.Count > 0 AndAlso p.Waiting.Count < p.Total Then
-            Dim names = String.Join(", ", p.Waiting.Take(2)) & If(p.Waiting.Count > 2, "…", "")
-            Say(L($"{p.Total - p.Waiting.Count} of {p.Total} indexers answered. Waiting for: {names}", $"Απάντησαν {p.Total - p.Waiting.Count} από {p.Total} indexers. Αναμονή για: {names}"))
-        End If
+        _broken = p.Broken.Where(Function(n) n <> "").ToList() : _brokenKey = key
+        Dim waits = p.Waiting.Where(Function(n) n <> "").ToList()
+        If waits.Count > 0 Then Say(L("Searching: ", "Αναζήτηση: ") & it.Display() & " · " & L("waiting for ", "αναμονή για ") & Few(waits) & NotWorking(key))
         Dim old As List(Of Release) = Nothing
         If Current Is Nothing OrElse Current.Key() <> key OrElse Not p.List.Any(Function(r) r.Match > 0) Then Return
         If _cache.TryGetValue(key, old) AndAlso old.Count > p.List.Count Then Return ' an older search already found more
@@ -145,7 +155,7 @@ Partial Public Class MainForm
             _cache(key) = list : _when(key) = Date.UtcNow
             Dim good = list.Where(Function(r) r.Match > 0).Count()
             If it.Key() = key AndAlso it.Status <> ItemStatus.Sent AndAlso it.Status <> ItemStatus.Ready Then it.Status = If(good > 0, ItemStatus.Found, ItemStatus.NotFound)
-            Say(If(good = 0, L("Nothing found for ", "Δεν βρέθηκε τίποτα για "), If(good = 1, L("1 release for ", "1 έκδοση για "), good & L(" releases for ", " εκδόσεις για "))) & it.Display())
+            Say(If(good = 0, L("Nothing found for ", "Δεν βρέθηκε τίποτα για "), If(good = 1, L("1 release for ", "1 έκδοση για "), good & L(" releases for ", " εκδόσεις για "))) & it.Display() & NotWorking(key))
         Catch ex As Exception When cts.IsCancellationRequested
         Catch ex As Exception
             If _closing Then Return

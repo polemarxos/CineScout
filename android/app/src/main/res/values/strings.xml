@@ -256,7 +256,8 @@
     <string name="ip_direct">IP %1$s · normal connection</string>
     <string name="ip_none">IP: no answer</string>
     <string name="ip_wg_down">WireGuard: no answer, nothing goes out another way</string>
-    <string name="waiting_for">%1$d of %2$d indexers answered. Waiting for: %3$s</string>
+    <string name="waiting_for">Waiting for: %1$s</string>
+    <string name="not_working">Not working now: %1$s</string>
     <string name="looking">Searching your indexers…</string>
     <string name="best">Best rated</string>
     <string name="all">All</string>
