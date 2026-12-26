@@ -78,7 +78,7 @@ Public Class CoreTests
             Using p As New ProwlarrClient("127.0.0.1:" & port, "k"), bad As New ProwlarrClient("127.0.0.1:" & port, "x")
                 Dim r = Assert.Single(Await p.SearchAsync(New MediaItem With {.Title = "Metropolis", .Year = 1927}, 1080, CancellationToken.None))
                 Assert.Equal(2, r.Match) : Assert.Equal(1080, r.Resolution)
-                Assert.Equal({"GET Metropolis 1927", "GET Metropolis"}, seen)
+                Assert.Equal({"GET /api/v1/indexer", "GET Metropolis 1927", "GET Metropolis"}, seen)
                 Assert.Equal("magnet:?xt=urn:btih:abc", (Await p.ResolveAsync(r, CancellationToken.None)).Magnet)
                 Await p.GrabAsync(r, CancellationToken.None)
                 Assert.Equal("POST /api/v1/search", seen.Last())
@@ -607,6 +607,60 @@ Public Class CoreTests
         Assert.True(PortableServer.IsNewer("3.2.1.5871", "3.2.1.900")) : Assert.False(PortableServer.IsNewer("3.2.1.5871", "3.2.1.5871")) : Assert.False(PortableServer.IsNewer("x", "3.2.1"))
         Directory.Delete(dir, True)
     End Sub
+
+    ''' <summary>One slow and one broken indexer: the results of the quick one are there at once.</summary>
+    <Fact> Public Async Function SlowIndexersHoldNobodyUp() As Task
+        Dim port = PortableServer.FreePort(19900), onlyBroken = False
+        Using l As New HttpListener(), slowOne As New ManualResetEventSlim()
+            l.Prefixes.Add($"http://127.0.0.1:{port}/") : l.Start()
+            Dim serve = Sub(x As HttpListenerContext)
+                            Dim id = x.Request.QueryString("indexerIds"), body = "[]"
+                            If x.Request.Url.AbsolutePath = "/api/v1/indexer" Then
+                                body = If(onlyBroken, "[{""id"":3,""name"":""Broken""}]", "[{""id"":1,""name"":""Quick"",""enable"":true},{""id"":2,""name"":""Slow""},{""id"":3,""name"":""Broken""},{""id"":4,""name"":""Off"",""enable"":false}]")
+                            ElseIf id = "3" Then
+                                x.Response.StatusCode = 400 : body = "{""message"":""unavailable""}"
+                            Else
+                                If id = "2" Then slowOne.Wait(20000)
+                                body = $"[{{""guid"":""g{id}"",""indexerId"":{id},""indexer"":""i"",""title"":""Metropolis.1927.{If(id = "2", "1080p", "720p")}"",""size"":1,""seeders"":7,""protocol"":""torrent""}}]"
+                            End If
+                            Dim b = Text.Encoding.UTF8.GetBytes(body)
+                            x.Response.OutputStream.Write(b, 0, b.Length) : x.Response.Close()
+                        End Sub
+            Dim loops = Task.Run(Sub()
+                                     Try
+                                         While l.IsListening
+                                             Dim x = l.GetContext()
+                                             Task.Run(Sub() serve(x))
+                                         End While
+                                     Catch ex As Exception When TypeOf ex Is HttpListenerException OrElse TypeOf ex Is ObjectDisposedException
+                                     End Try
+                                 End Sub)
+            Dim film As New MediaItem With {.Title = "Metropolis", .Year = 1927}
+            Using c As New ProwlarrClient("127.0.0.1:" & port, "k")
+                Dim early As New TaskCompletionSource(Of SearchPart)
+                Dim search = c.SearchAsync(film, 1080, CancellationToken.None, New Direct(Sub(p) If p.List.Count = 1 AndAlso p.Waiting.Count = 1 Then early.TrySetResult(p)))
+                Dim first = Await early.Task.WaitAsync(TimeSpan.FromSeconds(15))
+                Assert.False(search.IsCompleted)
+                Assert.Equal("g1", first.List.Single().Guid) : Assert.Equal({"Slow"}, first.Waiting) : Assert.Equal(3, first.Total)
+                slowOne.Set()
+                Assert.Equal({"g2", "g1"}, (Await search).Select(Function(r) r.Guid)) ' the wanted 1080p goes on top
+                onlyBroken = True
+                Assert.Equal(400, (Await Assert.ThrowsAsync(Of ProwlarrException)(Function() c.SearchAsync(film, 1080, CancellationToken.None))).Code)
+            End Using
+            l.Stop() : Await loops
+        End Using
+    End Function
+
+    Private Class Direct
+        Implements IProgress(Of SearchPart)
+        Private ReadOnly _do As Action(Of SearchPart)
+        Public Sub New(a As Action(Of SearchPart))
+            _do = a
+        End Sub
+        Public Sub Report(value As SearchPart) Implements IProgress(Of SearchPart).Report
+            _do(value)
+        End Sub
+    End Class
 
     ''' <summary>Cleaning a folder that the person chose takes away only what the app itself wrote.</summary>
     <Fact> Public Sub StreamFolderKeepsOtherFiles()

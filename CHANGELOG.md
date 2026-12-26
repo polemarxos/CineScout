@@ -1,3 +1,9 @@
+## 1.14.4
+
+- Torrents appear as soon as the first indexer answers, on Windows and Android. Before, the list stayed empty until the slowest one had answered. A line says which indexers are still being waited for.
+- An indexer that fails no longer matters while others answer.
+- The debug log says how long each indexer took and how many results it had.
+
 ## 1.14.3
 
 - Windows: Settings → Folder for streaming. The video that you watch is now written in the temp folder of Windows, or in any folder that you choose, for example on another drive. Before, it was always next to the program. If the chosen drive is missing, the temp folder is used and the player says so.

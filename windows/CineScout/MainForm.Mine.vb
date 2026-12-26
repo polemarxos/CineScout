@@ -92,6 +92,32 @@ Partial Public Class MainForm
 
     Private ReadOnly _when As New Dictionary(Of String, Date)
     Private _find As CancellationTokenSource
+    Private _soFar As List(Of Release)
+
+    ''' <summary>What has come so far, while slower indexers are still being asked.</summary>
+    Private Sub ShowPart(it As MediaItem, key As String, p As SearchPart)
+        If p.Waiting.Count > 0 AndAlso p.Waiting.Count < p.Total Then
+            Dim names = String.Join(", ", p.Waiting.Take(2)) & If(p.Waiting.Count > 2, "…", "")
+            Say(L($"{p.Total - p.Waiting.Count} of {p.Total} indexers answered. Waiting for: {names}", $"Απάντησαν {p.Total - p.Waiting.Count} από {p.Total} indexers. Αναμονή για: {names}"))
+        End If
+        Dim old As List(Of Release) = Nothing
+        If Current Is Nothing OrElse Current.Key() <> key OrElse Not p.List.Any(Function(r) r.Match > 0) Then Return
+        If _cache.TryGetValue(key, old) AndAlso old.Count > p.List.Count Then Return ' an older search already found more
+        _soFar = p.List
+        KeepPlace(AddressOf FillResults)
+    End Sub
+
+    ''' <summary>Fills the list again without moving what the person has chosen or scrolled to.</summary>
+    Private Sub KeepPlace(fill As Action)
+        Dim r = Chosen, row = If(gRes.CurrentRow Is Nothing, 0, gRes.CurrentRow.Index), top = Math.Max(0, gRes.FirstDisplayedScrollingRowIndex)
+        fill()
+        If gRes.Rows.Count = 0 Then Return
+        If r IsNot Nothing AndAlso row > 0 Then
+            Dim same = gRes.Rows.Cast(Of DataGridViewRow)().FirstOrDefault(Function(x) DirectCast(x.Tag, Release).Guid = r.Guid AndAlso DirectCast(x.Tag, Release).IndexerId = r.IndexerId)
+            If same IsNot Nothing Then gRes.CurrentCell = same.Cells(0)
+        End If
+        If gRes.Visible AndAlso top > 0 Then gRes.FirstDisplayedScrollingRowIndex = Math.Min(top, gRes.Rows.Count - 1)
+    End Sub
     Private _findKey As String = "", _failedKey As String = "", _findError As String = ""
 
     ''' <summary>
@@ -101,7 +127,7 @@ Partial Public Class MainForm
     Private Async Sub AutoSearch(Optional again As Boolean = False)
         Dim it = Current, key = If(it Is Nothing, "", it.Key()), at As Date
         If Not again AndAlso _find IsNot Nothing AndAlso key = _findKey Then Return
-        _find?.Cancel() : _find = Nothing : _findKey = ""
+        _find?.Cancel() : _find = Nothing : _findKey = "" : _soFar = Nothing
         If it Is Nothing OrElse _page = 2 OrElse _client Is Nothing OrElse _demo OrElse _closing OrElse _set.ServerOnly Then Return
         If it.Kind = MediaKind.Series AndAlso (it.Season <= 0 OrElse it.Episode <= 0) Then Return
         If Not again AndAlso (key = _failedKey OrElse (_cache.ContainsKey(key) AndAlso _when.TryGetValue(key, at) AndAlso (Date.UtcNow - at).TotalMinutes < 30)) Then Return
@@ -113,7 +139,8 @@ Partial Public Class MainForm
             Await Task.Delay(If(again, 1, 350), cts.Token)
             bar.Style = ProgressBarStyle.Marquee : bar.Visible = True
             Say(L("Searching: ", "Αναζήτηση: ") & it.Display())
-            Dim list = Await c.SearchAsync(Library.Copy(it), _set.Quality, cts.Token)
+            Dim list = Await c.SearchAsync(Library.Copy(it), _set.Quality, cts.Token,
+                New Progress(Of SearchPart)(Sub(p) If _find Is cts AndAlso Not _closing Then ShowPart(it, key, p)))
             If cts.IsCancellationRequested OrElse _closing Then Return
             _cache(key) = list : _when(key) = Date.UtcNow
             Dim good = list.Where(Function(r) r.Match > 0).Count()
@@ -127,10 +154,10 @@ Partial Public Class MainForm
             Say(_findError, True)
         Finally
             If _find Is cts AndAlso Not _closing Then
-                _find = Nothing : _findKey = ""
+                _find = Nothing : _findKey = "" : _soFar = Nothing
                 If Not _seasonBusy Then bar.Visible = False
                 Repaint(it) : SaveNow()
-                If Current IsNot Nothing AndAlso Current.Key() = key Then FillResults()
+                If Current IsNot Nothing AndAlso Current.Key() = key Then KeepPlace(AddressOf FillResults)
             End If
             cts.Dispose()
         End Try

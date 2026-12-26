@@ -23,6 +23,16 @@ Public Class DownloadTarget
     Public Property Data As Byte() = Nothing
 End Class
 
+''' <summary>What a search has so far: the results in order, and the indexers that have not answered yet.</summary>
+Public Class SearchPart
+    Public ReadOnly Property List As List(Of Release)
+    Public ReadOnly Property Waiting As List(Of String)
+    Public ReadOnly Property Total As Integer
+    Public Sub New(list As List(Of Release), waiting As List(Of String), total As Integer)
+        Me.List = list : Me.Waiting = waiting : Me.Total = total
+    End Sub
+End Class
+
 Public Class ProwlarrClient
     Implements IDisposable
 
@@ -107,21 +117,52 @@ Public Class ProwlarrClient
         Return q.Distinct().ToList()
     End Function
 
-    Public Async Function SearchAsync(it As MediaItem, preferred As Integer, ct As CancellationToken) As Task(Of List(Of Release))
-        Dim all As New Dictionary(Of String, Release)
-        For Each q In Queries(it)
-            Dim path = $"/api/v1/search?query={Uri.EscapeDataString(q.Query)}&type={q.Type}&categories={If(it.Kind = MediaKind.Series, 5000, 2000)}&limit=100&offset=0"
-            Dim list = ParseReleases(Await SendAsync(HttpMethod.Get, path, Nothing, ct).ConfigureAwait(False))
-            For Each r In list
-                r.Match = Matcher.Score(it, r.Title)
-                If q.Type <> "search" AndAlso r.Match = 0 Then r.Match = 1
-                Dim k = r.IndexerId & "|" & r.Guid
-                Dim old As Release = Nothing
-                If Not all.TryGetValue(k, old) OrElse old.Match < r.Match Then all(k) = r
+    ''' <summary>
+    ''' Every indexer is asked by itself, because Prowlarr answers a question to all of them only after the slowest one.
+    ''' What has come so far goes to part. An indexer that fails is left out; the search fails only when all of them do.
+    ''' </summary>
+    Public Async Function SearchAsync(it As MediaItem, preferred As Integer, ct As CancellationToken, Optional part As IProgress(Of SearchPart) = Nothing) As Task(Of List(Of Release))
+        Dim all As New Dictionary(Of String, Release), lock As New Object
+        Dim sorted = Function() all.Values.OrderByDescending(Function(r) Matcher.Rank(r, preferred)).ToList()
+        Dim whom = JsonNode.Parse(Await SendAsync(HttpMethod.Get, "/api/v1/indexer", Nothing, ct).ConfigureAwait(False)).AsArray().
+            Where(Function(x) x("enable") Is Nothing OrElse x("enable").GetValue(Of Boolean)()).Select(Function(x) (Id:=x("id").GetValue(Of Integer)(), Name:=If(x("name")?.ToString(), ""))).ToList()
+        If whom.Count = 0 Then whom.Add((0, "")) ' one question to all
+        Using turns As New SemaphoreSlim(16)
+            For Each q In Queries(it)
+                Dim path = $"/api/v1/search?query={Uri.EscapeDataString(q.Query)}&type={q.Type}&categories={If(it.Kind = MediaKind.Series, 5000, 2000)}&limit=100&offset=0"
+                Dim waiting = whom.ToList(), failed As Exception = Nothing, answered = 0, type = q.Type
+                part?.Report(New SearchPart(sorted(), waiting.Select(Function(w) w.Name).ToList(), whom.Count))
+                Dim ask = Async Function(w As (Id As Integer, Name As String)) As Task
+                              Await turns.WaitAsync(ct).ConfigureAwait(False)
+                              Dim clock = Diagnostics.Stopwatch.StartNew(), got As List(Of Release) = Nothing, problem As Exception = Nothing
+                              Try
+                                  got = ParseReleases(Await SendAsync(HttpMethod.Get, path & If(w.Id = 0, "", "&indexerIds=" & w.Id), Nothing, ct).ConfigureAwait(False))
+                              Catch ex As Exception When Not ct.IsCancellationRequested
+                                  problem = ex
+                              Finally
+                                  turns.Release()
+                              End Try
+                              DebugLog.Write("search", $"{w.Name}: {If(got Is Nothing, "no answer", got.Count & " results")} after {clock.ElapsedMilliseconds} ms")
+                              SyncLock lock
+                                  If got Is Nothing Then failed = If(failed, problem) Else answered += 1
+                                  For Each r In If(got, New List(Of Release))
+                                      r.Match = Matcher.Score(it, r.Title)
+                                      If type <> "search" AndAlso r.Match = 0 Then r.Match = 1
+                                      Dim k = r.IndexerId & "|" & r.Guid
+                                      Dim old As Release = Nothing
+                                      If Not all.TryGetValue(k, old) OrElse old.Match < r.Match Then all(k) = r
+                                  Next
+                                  waiting.Remove(w)
+                                  part?.Report(New SearchPart(sorted(), waiting.Select(Function(x) x.Name).ToList(), whom.Count))
+                              End SyncLock
+                          End Function
+                Await Task.WhenAll(whom.Select(ask).ToList()).ConfigureAwait(False)
+                If answered = 0 AndAlso failed IsNot Nothing Then Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failed).Throw()
+                If all.Values.Any(Function(r) r.Match = 2 AndAlso (r.Seeders > 0 OrElse r.Protocol <> "torrent")) Then Exit For
             Next
-            If all.Values.Any(Function(r) r.Match = 2 AndAlso (r.Seeders > 0 OrElse r.Protocol <> "torrent")) Then Exit For
-        Next
-        Return all.Values.OrderByDescending(Function(r) Matcher.Rank(r, preferred)).ToList()
+        End Using
+        DebugLog.Write("search", $"{all.Count} results, {all.Values.Where(Function(r) r.Match > 0).Count()} of them fit")
+        Return sorted()
     End Function
 
     Public Shared Function ParseReleases(json As String) As List(Of Release)

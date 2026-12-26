@@ -659,8 +659,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The title that is searched now, by key, and what went wrong with the last one. */
-    var looking by mutableStateOf(""); private set
+    var looking by mutableStateOf(""); internal set
     var lookError by mutableStateOf<Pair<String, String>?>(null); private set
+    /** What the search of the open title has found so far. */
+    var soFar by mutableStateOf<Prowlarr.Part?>(null); internal set
     private var lookJob: Job? = null
     private val lookedAt = HashMap<String, Long>()
 
@@ -670,13 +672,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
      */
     fun auto(it: MediaItem, again: Boolean = false) {
         val s = server; val key = it.key
-        if (s == null || offline || (it.series && (it.season <= 0 || it.episode <= 0))) { lookJob?.cancel(); looking = ""; return }
+        if (s == null || offline || (it.series && (it.season <= 0 || it.episode <= 0))) { lookJob?.cancel(); looking = ""; soFar = null; return }
         if (!again && (looking == key || (key in results && System.currentTimeMillis() - (lookedAt[key] ?: 0) < 1_800_000))) return
-        lookJob?.cancel(); looking = key; lookError = null
+        lookJob?.cancel(); looking = key; lookError = null; soFar = null
         lookJob = viewModelScope.launch {
             try {
                 delay(if (again) 0 else 300)
-                val r = Prowlarr(s).search(it, quality)
+                val r = Prowlarr(s).search(it, quality) { p -> if (looking == key) soFar = p }
                 results[key] = r; lookedAt[key] = System.currentTimeMillis()
                 val ok = r.any { x -> x.match > 0 }
                 update(key) { x -> if (x.status == Status.SENT || x.status == Status.READY) x else x.copy(status = if (ok) Status.FOUND else Status.NOT_FOUND) }
@@ -685,7 +687,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 lookError = key to explain(e)
                 update(key) { x -> if (x.status == Status.SENT || x.status == Status.READY) x else x.copy(status = Status.FAILED) }
             }
-            looking = ""
+            looking = ""; soFar = null
         }
     }
 

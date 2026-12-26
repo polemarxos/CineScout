@@ -188,11 +188,17 @@ fun App(m: AppModel, pending: String? = null, toDownloads: Int = 0, setPending: 
 
 internal val Link.color get() = when (this) { Link.OK -> Good; Link.ERROR -> Bad; Link.BUSY -> Dim; else -> Tan }
 
+@Composable
+private fun waitingText(p: Prowlarr.Part) = stringResource(R.string.waiting_for, p.total - p.waiting.size, p.total, p.waiting.take(2).joinToString() + if (p.waiting.size > 2) "…" else "")
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, toSettings: () -> Unit, back: () -> Unit) {
     var chosen by remember { mutableStateOf<Release?>(null) }
-    val all = m.results[item.key]
+    // While the search goes on: what has come so far, unless an older search already found more.
+    val part = m.soFar?.takeIf { m.looking == item.key }
+    val old = m.results[item.key]
+    val all = if (part != null && part.list.any { it.match > 0 } && part.list.size >= (old?.size ?: 0)) part.list else old
     val shown = all?.filter { it.match > 0 }
     val busy = m.progress != null
     val eps = if (item.series) m.episodes[m.seriesKey(item)].orEmpty() else emptyList()
@@ -244,6 +250,10 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, toSetti
                     }
                 }
             }
+            if (part != null && !shown.isNullOrEmpty() && part.waiting.isNotEmpty()) item(key = "waiting") { Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Text(waitingText(part), Modifier.padding(start = 10.dp), color = Dim, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            } }
             if (shown.isNullOrEmpty()) item(key = "empty") {
                 val error = m.lookError?.takeIf { it.first == item.key }?.second
                 Column(Modifier.fillMaxWidth().padding(24.dp, 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -255,6 +265,8 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, toSetti
                         all.isNotEmpty() -> stringResource(R.string.hidden, all.size)
                         else -> stringResource(R.string.none)
                     }, color = Dim, textAlign = TextAlign.Center)
+                    if (m.server != null && error == null && all == null && part != null && part.waiting.isNotEmpty() && part.waiting.size < part.total)
+                        Text(waitingText(part), Modifier.padding(top = 8.dp), color = Dim, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
                     if (m.server != null && (error != null || all != null)) TextButton({ m.auto(item, true) }) { Text(stringResource(R.string.again)) }
                 }
             } else items(shown) { r ->

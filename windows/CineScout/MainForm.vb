@@ -248,6 +248,7 @@ Partial Public Class MainForm
         Dim it = Current
         Dim list As List(Of Release) = Nothing
         Dim have = it IsNot Nothing AndAlso _cache.TryGetValue(it.Key(), list)
+        If _soFar IsNot Nothing AndAlso it IsNot Nothing AndAlso it.Key() = _findKey Then list = _soFar : have = True
         Dim hidden = 0
         If have Then
             For Each x In list
