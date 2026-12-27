@@ -80,13 +80,23 @@ Public Module NetEngine
     Public Class Route
         Implements IWebProxy
 
+        Private ReadOnly Now1 As New Pass()
+
         Public Property Credentials As ICredentials Implements IWebProxy.Credentials
             Get
-                Return If(Mode = NetMode.Direct, HttpClient.DefaultProxy.Credentials, New NetworkCredential("cinescout", Token))
+                Return Now1
             End Get
             Set(value As ICredentials)
             End Set
         End Property
+
+        ''' <summary>A HttpClient asks for these only once and keeps them, but the network can change later. So it gets something that looks each time.</summary>
+        Private Class Pass
+            Implements ICredentials
+            Public Function GetCredential(uri As Uri, authType As String) As NetworkCredential Implements ICredentials.GetCredential
+                Return If(Mode = NetMode.Direct, HttpClient.DefaultProxy.Credentials?.GetCredential(uri, authType), New NetworkCredential("cinescout", Token))
+            End Function
+        End Class
 
         Public Function GetProxy(destination As Uri) As Uri Implements IWebProxy.GetProxy
             If IsHome(destination.Host) Then Return Nothing

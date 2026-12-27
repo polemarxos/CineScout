@@ -353,6 +353,9 @@ Public Class CoreTests
             Assert.True((Await NetEngine.StatusAsync()).Up)
             Dim e = Await Assert.ThrowsAsync(Of NetException)(Function() NetEngine.OpenAsync(New DownloadTarget With {.Data = {1, 2, 3}}, 0, 0, 0, Nothing, CancellationToken.None))
             Assert.Equal("torrent", e.Code)
+            ' A client that was used before the change of network goes on working after it, instead of being turned away by the engine.
+            Dim old As New Net.Http.HttpClient(NetEngine.Handler()) With {.Timeout = TimeSpan.FromSeconds(60)}
+            Await Record.ExceptionAsync(Function() old.GetAsync("http://1.1.1.1/"))
             Await DownloadsWork(Directory.CreateTempSubdirectory("cs down ").FullName)
             Await NetEngine.StartAsync(NetMode.NetworkCard, lo, "", data, False)
             Assert.True((Await NetEngine.StatusAsync()).Up)
@@ -364,6 +367,8 @@ Public Class CoreTests
                                                     End Function)
                 Assert.IsType(Of Net.Http.HttpRequestException)(r)
                 Assert.Contains("502", r.Message)
+                Assert.Equal(502, CInt((Await old.GetAsync("http://1.1.1.1/")).StatusCode))
+                old.Dispose()
                 Await NetEngine.StopAsync()
                 Assert.IsType(Of Net.Http.HttpRequestException)(Await Record.ExceptionAsync(Function() h.GetAsync("http://1.1.1.1/")))
             End Using

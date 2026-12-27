@@ -1,3 +1,7 @@
+## 1.14.6
+
+- Windows: after changing the network, posters and the catalogue go on loading. Before, they stopped until CineScout was started again.
+
 ## 1.14.5
 
 - Indexers that don't work are named in the search, on Windows and Android. Before, they counted as answered.
