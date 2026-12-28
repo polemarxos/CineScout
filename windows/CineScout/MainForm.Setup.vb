@@ -23,7 +23,7 @@ Partial Public Class MainForm
                                                                           _setup = CInt(Math.Clamp(v * 100, 0, 100)) : lConn.Text = SetupText()
                                                                       End Sub), _setupStop.Token)
             ' The question about the firewall can be answered meanwhile.
-            If _set.LanOn AndAlso Not Alone Then Await Firewall.OfferAsync(Me, _set)
+            If _set.LanOn AndAlso Not Alone Then Await OfferFirewallAsync()
             Await getting
             If _closing Then Return
             ' From here on it is there: if the first start breaks off, the normal connecting goes on with it.

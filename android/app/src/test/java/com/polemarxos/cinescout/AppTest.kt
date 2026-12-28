@@ -102,7 +102,7 @@ class AppTest {
             // nothing fits: the quick one goes on to its other queries while the slow one still sits at its first
             slow = java.util.concurrent.CountDownLatch(1); asked.clear()
             val job = async(kotlinx.coroutines.Dispatchers.IO) { p.search(MediaItem("Nosferatu", year = 1922), 1080) }
-            val until = System.currentTimeMillis() + 15000; while ("1 Nosferatu" !in asked && System.currentTimeMillis() < until) Thread.sleep(20)
+            val until = System.currentTimeMillis() + 15000; while (("1 Nosferatu" !in asked || "2 Nosferatu 1922" !in asked) && System.currentTimeMillis() < until) Thread.sleep(20)
             assertTrue("$asked", "1 Nosferatu" in asked && "2 Nosferatu 1922" in asked && "2 Nosferatu" !in asked)
             slow.countDown(); job.await(); assertTrue("$asked", "2 Nosferatu" in asked && "3 Nosferatu" !in asked)
             onlyBroken = true
@@ -323,7 +323,7 @@ class AppTest {
     @Test fun episodeOpensAtItsResults() {
         val m = androidx.lifecycle.ViewModelProvider(rule.activity)[AppModel::class.java]
         val e = MediaItem("Show", series = true, season = 1, episode = 4)
-        rule.activity.runOnUiThread { m.direct(e); m.opened = e }
+        rule.activity.runOnUiThread { m.agree(); m.direct(e); m.opened = e }
         rule.waitForIdle(); rule.mainClock.advanceTimeBy(2000); rule.waitForIdle()
         shot("direct"); assertEquals(m.seriesKey(e), m.directFor)
     }
@@ -340,6 +340,17 @@ class AppTest {
 
     /** On a TV the question opens while OK is held down: letting go of it is not an answer. */
     @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    /** Nothing of the app is there before the terms are agreed to, and they are asked only once. */
+    @Test @Config(sdk = [35], qualifiers = "el-w411dp-h891dp-xxhdpi")
+    fun termsComeFirst() {
+        val m = AppModel(RuntimeEnvironment.getApplication() as Application); m.offline = true
+        rule.activity.runOnUiThread { rule.activity.setContentView(androidx.compose.ui.platform.ComposeView(rule.activity).apply { setContent { App(m) } }) }
+        rule.onNodeWithText("Νόμιμη χρήση και ευθύνη").assertExists(); rule.onNodeWithText("Ανακάλυψη").assertDoesNotExist(); shot("terms")
+        rule.onNodeWithText("Συμφωνώ").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Νόμιμη χρήση και ευθύνη").assertDoesNotExist(); rule.onAllNodesWithText("Ανακάλυψη")[0].assertExists()
+        assertTrue(AppModel(RuntimeEnvironment.getApplication() as Application).agreed)
+    }
+
     @Test fun lettingGoOfOkIsNoAnswer() {
         var closed = 0; var forgot = 0
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
@@ -383,7 +394,7 @@ class AppTest {
         for (k in listOf(m.items[0])) m.results[k.key] = listOf(r("Metropolis.1927.RESTORED.1080p.BluRay.x264", 9.8, 84, "Indexer A", 37), r("Metropolis.1927.1080p.WEB-DL.H264", 5.1, 37, "Indexer B", 74),
             r("Metropolis.1927.2160p.UHD.BluRay.HEVC", 41.6, 22, "Indexer A", 111), r("Metropolis 1927 720p BluRay", 3.4, 61, "Indexer C", 148), r("Metropolis.1927.DVDRip.XviD", 1.4, 3, "Indexer B", 185))
             .map { it.copy(match = Matcher.score(k, it.title)) }.sortedByDescending { Matcher.rank(it, 1080) }
-        m.offline = true
+        m.offline = true; m.agree()
         m.wall.addAll(ListParser.parse("Metropolis (1927)\nNight of the Living Dead (1968)\nNosferatu (1922)\nThe General (1926)\nThe Kid (1921)\nSafety Last! (1923)\nThe Gold Rush (1925)\nWings (1927)\nFaust (1926)\nThe Lost World (1925)\nBen-Hur (1925)\nSherlock, Jr. (1924)")
             .mapIndexed { i, x -> Entry("tt${1000000 + i}", x.title, x.year, false, "%.1f".format(java.util.Locale.ROOT, 8.3 - i * 0.1), "Σε μια πόλη του μέλλοντος, ο γιος του άρχοντα γνωρίζει τη ζωή των εργατών κάτω από τη γη.", "Drama, Sci-Fi") })
         m.results[m.wall[0].toItem().key] = m.results.getValue(m.items[0].key)

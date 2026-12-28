@@ -638,6 +638,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         get() = prefs.getBoolean("askedNotices", false)
         set(v) = prefs.edit().putBoolean("askedNotices", v).apply()
 
+    /** What CineScout is for and who answers for its use: asked once, before anything else. */
+    var agreed by mutableStateOf(prefs.getBoolean("terms", false)); private set
+    fun agree() { agreed = true; prefs.edit().putBoolean("terms", true).apply() }
+
     var noticeSeen: Boolean
         get() = prefs.getBoolean("notice", false)
         set(v) = prefs.edit().putBoolean("notice", v).apply()

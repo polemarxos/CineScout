@@ -16,6 +16,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -115,6 +116,7 @@ fun AppTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = sche
 @Composable
 fun App(m: AppModel, pending: String? = null, toDownloads: Int = 0, setPending: (String?) -> Unit = {}) {
     AppTheme {
+        if (!m.agreed) { TermsScreen { m.agree() }; return@AppTheme }
         var tab by rememberSaveable { mutableStateOf(0) }
         var settings by rememberSaveable { mutableStateOf(false) }
         var server by rememberSaveable { mutableStateOf(false) }
@@ -182,6 +184,19 @@ fun App(m: AppModel, pending: String? = null, toDownloads: Int = 0, setPending: 
         if (Build.VERSION.SDK_INT >= 33 && !m.offline && m.items.any { it.series }) {
             val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
             LaunchedEffect(Unit) { if (m.choices.alerts && !m.askedNotices) { m.askedNotices = true; ask.launch(Manifest.permission.POST_NOTIFICATIONS) } }
+        }
+    }
+}
+
+@Composable
+private fun TermsScreen(yes: () -> Unit) {
+    val activity = androidx.activity.compose.LocalActivity.current; val since = remember { Remote.keys }
+    Box(Modifier.fillMaxSize().background(Back).safeDrawingPadding(), contentAlignment = Alignment.Center) {
+        Column(Modifier.widthIn(max = 600.dp).verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(stringResource(R.string.terms_head), color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.headlineSmall)
+            Text(stringResource(R.string.terms), color = MaterialTheme.colorScheme.onBackground)
+            Button(yes, Modifier.fillMaxWidth().startHere(true, since).tvFrame(CircleShape, 1f)) { Text(stringResource(R.string.terms_yes)) }
+            TextButton({ activity?.finish() }, Modifier.fillMaxWidth().tvFrame(CircleShape, 1f)) { Text(stringResource(R.string.terms_no)) }
         }
     }
 }

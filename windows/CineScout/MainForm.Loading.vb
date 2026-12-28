@@ -10,7 +10,7 @@ Partial Public Class MainForm
         _whole = whole
         _load = New LoadingPage(Function() If(_setup >= 0, SetupText(), If(_shop IsNot Nothing, L("Loading titles…", "Φόρτωση τίτλων…"), If(_connecting, L("Starting Prowlarr…", "Ξεκινά το Prowlarr…"), L("Connecting to the network…", "Σύνδεση στο δίκτυο…")))),
                                 Function() If(_setup >= 0 AndAlso _setup <= 100, _setup, -1), Sub() SkipLoading())
-        Controls.Add(_load) : _load.BringToFront()
+        Controls.Add(_load) : _load.BringToFront() : _terms?.BringToFront()
         whole.Enabled = False ' nothing behind it takes a key
         DebugLog.Write("app", "loading screen opens")
     End Sub
@@ -22,9 +22,9 @@ Partial Public Class MainForm
         _load = Nothing
         If IsDisposed Then Return
         DebugLog.Write("app", $"loading screen closes: {why}, after {l1.Seconds} s")
-        _whole.Enabled = True
+        _whole.Enabled = _terms Is Nothing
         Controls.Remove(l1) : l1.Dispose()
-        If _page = 0 Then grid.Focus()
+        If _page = 0 AndAlso _terms Is Nothing Then grid.Focus()
     End Sub
 
     Private Sub SkipLoading()

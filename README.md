@@ -8,6 +8,10 @@
 
 Το CineScout είναι μόνο πρόγραμμα: δεν περιέχει ταινίες, συνδέσμους ή έτοιμους indexers. Ψάχνει μόνο εκεί που θα του πεις εσύ. Χρησιμοποίησέ το για περιεχόμενο που έχεις δικαίωμα να κατεβάσεις.
 
+> **Νόμιμη χρήση και ευθύνη**
+>
+> Το CineScout προορίζεται μόνο για νόμιμη χρήση. Δεν φιλοξενεί, δεν παρέχει και δεν ελέγχει περιεχόμενο. Ο χρήστης επιλέγει τις πηγές του και είναι ο μόνος υπεύθυνος για ό,τι αναζητά, βλέπει ή κατεβάζει, και για την τήρηση των νόμων της χώρας του. Το πρόγραμμα δίνεται όπως είναι, χωρίς καμία εγγύηση.
+
 ![Windows](docs/windows-el.png)
 
 ![Σειρές](docs/windows-series-el.png)
@@ -100,6 +104,10 @@
 See what is popular or load your own list, and CineScout looks up every movie and series on your own [Prowlarr](https://prowlarr.com) server. Then watch it right away or download it. For **Windows**, **Android** and **Android TV**.
 
 CineScout is only a program: it contains no movies, links or ready-made indexers. It searches only where you tell it to. Use it for content you have the right to download.
+
+> **Lawful use and responsibility**
+>
+> CineScout is meant for lawful use only. It does not host, provide or check any content. The user chooses the sources, and is alone responsible for what he or she searches for, watches or downloads, and for obeying the laws of his or her country. The program comes as it is, without any warranty.
 
 - **Discover:** popular, newest and best rated movies and series, by genre or by search and really in order, with posters and IMDb ratings. Titles that nobody has a poster for are left out; "Remove blank movies" in Settings changes that.
 - **A page for every title:** description, cast, trailers, images and reviews. For reviews, more images and Greek descriptions add your own free key from [themoviedb.org](https://www.themoviedb.org/settings/api) in Settings.

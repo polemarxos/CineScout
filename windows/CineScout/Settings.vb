@@ -12,6 +12,7 @@ Public Class Settings
     Public Property Quality As Integer = 1080
     Public Property AutoSubtitles As Boolean = True
     Public Property StreamNoticeSeen As Boolean = False
+    Public Property TermsSeen As Boolean
     Public Property Discover As Boolean = True
     Public Property Watched As New HashSet(Of String)
     Public Property Positions As New Dictionary(Of String, Integer)

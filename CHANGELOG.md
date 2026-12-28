@@ -1,3 +1,7 @@
+## 1.14.7
+
+- When CineScout opens for the first time after this update, it says once, on Windows and Android, that it is for lawful use only and that the user is responsible for what is searched for, watched or downloaded. The same text is in the README.
+
 ## 1.14.6
 
 - Windows: after changing the network, posters and the catalogue go on loading. Before, they stopped until CineScout was started again.

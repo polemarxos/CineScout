@@ -312,4 +312,8 @@
     <string name="dl_where_own">Videos and subtitles stay inside CineScout, and go away when it is uninstalled.</string>
     <string name="fi_closed">CineScout does not answer on the computer</string>
     <string name="fi_closed_text">Prowlarr was found at %1$s, but CineScout does not answer there.\n\nIf CineScout is closed, open it. The connection is then offered here by itself, within half a minute.\n\nIf it is open, a firewall keeps this device out. On the computer press Connect Android and then It doesn\'t connect.</string>
+    <string name="terms_head">Lawful use and responsibility</string>
+    <string name="terms">CineScout is meant for lawful use only. It does not host, provide or check any content. The user chooses the sources, and is alone responsible for what he or she searches for, watches or downloads, and for obeying the laws of his or her country. The program comes as it is, without any warranty.</string>
+    <string name="terms_yes">I agree</string>
+    <string name="terms_no">Close CineScout</string>
 </resources>

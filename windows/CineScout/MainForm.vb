@@ -125,18 +125,20 @@ Partial Public Class MainForm
 
     Protected Overrides Async Sub OnShown(e As EventArgs)
         MyBase.OnShown(e)
-        If Not _demo Then Await BeginAsync()
+        If _demo Then Return
+        ShowTerms()
+        Await BeginAsync()
     End Sub
 
     Private Async Function BeginAsync() As Task
         If _begun Then Return
         _begun = True
         If OnlyServer Then Await ServerAloneAsync() : Return
-        If Not _set.ServerOnly Then ShowLoading(Controls(0))
+        If Not _set.ServerOnly Then ShowLoading(If(_whole, Controls(0)))
         Try
             MakeTray() : WithWindows.Repair(_set.WithWindows, _set.ServerAlone)
             If Not _set.ServerOnly Then DownTimer.Start()
-            If ServesHome() AndAlso Not Alone Then Await Firewall.OfferAsync(Me, _set)
+            If ServesHome() AndAlso Not Alone Then Await OfferFirewallAsync()
             If _closing Then Return
             SaveNow() : StartSync()
             Await StartInOrderAsync()
