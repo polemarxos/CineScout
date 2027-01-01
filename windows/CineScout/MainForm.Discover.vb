@@ -192,7 +192,7 @@ Partial Public Class MainForm
                               Return L("Playing: ", "Προβολή: ") & r.Title
                           End Function)
         If target Is Nothing OrElse _closing Then Return
-        Await PlayAsync(Me, it, rel.Title, target)
+        Await PlayAsync(Me, it, rel.Title, target, look:=True)
         If _closing Then Return
         Say(L("Ready", "Έτοιμο"))
     End Sub

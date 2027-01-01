@@ -103,7 +103,9 @@ type openRequest struct {
 	Episode int      `json:"episode"`
 	Free    int64    `json:"free"` // free bytes on the disk, 0 = unknown
 	Peers   []string `json:"peers"`
-	Folder  string   `json:"folder"` // where the video is kept meanwhile, "" = the usual place
+	Titles  []string `json:"titles"`  // of the movie, to see whether the video can be it
+	Minutes int64    `json:"minutes"` // how long the movie is, 0 = unknown, -1 = don't look
+	Folder  string   `json:"folder"`  // where the video is kept meanwhile, "" = the usual place
 }
 
 type peerDialer struct{ n Network }
@@ -376,14 +378,18 @@ func (a *App) open(rw http.ResponseWriter, r *http.Request) {
 	}
 	w.room.serve(t)
 	t.SetOnWriteChunkError(func(err error) { w.notWritten(t, err) })
-	w.ask.Store(&openRequest{Season: q.Season, Episode: q.Episode})
+	w.ask.Store(&openRequest{Season: q.Season, Episode: q.Episode, Titles: q.Titles, Minutes: q.Minutes})
+	why := odd(list, i, q.Titles, q.Episode)
+	if why != "" {
+		logf("watch: this may not be the movie: %s", why)
+	}
 	w.file.Store(f)
 	logf("watch: %d files, plays one of %d MB", len(list), f.Length()>>20)
 	if !slowStart {
 		go w.index(f)
 	}
 	name := path.Base(f.Path())
-	reply(rw, 200, map[string]any{"id": w.id, "file": name, "length": f.Length(), "path": "/" + a.cfg.Token + "/video/v" + strings.ToLower(path.Ext(name))})
+	reply(rw, 200, map[string]any{"id": w.id, "file": name, "length": f.Length(), "odd": why, "path": "/" + a.cfg.Token + "/video/v" + strings.ToLower(path.Ext(name))})
 }
 
 // notWritten slows down when a part could not be kept, and then goes on. The library alone would stop for good, and end the video.
@@ -416,8 +422,11 @@ func (a *App) stats(rw http.ResponseWriter, r *http.Request) {
 			w.still.Store(true)
 		}
 	}
-	res := map[string]any{"speed": 0, "peers": 0, "percent": 0, "file": "", "seen": "", "seenBy": 0, "known": 0, "got": 0, "full": false}
+	res := map[string]any{"speed": 0, "peers": 0, "percent": 0, "file": "", "seen": "", "seenBy": 0, "known": 0, "got": 0, "full": false, "short": false}
 	if w := a.current(); w != nil {
+		// Only for an app that also sends the titles: the others have no question for it.
+		q := w.ask.Load()
+		res["short"] = q != nil && len(q.Titles) > 0 && short(w.length.Load(), q.Minutes)
 		res["full"] = w.room != nil && w.room.full.Load()
 	}
 	if w := a.current(); w != nil {

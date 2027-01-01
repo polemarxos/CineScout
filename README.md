@@ -34,6 +34,7 @@
 - **Με το τηλεχειριστήριο:** μενού στα αριστερά, έντονο πλαίσιο, βέλη που πηδούν πιο μακριά όσο τα κρατάς, κάτω βέλος για υπότιτλους και ήχο, κουμπί για το επόμενο επεισόδιο και φωνητική αναζήτηση.
 - **Ειδοποίηση για νέα επεισόδια** των σειρών σου.
 - **Συγχρονισμός** υπολογιστή και κινητού στο Wi-Fi του σπιτιού, κρυπτογραφημένος.
+- **Προειδοποίηση για ψεύτικα torrent**: σημάδι ⚠ στη λίστα, και ερώτηση πριν την προβολή όταν το όνομα, τα αρχεία ή η διάρκεια δεν ταιριάζουν με την ταινία. Είναι ένδειξη, όχι απόδειξη.
 - **Υπότιτλοι** μόνοι τους, πρώτα ελληνικοί και μετά αγγλικοί: από το ίδιο το torrent, το OpenSubtitles και, με δικό σου δωρεάν κλειδί, το SubDL. Ή από δικό σου αρχείο ή zip.
 - **Λίστες:** εξαγωγές από IMDb, Letterboxd και Trakt, οποιοδήποτε CSV με στήλη τίτλου, ή κείμενο με έναν τίτλο ανά γραμμή (`Metropolis (1927)`, `The Lone Ranger S01E03`).
 - **Αναζήτηση** στους indexers σου μόνη της, μόλις ανοίξεις έναν τίτλο. Φαίνεται μόνο ο σωστός τίτλος, με πρώτα την ποιότητα που θέλεις και τα περισσότερα seeds. Τα αποτελέσματα εμφανίζονται μόλις απαντήσει ο πρώτος indexer, και βλέπεις ποιοι αργούν και ποιοι δεν λειτουργούν.
@@ -119,6 +120,7 @@ CineScout is only a program: it contains no movies, links or ready-made indexers
 - **Remote control:** menu at the left, a bright frame, arrows that jump further while you hold them, Down for subtitles and audio, a button for the next episode, and search by voice.
 - **Notices of new episodes** of your series.
 - **Sync** between computer and phone over the home Wi-Fi, encrypted.
+- **Warning about fake torrents**: a ⚠ in the list, and a question before playing when the name, the files or the length don't fit the movie. It is a hint, not proof.
 - **Subtitles** load by themselves, Greek first and then English: from the torrent itself, OpenSubtitles and, with your own free key, SubDL. Or from your own file or zip.
 - **Lists:** IMDb, Letterboxd and Trakt exports, any CSV with a title column, or text with one title per line.
 - **Search** on your indexers starts by itself when you open a title. Only the right title is shown, your preferred quality and most seeders first. Results appear as soon as the first indexer answers, and you see which ones are slow and which don't work.

@@ -19,6 +19,8 @@ data class TitleInfo(
     val description: String = "", val genres: String = "", val rating: String = "", val runtime: String = "", val year: String = "", val cast: String = "",
     val director: String = "", val writer: String = "", val country: String = "", val awards: String = "", val backdrop: String = "",
     val trailers: List<Trailer> = emptyList(), val pictures: List<Picture> = emptyList(), val reviews: List<Review> = emptyList(), val badKey: Boolean = false,
+    /** The film is not out for home viewing yet. Only TMDB tells this. */
+    val onlyCinema: Boolean = false,
 )
 
 /** Without a key from Cinemeta and TVmaze; with the person's own free TMDB key also from there. */
@@ -33,7 +35,7 @@ object TitleInfos {
             val id = JSONObject(ask("/find/$imdb?external_source=imdb_id", key)).optJSONArray(if (series) "tv_results" else "movie_results")?.optJSONObject(0)?.optString("id") ?: ""
             if (id.isNotEmpty()) {
                 val path = "/${if (series) "tv" else "movie"}/$id"
-                i = tmdb(i, ask("$path?append_to_response=videos,images,credits&language=${if (greek) "el-GR" else "en-US"}&include_image_language=en,null&include_video_language=el,en", key))
+                i = tmdb(i, ask("$path?append_to_response=videos,images,credits${if (series) "" else ",release_dates,watch/providers"}&language=${if (greek) "el-GR" else "en-US"}&include_image_language=en,null&include_video_language=el,en", key))
                 i = reviews(i, ask("$path/reviews", key))
             }
             problem = null
@@ -85,6 +87,7 @@ object TitleInfos {
         return i.copy(
             description = m.s("overview").ifEmpty { i.description }, genres = if (g.isEmpty()) i.genres else g.joinToString(", "), cast = if (people.isEmpty()) i.cast else people.joinToString(", "),
             trailers = t, pictures = pics.ifEmpty { i.pictures }, backdrop = i.backdrop.ifEmpty { pics.firstOrNull()?.large ?: "" },
+            onlyCinema = Fakes.onlyInCinemas(m, java.time.LocalDate.now(java.time.ZoneOffset.UTC)), runtime = i.runtime.ifEmpty { m.optInt("runtime").let { if (it > 0) "$it min" else "" } },
         )
     }
 

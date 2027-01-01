@@ -24,11 +24,13 @@ Partial Public Class MainForm
     ' ---- playing
 
     ''' <summary>Opens the player and remembers afterwards what was seen.</summary>
-    Private Async Function PlayAsync(owner As Form, it As MediaItem, release As String, target As DownloadTarget, Optional file As String = "", Optional subs As IEnumerable(Of String) = Nothing) As Task
+    Private Async Function PlayAsync(owner As Form, it As MediaItem, release As String, target As DownloadTarget, Optional file As String = "", Optional subs As IEnumerable(Of String) = Nothing, Optional look As Boolean = False) As Task
         Dim copy = Library.Copy(it) ' the title on the screen may change meanwhile
         Dim at, len As Integer
         Using f As New PlayerForm(copy, New Release With {.Title = release}, target, _set, file, subs)
+            f.LooksAtIt = look : f.Minutes = If(copy.Kind = MediaKind.Series, -1, Fakes.Minutes(InfoOf(copy)?.Runtime))
             f.ShowDialog(owner)
+            If f.Refused Then KeepPlace(AddressOf FillResults) : NoteFakes() : Return
             at = f.AtSeconds : len = f.LengthSeconds
         End Using
         Dim following As MediaItem = Nothing

@@ -316,4 +316,17 @@
     <string name="terms">CineScout is meant for lawful use only. It does not host, provide or check any content. The user chooses the sources, and is alone responsible for what he or she searches for, watches or downloads, and for obeying the laws of his or her country. The program comes as it is, without any warranty.</string>
     <string name="terms_yes">I agree</string>
     <string name="terms_no">Close CineScout</string>
+    <string name="fake_cinema">Possibly fake: this film is not out for home viewing yet</string>
+    <string name="fake_small">Possibly fake: too small for this quality</string>
+    <string name="fake_seen">You found that this is not the movie</string>
+    <string name="fake_name">The name of the video has nothing to do with the title.</string>
+    <string name="fake_program">This torrent also holds a program, and movies don\'t need one.</string>
+    <string name="fake_short">It lasts %1$d min, and the movie %2$d min.</string>
+    <string name="fake_short_only">It lasts only %1$d min.</string>
+    <string name="fake_maybe">May not be the movie.</string>
+    <string name="fake_head">This doesn\'t look like the movie</string>
+    <string name="fake_file">Video: %1$s</string>
+    <string name="fake_care">Fake torrents often ask you to install something or to open a page. Don\'t do it.</string>
+    <string name="fake_other">Choose another</string>
+    <string name="fake_play">Play anyway</string>
 </resources>

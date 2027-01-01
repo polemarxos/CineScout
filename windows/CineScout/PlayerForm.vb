@@ -31,7 +31,7 @@ Partial Public Class PlayerForm
     Private _still As Stopwatch
     Private _stillAt As Long = -1
     Private ReadOnly _opened As Stopwatch = Stopwatch.StartNew()
-    Private _stats As (Speed As Long, Peers As Integer, Percent As Integer, File As String, Known As Integer, Got As Long)
+    Private _stats As (Speed As Long, Peers As Integer, Percent As Integer, File As String, Known As Integer, Got As Long, TooShort As Boolean)
     Private _before As Rectangle
 
     Private ReadOnly view As New VideoView With {.Dock = DockStyle.Fill, .BackColor = Color.Black, .Visible = False}
@@ -70,7 +70,9 @@ Partial Public Class PlayerForm
         view.MediaPlayer = Nothing
         Controls.Add(view) : Controls.Add(lWait) : Controls.Add(bars)
         lWait.BringToFront() : bars.BringToFront()
-        AddHandler Resize, Sub() PlaceBars()
+        AddHandler Resize, Sub()
+                                PlaceBars() : PlaceAsk()
+                            End Sub
         AddHandler hover.Tick, AddressOf OnHover
         For Each b As Control In New Control() {bPlay, bSub, bAudio, bTv}
             b.Enabled = False
@@ -120,10 +122,11 @@ Partial Public Class PlayerForm
             Directory.CreateDirectory(_folder)
             Dim free = StreamFolder.Free(_folder)
             If _closing Then Return
-            Dim opened = Await NetEngine.OpenAsync(_target, _item.Season, _item.Episode, free, Nothing, _cts.Token, _folder)
+            Dim opened = Await NetEngine.OpenAsync(_target, _item.Season, _item.Episode, free, Nothing, _cts.Token, _folder, Titles(), Minutes)
             Dim url = opened.Url, inside = OwnSubsAsync(opened.Id)
             _file = opened.File
             If _closing Then Return
+            If opened.Odd <> "" AndAlso Not Await AskFakeAsync(FakeTexts.Explain(opened.Odd)) OrElse _closing Then Return
             StartPlayer(New System.Uri(url))
             Try
                 Dim found = Await subsTask
@@ -268,6 +271,7 @@ Partial Public Class PlayerForm
         _waits = Waits()
         If _waits AndAlso _local = "" Then lInfo.Text = L("Loading… ", "Φορτώνει… ") & lInfo.Text
         If len > 0 AndAlso _player.Time > 0 Then _at = _player.Time : _len = len
+        If _stats.TooShort AndAlso _showed Then AskShort()
         If _player.IsPlaying Then Ui.StayAwake(True)
         lTime.Text = Clock(_player.Time) & " / " & Clock(len)
         If len > 0 AndAlso Not _dragging Then seek.Value = Math.Clamp(CInt(_player.Time * 1000 \ len), 0, 1000)
@@ -338,6 +342,7 @@ Partial Public Class PlayerForm
     ' Here and not in KeyDown, because a focused button or slider would take the arrow keys.
     Protected Overrides Function ProcessCmdKey(ByRef msg As Message, keyData As Keys) As Boolean
         If keyData <> Keys.Escape AndAlso keyData <> Keys.F AndAlso keyData <> Keys.F11 Then _lastMove = Date.Now
+        If _ask IsNot Nothing AndAlso keyData <> Keys.Escape Then Return MyBase.ProcessCmdKey(msg, keyData)
         Select Case keyData
             Case Keys.Space : Toggle()
             Case Keys.F, Keys.F11 : FullScreen()

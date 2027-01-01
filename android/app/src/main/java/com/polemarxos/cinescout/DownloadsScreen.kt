@@ -54,6 +54,7 @@ fun DownloadsScreen(m: AppModel, snack: SnackbarHostState, nav: @Composable () -
                     supportingContent = {
                         Column {
                             Text(Downloads.status(ctx, d), color = if (ready) Good else if (d.state == Load.FAILED) Bad else Dim)
+                            if (d.odd.isNotEmpty()) Text("⚠ " + stringResource(R.string.fake_maybe) + " " + stringResource(Fakes.text(d.odd)), color = Tan, style = MaterialTheme.typography.bodySmall)
                             if (d.active && d.state != Load.WAITING) {
                                 val same = address.isNullOrEmpty() || address!!.startsWith(d.seen + " ")
                                 Text(if (d.seen.isEmpty()) stringResource(R.string.ip_nobody) else "IP " + listOf(d.seen, d.seenElse).filter(String::isNotEmpty).joinToString(", ") + " · " + stringResource(R.string.ip_by, d.seenBy),

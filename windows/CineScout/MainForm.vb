@@ -257,6 +257,8 @@ Partial Public Class MainForm
                 If x.Match = 0 Then hidden += 1 : Continue For
                 Dim r = gRes.Rows(gRes.Rows.Add(x.Quality, x.Title, TextTools.FormatSize(x.Size), If(x.Protocol = "torrent", x.Seeders.ToString(), "NZB"), x.Indexer, x.AgeDays.ToString()))
                 r.Tag = x
+                Dim sign = SignOf(x, it)
+                If sign <> "" Then r.Cells(1).Value = "⚠ " & x.Title : r.Cells(1).Style.ForeColor = Ui.Tan : r.Cells(1).ToolTipText = FakeTexts.Explain(sign)
                 If x.Match < 2 Then r.DefaultCellStyle.ForeColor = Ui.Dim2
                 r.Cells(3).Style.ForeColor = If(x.Protocol <> "torrent" OrElse x.Seeders >= 5, Ui.Good, If(x.Seeders = 0, Ui.Bad, Ui.Tan))
                 If x.IsCam Then r.Cells(0).Style.ForeColor = Ui.Bad

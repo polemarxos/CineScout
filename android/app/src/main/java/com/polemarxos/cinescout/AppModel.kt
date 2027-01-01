@@ -59,6 +59,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         foundIds[k] ?: try { Catalog.findImdb(it).also { x -> foundIds[k] = x } } catch (_: IOException) { "" } catch (_: JSONException) { "" }
     }
 
+    /** How long the film is, 0 = not known, -1 = the length doesn't count. */
+    fun minutes(it: MediaItem) = if (it.series) -1 else Fakes.minutes(infos[seriesKey(it)]?.runtime ?: "")
+    fun fake(it: MediaItem, r: Release) = if (r.title in Fakes.seen) "seen" else Fakes.sign(r, it.series, minutes(it), infos[seriesKey(it)]?.onlyCinema == true)
+
     suspend fun loadInfo(it: MediaItem) {
         val k = seriesKey(it)
         if (offline || k in infos) return

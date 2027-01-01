@@ -291,6 +291,7 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, toSetti
                 Framed { Card({ chosen = r }, Modifier.fillMaxWidth().startHere(r === shown.first(), since).tvFrame(RoundedCornerShape(12.dp), 1.01f), colors = CardDefaults.cardColors(Panel)) {
                     Column(Modifier.padding(14.dp)) {
                         Text(r.title, color = if (r.match < 2) Dim else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
+                        m.fake(item, r).let { if (it.isNotEmpty()) Text("⚠ " + stringResource(Fakes.text(it)), Modifier.padding(top = 4.dp), color = Tan, style = MaterialTheme.typography.bodySmall) }
                         Spacer(Modifier.height(8.dp))
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(r.quality, Modifier.clip(RoundedCornerShape(6.dp)).background(if (r.cam) Color(0xFF7A2E29) else Teal).padding(8.dp, 2.dp), color = Color.White, style = MaterialTheme.typography.labelMedium)
@@ -307,7 +308,7 @@ fun DetailScreen(m: AppModel, item: MediaItem, snack: SnackbarHostState, toSetti
     var watch by remember { mutableStateOf<Release?>(null) }
     val ctx = LocalContext.current
     fun play(r: Release) = m.act { p ->
-        PlayRequest.next = PlayRequest(item, r, p.resolve(r), following = m.following(item))
+        PlayRequest.next = PlayRequest(item, r, p.resolve(r), following = m.following(item), look = true, minutes = m.minutes(item))
         ctx.startActivity(Intent(ctx, PlayerActivity::class.java)); null
     }
     // First what the person should know, then Android's own questions, then the download.

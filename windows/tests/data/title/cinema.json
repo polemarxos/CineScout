@@ -1,0 +1,232 @@
+[
+ {
+  "name": "only in cinemas",
+  "want": true,
+  "movie": {
+   "release_dates": {
+    "results": [
+     {
+      "iso_3166_1": "US",
+      "release_dates": [
+       {
+        "type": 1,
+        "release_date": "2026-12-10T00:00:00.000Z"
+       },
+       {
+        "type": 3,
+        "release_date": "2026-12-25T00:00:00.000Z"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "name": "not out at all yet",
+  "want": true,
+  "movie": {
+   "release_dates": {
+    "results": [
+     {
+      "iso_3166_1": "US",
+      "release_dates": [
+       {
+        "type": 3,
+        "release_date": "2027-02-01T00:00:00.000Z"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "name": "digital date still to come",
+  "want": true,
+  "movie": {
+   "release_dates": {
+    "results": [
+     {
+      "iso_3166_1": "US",
+      "release_dates": [
+       {
+        "type": 3,
+        "release_date": "2026-11-20T00:00:00.000Z"
+       },
+       {
+        "type": 4,
+        "release_date": "2027-01-20T00:00:00.000Z"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "name": "out at home",
+  "want": false,
+  "movie": {
+   "release_dates": {
+    "results": [
+     {
+      "iso_3166_1": "US",
+      "release_dates": [
+       {
+        "type": 3,
+        "release_date": "2026-12-25T00:00:00.000Z"
+       },
+       {
+        "type": 4,
+        "release_date": "2026-12-30T00:00:00.000Z"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "name": "on a disc",
+  "want": false,
+  "movie": {
+   "release_dates": {
+    "results": [
+     {
+      "iso_3166_1": "US",
+      "release_dates": [
+       {
+        "type": 3,
+        "release_date": "2026-12-01T00:00:00.000Z"
+       },
+       {
+        "type": 5,
+        "release_date": "2026-12-30T00:00:00.000Z"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "name": "only on a streaming service",
+  "want": false,
+  "movie": {
+   "release_dates": {
+    "results": [
+     {
+      "iso_3166_1": "US",
+      "release_dates": [
+       {
+        "type": 4,
+        "release_date": "2026-12-25T00:00:00.000Z"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "name": "a service has it, without a date",
+  "want": false,
+  "movie": {
+   "release_dates": {
+    "results": [
+     {
+      "iso_3166_1": "US",
+      "release_dates": [
+       {
+        "type": 3,
+        "release_date": "2026-12-25T00:00:00.000Z"
+       }
+      ]
+     }
+    ]
+   },
+   "watch/providers": {
+    "results": {
+     "US": {
+      "link": "x",
+      "flatrate": [
+       {
+        "provider_name": "Example"
+       }
+      ]
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "only a link of the services",
+  "want": true,
+  "movie": {
+   "release_dates": {
+    "results": [
+     {
+      "iso_3166_1": "US",
+      "release_dates": [
+       {
+        "type": 3,
+        "release_date": "2026-12-25T00:00:00.000Z"
+       }
+      ]
+     }
+    ]
+   },
+   "watch/providers": {
+    "results": {
+     "US": {
+      "link": "x"
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "long ago, nobody wrote the date",
+  "want": false,
+  "movie": {
+   "release_dates": {
+    "results": [
+     {
+      "iso_3166_1": "US",
+      "release_dates": [
+       {
+        "type": 3,
+        "release_date": "2026-05-01T00:00:00.000Z"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "name": "only a festival",
+  "want": false,
+  "movie": {
+   "release_dates": {
+    "results": [
+     {
+      "iso_3166_1": "US",
+      "release_dates": [
+       {
+        "type": 1,
+        "release_date": "2026-12-10T00:00:00.000Z"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "name": "nothing known",
+  "want": false,
+  "movie": {}
+ }
+]

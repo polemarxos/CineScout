@@ -130,6 +130,32 @@ Partial Public Class MainForm
     End Sub
     Private _findKey As String = "", _failedKey As String = "", _findError As String = ""
 
+    Private Function InfoOf(it As MediaItem) As TitleInfo
+        Dim i As TitleInfo = Nothing
+        If it IsNot Nothing Then _infos.TryGetValue(SeriesKey(it), i)
+        Return i
+    End Function
+
+    Private Function SignOf(r As Release, it As MediaItem) As String
+        If Fakes.Seen.Contains(r.Title) Then Return "seen"
+        Dim i = InfoOf(it)
+        Return Fakes.Sign(r, it.Kind = MediaKind.Series, Fakes.Minutes(i?.Runtime), i IsNot Nothing AndAlso i.OnlyCinema)
+    End Function
+
+    ''' <summary>Says in the line below what the mark in the list means.</summary>
+    Private Function FakeNote() As String
+        Dim list As List(Of Release) = Nothing, it = Current
+        If it Is Nothing OrElse _page = 2 OrElse Not _cache.TryGetValue(it.Key(), list) Then Return ""
+        Dim signs = list.Where(Function(r) r.Match > 0).Select(Function(r) SignOf(r, it)).Where(Function(s) s <> "").ToList()
+        If signs.Count = 0 Then Return ""
+        Return " · ⚠ " & FakeTexts.Explain(signs.GroupBy(Function(s) s).OrderByDescending(Function(g) g.Count()).First().Key) & $" ({signs.Count})"
+    End Function
+
+    Private Sub NoteFakes()
+        Dim t = FakeNote()
+        If t <> "" Then Say(t.Substring(3))
+    End Sub
+
     ''' <summary>
     ''' Looks for the open title when its results are not known yet or are older than half an hour. It waits a moment, so that going
     ''' quickly through many posters asks the indexers only for the last one. Another title ends the search of the one before.
@@ -155,7 +181,7 @@ Partial Public Class MainForm
             _cache(key) = list : _when(key) = Date.UtcNow
             Dim good = list.Where(Function(r) r.Match > 0).Count()
             If it.Key() = key AndAlso it.Status <> ItemStatus.Sent AndAlso it.Status <> ItemStatus.Ready Then it.Status = If(good > 0, ItemStatus.Found, ItemStatus.NotFound)
-            Say(If(good = 0, L("Nothing found for ", "Δεν βρέθηκε τίποτα για "), If(good = 1, L("1 release for ", "1 έκδοση για "), good & L(" releases for ", " εκδόσεις για "))) & it.Display() & NotWorking(key))
+            Say(If(good = 0, L("Nothing found for ", "Δεν βρέθηκε τίποτα για "), If(good = 1, L("1 release for ", "1 έκδοση για "), good & L(" releases for ", " εκδόσεις για "))) & it.Display() & NotWorking(key) & FakeNote())
         Catch ex As Exception When cts.IsCancellationRequested
         Catch ex As Exception
             If _closing Then Return

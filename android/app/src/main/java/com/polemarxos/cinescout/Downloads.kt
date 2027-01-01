@@ -40,6 +40,8 @@ data class Download(
     val size: Long = 0, val have: Long = 0, val speed: Long = 0, val subs: List<String> = emptyList(), val tries: Int = 0, val nextTry: Long = 0,
     /** The address under which the others of this torrent see the phone, how many of them said so, and any other address that several said. */
     val seen: String = "", val seenBy: Int = 0, val seenElse: String = "",
+    /** Why the video may not be the movie: name, program or empty. */
+    val odd: String = "",
 ) {
     val active: Boolean get() = state <= Load.LOADING
     val percent: Int get() = if (state == Load.DONE) 100 else if (size > 0) (have * 100 / size).toInt().coerceAtMost(99) else 0
@@ -180,7 +182,7 @@ object Downloads {
             j.optString("seen").let { s -> if (s.isNotEmpty() && s != d.seen) DebugLog.write("download", "${d.id}: ${j.optInt("seenBy")} others see this phone as $s ${j.optString("others")}, WireGuard ${NetEngine.on}") }
             val own = if (state == "done") takeSubs(j.optJSONArray("subs"), d.subs) else emptyList()
             val now = set(d.id) {
-                val n = it.copy(size = j.getLong("size").takeIf { x -> x > 0 } ?: it.size, have = if (state == "finding") it.have else j.getLong("have"), speed = j.getLong("speed"), seen = j.optString("seen"), seenBy = j.optInt("seenBy"), seenElse = j.optString("others"))
+                val n = it.copy(size = j.getLong("size").takeIf { x -> x > 0 } ?: it.size, have = if (state == "finding") it.have else j.getLong("have"), speed = j.getLong("speed"), seen = j.optString("seen"), seenBy = j.optInt("seenBy"), seenElse = j.optString("others"), odd = j.optString("odd"))
                 if (!it.active) it else when (state) {
                     "done" -> n.copy(state = Load.DONE, file = j.getString("file"), subs = n.subs + own, speed = 0)
                     "error" -> n.copy(state = Load.FAILED, code = j.getString("error"), detail = j.getString("detail"), speed = 0)

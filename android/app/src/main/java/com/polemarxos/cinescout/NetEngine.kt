@@ -23,7 +23,7 @@ class NetException(val code: String, detail: String = "") : IOException(detail)
 data class Tv(val name: String, val address: String, val port: Int)
 
 /** speed in bytes a second, people connected, percent of the file, people known, bytes that came, storage was full. */
-data class Stats(val speed: Int = 0, val peers: Int = 0, val percent: Int = 0, val known: Int = 0, val got: Long = 0, val full: Boolean = false)
+data class Stats(val speed: Int = 0, val peers: Int = 0, val percent: Int = 0, val known: Int = 0, val got: Long = 0, val full: Boolean = false, val tooShort: Boolean = false)
 
 /**
  * Runs the bundled network engine. With WireGuard on, everything that leaves the app goes through
@@ -124,14 +124,15 @@ object NetEngine {
     /** The address and country that the world sees. */
     suspend fun check(): String = call("GET", "/check").let { "${it.optString("ip")} (${it.optString("loc")})" }
 
-    /** Waits for the torrent's file list and returns the video's address and name. */
-    suspend fun open(t: Target, season: Int, episode: Int): Pair<String, String> {
+    /** Waits for the torrent's file list and returns the video's address and name, and why it may not be the movie ("" = nothing odd). */
+    suspend fun open(t: Target, season: Int, episode: Int, titles: List<String> = emptyList(), minutes: Int = -1): Triple<String, String, String> {
         ensure() // it empties the folder, and before that there may be none, which would count as unknown space
         val b = JSONObject().put("magnet", t.magnet).put("season", season).put("episode", episode).put("free", folder.usableSpace)
         if (t.data != null) b.put("torrent", Base64.getEncoder().encodeToString(t.data))
+        if (titles.isNotEmpty()) b.put("titles", org.json.JSONArray(titles)).put("minutes", minutes)
         val r = call("POST", "/open", b.toString(), 0)
         watching = r.optString("id")
-        return base.substringBeforeLast('/') + r.getString("path") to r.getString("file")
+        return Triple(base.substringBeforeLast('/') + r.getString("path"), r.getString("file"), r.optString("odd"))
     }
 
     private fun wanted() = Catalog.languages.joinToString(",") { Languages.ext(it) }
@@ -146,6 +147,7 @@ object NetEngine {
     suspend fun add(d: Download, t: Target, free: Long) {
         val b = JSONObject().put("id", d.id).put("folder", d.folder).put("name", d.name).put("magnet", t.magnet).put("season", d.item.season).put("episode", d.item.episode).put("free", free).put("subs", wanted()).put("subsTo", Downloads.subFolder(d)?.path ?: "")
         if (t.data != null) b.put("torrent", Base64.getEncoder().encodeToString(t.data))
+        b.put("titles", org.json.JSONArray(listOf(d.item.title, d.item.altTitle).filter(String::isNotEmpty)))
         call("POST", "/add", b.toString())
     }
 
@@ -164,7 +166,7 @@ object NetEngine {
     }
 
     /** Speed in bytes, connections, percent of the video that is here. */
-    suspend fun stats(length: Long = 0, still: Boolean = false): Stats = call("GET", "/stats?length=$length&still=${if (still) 1 else 0}").let { Stats(it.optInt("speed"), it.optInt("peers"), it.optInt("percent"), it.optInt("known"), it.optLong("got"), it.optBoolean("full")) }
+    suspend fun stats(length: Long = 0, still: Boolean = false): Stats = call("GET", "/stats?length=$length&still=${if (still) 1 else 0}").let { Stats(it.optInt("speed"), it.optInt("peers"), it.optInt("percent"), it.optInt("known"), it.optLong("got"), it.optBoolean("full"), it.optBoolean("short")) }
 
     /** Stops the torrent and deletes its files. Blocks: not for the main thread. */
     fun stopWatching(id: String) {

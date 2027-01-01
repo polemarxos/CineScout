@@ -26,6 +26,10 @@ Partial Public Class MainForm
         If Not _closing Then Await Firewall.OfferAsync(Me, _set)
     End Function
 
+    Friend Sub DemoMarks(i As TitleInfo)
+        _infos(SeriesKey(Current)) = i : FillResults() : NoteFakes()
+    End Sub
+
     Friend Sub DemoTerms()
         ShowTerms()
     End Sub

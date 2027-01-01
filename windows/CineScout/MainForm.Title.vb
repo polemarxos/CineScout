@@ -105,6 +105,7 @@ Partial Public Class MainForm
                 If _infoFor <> k OrElse _closing Then Return
                 _info = i
                 ShowHero() : FillPage()
+                If Current IsNot Nothing AndAlso _find Is Nothing AndAlso _cache.ContainsKey(Current.Key()) Then KeepPlace(AddressOf FillResults) : NoteFakes()
             End If
             If _info.Backdrop <> "" Then
                 Dim url = _info.Backdrop, data = Await TitleInfos.PictureAsync(url, CancellationToken.None)

@@ -235,6 +235,12 @@ class DeviceTest {
             if (!get { it.hasWindowFocus() }) fail("another window has the keys: " + shell("dumpsys window").lines().filter { "mCurrentFocus" in it || "mFocusedApp" in it }.joinToString())
             Thread.sleep(5500) // the bar goes away
             assertFalse(get { it.shown })
+            // The question about a fake: the keys go to its buttons and not to the video.
+            s.onActivity { it.doubt = "It lasts 24 min, and the movie 120 min." }; picture("tv-fake")
+            val asked = get { it.time }
+            key(22); key(23); wait("the question stays") { get { it.doubt }.isEmpty() }
+            assertTrue("the keys went to the video", get { it.time } < asked + 8000); assertTrue("An.Example.S01.1080p" in Fakes.trusted)
+            Thread.sleep(5500)
             // three short presses are one jump of half a minute
             val before = get { it.time }
             key(22); key(22); key(22); picture("tv-jump")

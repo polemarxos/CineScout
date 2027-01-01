@@ -1,3 +1,10 @@
+## 1.14.8
+
+- CineScout warns about torrents that may not be the movie. It is a hint and not proof, so nothing is blocked.
+- In the list, ⚠ marks a copy of a film that is not out for home viewing yet (this needs your free TMDB key), and a file that is far too small for the quality in its name.
+- As soon as the file list of the torrent is here: a video whose name has nothing to do with the title, or a program among the files. When the video opens: a length far below the movie's. CineScout then asks: Choose another, or Play anyway.
+- Downloads show the same hint about the name and programs.
+
 ## 1.14.7
 
 - When CineScout opens for the first time after this update, it says once, on Windows and Android, that it is for lawful use only and that the user is responsible for what is searched for, watched or downloaded. The same text is in the README.

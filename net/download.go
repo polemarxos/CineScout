@@ -27,6 +27,7 @@ type Job struct {
 	State   string   `json:"state"` // finding, loading, done, error
 	Error   string   `json:"error"`
 	Detail  string   `json:"detail"`
+	Odd     string   `json:"odd"`  // why the video may not be the movie
 	File    string   `json:"file"` // full path when done
 	Size    int64    `json:"size"`
 	Have    int64    `json:"have"`
@@ -164,7 +165,7 @@ func (a *App) download(j *Job, q addRequest) (string, error) {
 	if !resumed && q.Free > 0 && q.Free < f.Length()+200_000_000 {
 		return "space", nil
 	}
-	a.set(j, func() { j.State, j.Size = "loading", f.Length() })
+	a.set(j, func() { j.State, j.Size, j.Odd = "loading", f.Length(), odd(list, i, q.Titles, q.Episode) })
 	if resumed { // first see which parts are good, so that they are not asked for again
 		ctx, cancel := context.WithCancel(context.Background())
 		go func() {
@@ -298,7 +299,7 @@ func (a *App) list(w http.ResponseWriter, r *http.Request) {
 		if j.w != nil {
 			seen, by, others = j.w.seen.top()
 		}
-		all = append(all, map[string]any{"subs": append([]JobSub{}, j.Subs...), "seen": seen, "seenBy": by, "others": strings.Join(others, ", "), "id": j.ID, "state": j.State, "error": j.Error, "detail": j.Detail, "file": j.File, "size": j.Size, "have": j.Have, "speed": j.Speed, "peers": j.Peers})
+		all = append(all, map[string]any{"subs": append([]JobSub{}, j.Subs...), "seen": seen, "seenBy": by, "others": strings.Join(others, ", "), "id": j.ID, "state": j.State, "error": j.Error, "detail": j.Detail, "odd": j.Odd, "file": j.File, "size": j.Size, "have": j.Have, "speed": j.Speed, "peers": j.Peers})
 	}
 	a.mu.Unlock()
 	reply(w, 200, map[string]any{"jobs": all})

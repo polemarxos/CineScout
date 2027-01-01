@@ -269,6 +269,12 @@ Public Module Program
             Using f As New MainForm(New Settings With {.Items = s.Items, .Discover = False})
                 f.DemoMode() : f.Show() : Pump(500) : f.Demo(found, Conn, Nothing) : Pump(300) : Snap(f, Path.Combine(dir, "main-" & tag & ".png"))
             End Using
+            ' The same list for a film that is still only in cinemas.
+            Using f As New MainForm(New Settings With {.Items = s.Items, .Discover = False})
+                info.OnlyCinema = True
+                f.DemoMode() : f.Show() : Pump(500) : f.Demo(found, Conn, Nothing) : f.DemoMarks(info) : Pump(300) : Snap(f, Path.Combine(dir, "marks-" & tag & ".png"))
+                info.OnlyCinema = False
+            End Using
             Dim show = s.Items(4)
             Using f As New MainForm(New Settings With {.Items = s.Items, .Discover = False})
                 Dim eps As New List(Of EpisodeInfo)
@@ -288,6 +294,7 @@ Public Module Program
             Using b As New Bitmap(1280, 720), g = Graphics.FromImage(b), f As New PlayerForm(it, best(0), Nothing, New Settings())
                 g.Clear(Color.FromArgb(24, 34, 46)) : g.DrawImage(Ui.Picture(), 440, 130, 400, 400)
                 f.Show() : f.Demo(b) : Pump(300) : Snap(f, Path.Combine(dir, "player-" & tag & ".png"))
+                f.DemoFake() : Pump(200) : Snap(f, Path.Combine(dir, "fake-" & tag & ".png"))
             End Using
             Using f As New ServerForm(New Settings(), New PortableServer(Path.Combine(dir, "none")), Sub(w) Return)
                 f.Show() : Pump(300) : f.Demo() : Pump(200) : Snap(f, Path.Combine(dir, "server-" & tag & ".png"))

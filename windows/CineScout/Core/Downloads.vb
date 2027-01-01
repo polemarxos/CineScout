@@ -39,6 +39,8 @@ Public Class DownloadItem
     <JsonIgnore> Public Property SeenBy As Integer
     <JsonIgnore> Public Property SeenElse As String = ""
     <JsonIgnore> Public Property NextTry As Date
+    ''' <summary>Why the video may not be the movie: name, program or empty.</summary>
+    Public Property Odd As String = ""
 
     <JsonIgnore> Public ReadOnly Property Active As Boolean
         Get
@@ -175,7 +177,7 @@ Public Class DownloadManager
                 Dim j As EngineJob = Nothing
                 If jobs.TryGetValue(d.Id, j) Then
                     d.Size = If(j.Size > 0, j.Size, d.Size) : d.Have = Math.Max(j.Have, If(j.State = "finding", d.Have, 0)) : d.Speed = j.Speed : d.Peers = j.Peers
-                    d.Seen = j.Seen : d.SeenBy = j.SeenBy : d.SeenElse = j.SeenElse
+                    d.Seen = j.Seen : d.SeenBy = j.SeenBy : d.SeenElse = j.SeenElse : d.Odd = j.Odd
                     Select Case j.State
                         Case "done"
                             d.State = DownloadState.Done : d.File = j.File

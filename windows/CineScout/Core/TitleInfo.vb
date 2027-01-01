@@ -52,6 +52,8 @@ Public Class TitleInfo
     Public ReadOnly Property Trailers As New List(Of TitleTrailer)
     Public ReadOnly Property Pictures As New List(Of TitlePicture)
     Public ReadOnly Property Reviews As New List(Of TitleReview)
+    ''' <summary>The film is not out for home viewing yet. Only TMDB tells this.</summary>
+    Public Property OnlyCinema As Boolean
     ''' <summary>TMDB did not accept the key.</summary>
     Public Property BadKey As Boolean
 End Class
@@ -75,7 +77,7 @@ Public Module TitleInfos
                 Dim id = TryCast(found(If(tv, "tv_results", "movie_results")), JsonArray)?.FirstOrDefault()?("id")?.ToString()
                 If id IsNot Nothing Then
                     Dim path = $"/{If(tv, "tv", "movie")}/{id}"
-                    AddTmdb(i, Await AskAsync($"{path}?append_to_response=videos,images,credits&language={If(greek, "el-GR", "en-US")}&include_image_language=en,null&include_video_language=el,en", key, ct).ConfigureAwait(False))
+                    AddTmdb(i, Await AskAsync($"{path}?append_to_response=videos,images,credits{If(tv, "", ",release_dates,watch/providers")}&language={If(greek, "el-GR", "en-US")}&include_image_language=en,null&include_video_language=el,en", key, ct).ConfigureAwait(False))
                     AddReviews(i, Await AskAsync(path & "/reviews", key, ct).ConfigureAwait(False))
                 End If
                 problem = Nothing
@@ -146,6 +148,8 @@ Public Module TitleInfos
     Public Sub AddTmdb(i As TitleInfo, json As String)
         Dim m = JsonNode.Parse(json)
         If S(m, "overview") <> "" Then i.Description = S(m, "overview")
+        i.OnlyCinema = Fakes.OnlyInCinemas(m, Date.UtcNow.Date)
+        If i.Runtime = "" AndAlso Val(S(m, "runtime")) > 0 Then i.Runtime = S(m, "runtime") & " min"
         Dim g = A(m, "genres").Select(Function(x) S(x, "name")).Where(Function(x) x <> "").ToList()
         If g.Count > 0 Then i.Genres = String.Join(", ", g)
         Dim people = A(m("credits"), "cast").Take(12).Select(Function(x) S(x, "name") & If(S(x, "character") = "", "", " (" & S(x, "character") & ")")).ToList()

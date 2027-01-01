@@ -48,6 +48,16 @@ class AppTest {
         assertEquals(l, p[0].toInt(), Matcher.score(MediaItem(p[1], "", p[2].toInt(), p[3] == "S", "", p[4].toInt(), p[5].toInt()), p[6]))
     }
 
+    @Test fun fakesLikeWindows() {
+        File(dir, "fakes.txt").readLines().forEach { l ->
+            val p = l.split("|")
+            assertEquals(l, p[0], Fakes.sign(Release("", 0, "", p[5], p[3].toLong() shl 20, 1, 1), p[2] == "1", p[4].toInt(), p[1] == "1"))
+        }
+        val a = org.json.JSONArray(File(dir, "title/cinema.json").readText())
+        for (i in 0 until a.length()) a.getJSONObject(i).let { assertEquals(it.getString("name"), it.getBoolean("want"), Fakes.onlyInCinemas(it.getJSONObject("movie"), java.time.LocalDate.of(2027, 1, 1))) }
+        assertEquals(listOf(153, 153, 120, 0, 0), listOf("153 min", "2h 33min", "2h", "", "N/A").map(Fakes::minutes))
+    }
+
     @Test fun pairingCode() {
         assertEquals(Server("http://192.168.1.10:9696", "a+b"), Server.fromCode("cinescout://pair?u=http%3A%2F%2F192.168.1.10%3A9696&k=a%2Bb"))
         assertNull(Server.fromCode("https://example.org/pair?u=x&k=y"))
@@ -446,6 +456,9 @@ class AppTest {
         rule.onAllNodesWithText("Metropolis")[0].performClick(); shot("results")
         rule.activity.runOnUiThread { val k = m.opened!!.key; m.looking = k; m.soFar = Prowlarr.Part(m.results.getValue(k), listOf("Example C"), listOf("Example D")); m.broken = k to listOf("Example D") }; shot("results-waiting")
         rule.activity.runOnUiThread { m.looking = ""; m.soFar = null; m.broken = null }
+        rule.activity.runOnUiThread { m.infos[m.seriesKey(m.opened!!)] = TitleInfo(runtime = "153 min", onlyCinema = true) }
+        assertTrue(rule.onAllNodesWithText("⚠ Ίσως ψεύτικο: η ταινία δεν έχει βγει ακόμα για το σπίτι").fetchSemanticsNodes().isNotEmpty()); shot("results-marked")
+        rule.activity.runOnUiThread { m.infos.remove(m.seriesKey(m.opened!!)) }; rule.waitForIdle()
         rule.onNodeWithText("Metropolis.1927.RESTORED.1080p.BluRay.x264").performClick(); rule.onNodeWithText("Προβολή").assertExists()
         rule.activity.runOnUiThread { m.infos[m.seriesKey(m.opened!!)] = TitleInfo("Σε μια πόλη του μέλλοντος, ο γιος του άρχοντα γνωρίζει τη ζωή των εργατών κάτω από τη γη.", "Δράμα", "8.3", "153 min", "1927", "Brigitte Helm, Alfred Abel", "Fritz Lang", "Thea von Harbou", "Germany",
             trailers = listOf(Trailer("demo", "Trailer")), pictures = List(5) { Picture("a$it", "a$it") }, reviews = listOf(Review("Example A", 9, "2026-11-02", "Παράδειγμα κριτικής. Οι εικόνες της πόλης εντυπωσιάζουν ακόμα."), Review("Example B", 7, "2026-08-19", "Άλλο ένα παράδειγμα."))) }

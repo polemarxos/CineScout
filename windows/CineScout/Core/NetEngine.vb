@@ -47,6 +47,8 @@ Public Class EngineJob
     Public Property Seen As String = ""
     Public Property SeenBy As Integer
     Public Property SeenElse As String = ""
+    ''' <summary>Why the video may not be the movie: name, program or empty.</summary>
+    Public Property Odd As String = ""
     ''' <summary>Subtitles of the torrent, saved next to the finished video.</summary>
     Public Property Subs As New List(Of String)
 End Class
@@ -270,12 +272,17 @@ Public Module NetEngine
         End Using
     End Function
 
-    Public Async Function OpenAsync(target As DownloadTarget, season As Integer, episode As Integer, free As Long, peers As String(), ct As CancellationToken, Optional folder As String = "") As Task(Of (Url As String, File As String, Id As String))
+    Public Async Function OpenAsync(target As DownloadTarget, season As Integer, episode As Integer, free As Long, peers As String(), ct As CancellationToken, Optional folder As String = "", Optional titles As String() = Nothing, Optional minutes As Integer = -1) As Task(Of (Url As String, File As String, Id As String, Odd As String))
         Dim body As New JsonObject From {{"magnet", target.Magnet}, {"season", season}, {"episode", episode}, {"free", free}, {"folder", folder}}
         If target.Data IsNot Nothing Then body("torrent") = Convert.ToBase64String(target.Data)
         If peers IsNot Nothing Then body("peers") = New JsonArray(peers.Select(Function(p) CType(JsonValue.Create(p), JsonNode)).ToArray())
+        If titles IsNot Nothing AndAlso titles.Length > 0 Then body("titles") = Names(titles) : body("minutes") = minutes
         Dim n = Await CallAsync(HttpMethod.Post, "/open", body, ct).ConfigureAwait(False)
-        Return (ControlUrl.Substring(0, ControlUrl.LastIndexOf("/"c)) & n("path").ToString(), n("file").ToString(), If(n("id")?.ToString(), ""))
+        Return (ControlUrl.Substring(0, ControlUrl.LastIndexOf("/"c)) & n("path").ToString(), n("file").ToString(), If(n("id")?.ToString(), ""), If(n("odd")?.ToString(), ""))
+    End Function
+
+    Private Function Names(titles As IEnumerable(Of String)) As JsonArray
+        Return New JsonArray(titles.Where(Function(t) t <> "").Select(Function(t) CType(JsonValue.Create(t), JsonNode)).ToArray())
     End Function
 
     Private Function WantedSubs() As String
@@ -300,14 +307,14 @@ Public Module NetEngine
             Where(Function(a) a.Address.AddressFamily = AddressFamily.InterNetwork).Select(Function(a) a.Address.ToString()).ToList()
     End Function
 
-    Public Async Function StatsAsync(ct As CancellationToken, Optional length As Long = 0, Optional still As Boolean = False) As Task(Of (Speed As Long, Peers As Integer, Percent As Integer, File As String, Known As Integer, Got As Long))
+    Public Async Function StatsAsync(ct As CancellationToken, Optional length As Long = 0, Optional still As Boolean = False) As Task(Of (Speed As Long, Peers As Integer, Percent As Integer, File As String, Known As Integer, Got As Long, TooShort As Boolean))
         Dim n = Await CallAsync(HttpMethod.Get, $"/stats?length={length}&still={If(still, 1, 0)}", Nothing, ct).ConfigureAwait(False)
-        Return (n("speed").GetValue(Of Long)(), n("peers").GetValue(Of Integer)(), n("percent").GetValue(Of Integer)(), n("file").ToString(), n("known").GetValue(Of Integer)(), n("got").GetValue(Of Long)())
+        Return (n("speed").GetValue(Of Long)(), n("peers").GetValue(Of Integer)(), n("percent").GetValue(Of Integer)(), n("file").ToString(), n("known").GetValue(Of Integer)(), n("got").GetValue(Of Long)(), n("short").GetValue(Of Boolean)())
     End Function
 
     ''' <summary>Starts a download that is kept, or goes on with it.</summary>
     Public Async Function AddAsync(d As DownloadItem, target As DownloadTarget, free As Long, Optional peers As String() = Nothing) As Task
-        Dim body As New JsonObject From {{"id", d.Id}, {"folder", d.Folder}, {"name", d.Name}, {"magnet", target.Magnet}, {"season", d.Item.Season}, {"episode", d.Item.Episode}, {"free", free}, {"subs", WantedSubs()}}
+        Dim body As New JsonObject From {{"id", d.Id}, {"folder", d.Folder}, {"name", d.Name}, {"magnet", target.Magnet}, {"season", d.Item.Season}, {"episode", d.Item.Episode}, {"free", free}, {"subs", WantedSubs()}, {"titles", Names({d.Item.Title, d.Item.AltTitle})}}
         If target.Data IsNot Nothing Then body("torrent") = Convert.ToBase64String(target.Data)
         If peers IsNot Nothing Then body("peers") = New JsonArray(peers.Select(Function(p) CType(JsonValue.Create(p), JsonNode)).ToArray())
         Using cts As New CancellationTokenSource(20000)
@@ -321,7 +328,7 @@ Public Module NetEngine
             Return n("jobs").AsArray().ToDictionary(Function(j) j("id").ToString(), Function(j) New EngineJob With {
                 .State = j("state").ToString(), .ErrorCode = j("error").ToString(), .Detail = j("detail").ToString(), .File = j("file").ToString(),
                 .Size = j("size").GetValue(Of Long)(), .Have = j("have").GetValue(Of Long)(), .Speed = j("speed").GetValue(Of Long)(), .Peers = j("peers").GetValue(Of Integer)(),
-                .Seen = If(j("seen")?.ToString(), ""), .SeenBy = If(j("seenBy")?.GetValue(Of Integer)(), 0), .SeenElse = If(j("others")?.ToString(), ""),
+                .Seen = If(j("seen")?.ToString(), ""), .SeenBy = If(j("seenBy")?.GetValue(Of Integer)(), 0), .SeenElse = If(j("others")?.ToString(), ""), .Odd = If(j("odd")?.ToString(), ""),
                 .Subs = If(TryCast(j("subs"), JsonArray), New JsonArray()).Select(Function(s) s("file").ToString()).ToList()})
         End Using
     End Function

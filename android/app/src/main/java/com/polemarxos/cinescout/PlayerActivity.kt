@@ -55,7 +55,11 @@ import java.io.IOException
 import java.util.Locale
 import kotlin.concurrent.thread
 
-class PlayRequest(val item: MediaItem, val release: Release, val target: Target?, val file: String = "", val subs: List<String> = emptyList(), val following: MediaItem? = null) {
+class PlayRequest(val item: MediaItem, val release: Release, val target: Target?, val file: String = "", val subs: List<String> = emptyList(), val following: MediaItem? = null,
+    /** The torrent is looked at, whether it can be the movie, and how long that is: 0 = not known, -1 = the length doesn't count. */
+    val look: Boolean = false, val minutes: Int = -1) {
+    /** The titles for the engine to compare, none when nothing has to be looked at. */
+    val titles get() = if (!look || release.title in Fakes.trusted) emptyList() else listOf(item.title, item.altTitle).filter(String::isNotEmpty)
     companion object {
         var next: PlayRequest? = null
         /** The player closed because the next episode was asked for: that one, and what was playing. */
@@ -80,6 +84,35 @@ class PlayerActivity : ComponentActivity() {
     private var error by mutableStateOf<String?>(null)
     private var subs by mutableStateOf<List<Subtitle>>(emptyList())
     private var engineId = ""
+    /** Why this may not be the movie. While it is not empty, playing waits for an answer. */
+    internal var doubt by mutableStateOf("")
+    private var answer: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
+    private var shortAsked = false
+    private var refused = false
+
+    /** True = play anyway. */
+    private suspend fun ask(why: String): Boolean {
+        DebugLog.write("player", "may not be the movie: $why")
+        val a = kotlinx.coroutines.CompletableDeferred<Boolean>(); answer = a; doubt = why
+        return a.await()
+    }
+
+    internal fun answer(play: Boolean) {
+        DebugLog.write("player", if (play) "plays it anyway" else "looks for another one")
+        doubt = ""
+        if (play) Fakes.trusted += req.release.title else { Fakes.seen += req.release.title; refused = true }
+        answer?.complete(play)
+        if (!play) finish()
+    }
+
+    /** The length is known only when the video opens. */
+    private suspend fun askShort() {
+        if (shortAsked || time <= 0 || req.titles.isEmpty()) return
+        shortAsked = true
+        player?.pause()
+        val last = (lastLength / 60000).coerceAtLeast(1).toInt()
+        if (ask(if (req.minutes > 0) getString(R.string.fake_short, last, req.minutes) else getString(R.string.fake_short_only, last))) player?.play()
+    }
     private var opened = 0L
     private val prefs by lazy { getSharedPreferences("positions", 0) }
     private val folder by lazy { File(cacheDir, "stream") }
@@ -112,7 +145,7 @@ class PlayerActivity : ComponentActivity() {
         lifecycleScope.launch {
             while (true) {
                 delay(1000)
-                if (req.target != null) try { if (name.isNotEmpty() || time <= 0) { val tell = still; still = false; stats = NetEngine.stats(lastLength / 1000, tell) } } catch (_: IOException) { }
+                if (req.target != null) try { if (name.isNotEmpty() || time <= 0) { val tell = still; still = false; stats = NetEngine.stats(lastLength / 1000, tell); if (stats.tooShort) askShort() } } catch (_: IOException) { }
             }
         }
     }
@@ -121,10 +154,11 @@ class PlayerActivity : ComponentActivity() {
         val found = lifecycleScope.async { try { Catalog.subtitles(req.item, req.release.title) } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() } }
         try {
             val t = req.target
-            val (url, file) = if (t == null) Uri.fromFile(File(req.file)).toString() to File(req.file).name else NetEngine.open(t, req.item.season, req.item.episode)
+            val (url, file, odd) = if (t == null) Triple(Uri.fromFile(File(req.file)).toString(), File(req.file).name, "") else NetEngine.open(t, req.item.season, req.item.episode, req.titles, req.minutes)
             engineId = if (t == null) "" else NetEngine.watching
             name = file
             address = url
+            if (odd.isNotEmpty() && !ask(getString(Fakes.text(odd)))) return
             start(prefs.getInt(req.item.key, 0).let { if (it > 60) it - 5 else 0 })
             if (t != null) lifecycleScope.launch {
                 // Files that came with the torrent fit best, so they go before the others as soon as they are here.
@@ -271,7 +305,7 @@ class PlayerActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         if (!::req.isInitialized) return
-Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(), req.release.title, req.target, req.following)
+        if (!refused) Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(), req.release.title, req.target, req.following)
         CastService.show(this, null)
         val p = player; val v = vlc; val id = engineId
         p?.setEventListener(null); p?.detachViews()
@@ -336,6 +370,7 @@ Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(),
         val ok = k == android.view.KeyEvent.KEYCODE_DPAD_CENTER || k == android.view.KeyEvent.KEYCODE_ENTER || k == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
         val arrow = k in android.view.KeyEvent.KEYCODE_DPAD_UP..android.view.KeyEvent.KEYCODE_DPAD_RIGHT
         val media = when (k) { android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_MEDIA_PLAY, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE, android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, android.view.KeyEvent.KEYCODE_MEDIA_REWIND -> true; else -> false }
+        if (doubt.isNotEmpty()) return super.dispatchKeyEvent(e) // the question has the focus
         if (ok || arrow) { touched++; remote = true }
         if (p == null || time <= 0 || !(ok || arrow || media) || ended || (side && !media)) return super.dispatchKeyEvent(e)
         if (nextUp && ok && !shown) return super.dispatchKeyEvent(e) // the button of the next episode has the focus
@@ -473,7 +508,24 @@ Library.played(req.item, (lastTime / 1000).toInt(), (lastLength / 1000).toInt(),
                 Text(clock(aim), color = Color.White, style = MaterialTheme.typography.titleLarge)
             }
             if (nextUp && !side) NextCard(Modifier.align(if (ended) Alignment.Center else Alignment.BottomEnd).padding(32.dp, 32.dp, 32.dp, if (shown && !ended) 150.dp else 32.dp))
+            if (doubt.isNotEmpty()) Doubt(Modifier.align(Alignment.Center))
             if (side && p != null) Side(p, Modifier.align(Alignment.CenterEnd)) { side = false; lookMenu = true }
+        }
+    }
+
+    @Composable
+    private fun Doubt(modifier: Modifier) {
+        val since = remember { Remote.keys }
+        androidx.activity.compose.BackHandler { answer(false) }
+        Column(modifier.padding(12.dp).widthIn(max = 520.dp).background(Color(0xFA1A2431), RoundedCornerShape(16.dp)).pointerInput(Unit) { detectTapGestures { } }.verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("⚠ " + stringResource(R.string.fake_head), color = Tan, style = MaterialTheme.typography.titleLarge)
+            Text(doubt, color = Color.White)
+            if (name.isNotEmpty()) Text(stringResource(R.string.fake_file, name), color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.fake_care), color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Framed { Button({ answer(false) }, Modifier.startHere(true, since).tvFrame(RoundedCornerShape(24.dp), 1f)) { Text(stringResource(R.string.fake_other)) } }
+                Framed { OutlinedButton({ answer(true) }, Modifier.tvFrame(RoundedCornerShape(24.dp), 1f)) { Text(stringResource(R.string.fake_play)) } }
+            }
         }
     }
 

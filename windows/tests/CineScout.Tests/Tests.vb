@@ -38,6 +38,18 @@ Public Class CoreTests
     End Sub
 
     <Fact>
+    Public Sub FakesAreMarked()
+        For Each l In File.ReadAllLines(Data("fakes.txt"))
+            Dim p = l.Split("|"c)
+            Assert.True(p(0) = Fakes.Sign(New Release With {.Title = p(5), .Size = CLng(p(3)) << 20}, p(2) = "1", CInt(p(4)), p(1) = "1"), l)
+        Next
+        For Each c In System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(Data("fakes.txt")), "title", "cinema.json"))).AsArray()
+            Assert.True(c("want").GetValue(Of Boolean)() = Fakes.OnlyInCinemas(c("movie"), New Date(2027, 1, 1)), c("name").ToString())
+        Next
+        Assert.Equal({153, 153, 120, 0, 0}, {"153 min", "2h 33min", "2h", "", "N/A"}.Select(AddressOf Fakes.Minutes))
+    End Sub
+
+    <Fact>
     Public Sub RankingPrefersQualityAndSeeds()
         Dim a As New Release With {.Title = "X 1080p", .Seeders = 5, .Match = 2}, b As New Release With {.Title = "X 2160p", .Seeders = 900, .Match = 2}
         Dim cam As New Release With {.Title = "X 1080p HDCAM", .Seeders = 9000, .Match = 2}, dead As New Release With {.Title = "X 1080p", .Match = 2}

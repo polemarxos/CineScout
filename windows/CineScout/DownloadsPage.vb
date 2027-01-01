@@ -77,6 +77,7 @@ Public Class DownloadsPage
 
     ''' <summary>What the other people of this torrent say. Another address than the web page saw is worth a second look.</summary>
     Private Function Seen(d As DownloadItem) As (Text As String, Color As Color)
+        If d.Odd <> "" Then Return ("⚠ " & L("May not be the movie. ", "Ίσως δεν είναι η ταινία. ") & FakeTexts.Explain(d.Odd), Ui.Tan)
         If Not d.Active OrElse d.State = DownloadState.Waiting Then Return ("", Ui.Dim2)
         If d.Seen = "" Then Return (L("IP: nobody connected yet", "IP: δεν συνδέθηκε κανείς ακόμα"), Ui.Dim2)
         Dim same = Address = "" OrElse Address.StartsWith(d.Seen & " ", StringComparison.Ordinal)
