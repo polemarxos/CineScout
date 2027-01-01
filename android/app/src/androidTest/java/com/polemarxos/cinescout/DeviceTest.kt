@@ -238,7 +238,9 @@ class DeviceTest {
             // The question about a fake: the keys go to its buttons and not to the video.
             s.onActivity { it.doubt = "It lasts 24 min, and the movie 120 min." }; picture("tv-fake")
             val asked = get { it.time }
-            key(22); key(23); wait("the question stays") { get { it.doubt }.isEmpty() }
+            // On a TV a button has the focus from the start. On a phone one touches it.
+            if (Remote.on(app)) { Thread.sleep(800); key(22); key(23) } else s.onActivity { it.answer(true) }
+            wait("the question stays") { get { it.doubt }.isEmpty() }
             assertTrue("the keys went to the video", get { it.time } < asked + 8000); assertTrue("An.Example.S01.1080p" in Fakes.trusted)
             Thread.sleep(5500)
             // three short presses are one jump of half a minute
